@@ -74,6 +74,32 @@ import Testing
         #expect(hex == "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc")
     }
 
+    // MARK: A passphrase made here
+
+    /// Four groups of six from 32 characters none of which reads as another, each picked by a
+    /// byte's low five bits: 0…23 spell the alphabet's first 24, 32 wraps to `a`, 255 is `9`.
+    @Test func aMadePassphraseIsFourGroupsOfSixFromThirtyTwoCharacters() {
+        let alphabet = VaultBackupFile.suggestionAlphabet
+        #expect(alphabet.count == 32 && Set(alphabet).count == 32)
+        #expect(!alphabet.contains { "lo01".contains($0) })
+        #expect(VaultBackupFile.suggestedPassphrase { _ in (0..<24).map { UInt8($0) } } == "abcdef-ghijkm-npqrst-uvwxyz")
+        let edges = [UInt8](arrayLiteral: 32, 255) + [UInt8](repeating: 8, count: 22)
+        #expect(VaultBackupFile.suggestedPassphrase { _ in edges } == "a9iiii-iiiiii-iiiiii-iiiiii")
+        #expect(VaultBackupFile.suggestedPassphrase { _ in nil } == nil, "no passphrase rather than a weak one")
+        #expect(VaultBackupFile.suggestedPassphrase { _ in [1, 2, 3] } == nil)
+    }
+
+    @Test func aMadePassphraseIsNewEachTimeAndSealsABackup() throws {
+        let a = try #require(VaultBackupFile.suggestedPassphrase())
+        let b = try #require(VaultBackupFile.suggestedPassphrase())
+        #expect(a != b)
+        #expect(a.count == 27 && a.count >= VaultBackupFile.leastPassphraseLength)
+        #expect(a.range(of: #"^[a-km-np-z2-9]{6}(-[a-km-np-z2-9]{6}){3}$"#, options: .regularExpression) != nil)
+        let contents = VaultBackupContents(madeAt: VaultLockTests.t0, entries: [Self.mortgage])
+        let sealed = try VaultBackupFile.seal(contents, passphrase: a, rounds: Self.rounds)
+        #expect(try VaultBackupFile.open(sealed, passphrase: a) == contents)
+    }
+
     // MARK: Making one
 
     static func backup(_ rig: Rig, folder: URL) -> VaultBackup {

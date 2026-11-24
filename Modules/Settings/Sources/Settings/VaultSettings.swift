@@ -27,6 +27,9 @@ struct VaultSettingsTab: View {
     /// The backup section's state, read when the page appears and after each act.
     @State private var hasPassphrase = false
     @State private var backupFolder = ""
+    /// Whether the backup folder syncs with iCloud Drive: checked as the page appears and after a
+    /// folder is chosen, the only times it changes here.
+    @State private var backupFolderSyncs = false
     @State private var lastBackup: Date?
     /// A backup or restore under way, and what the last one came to: shared by the three pages.
     @ObservedObject private var progress = VaultBackupProgress.shared
@@ -75,6 +78,7 @@ struct VaultSettingsTab: View {
             readFolders = VaultReadFolders.folders(in: .standard)
             setAsideCount = countSetAside()
             refreshBackupState()
+            checkBackupFolder()
         }
         // What a proof opened here closes when the Mac sleeps or locks, as the Vault does: a sheet
         // left up would hand the activity list, or the passphrase, to whoever unlocks it next (the
@@ -94,7 +98,7 @@ struct VaultSettingsTab: View {
         .sheet(isPresented: $settingPassphrase) {
             VaultPassphraseSheet(title: hasPassphrase ? "Change the Backup Passphrase" : "Set a Backup Passphrase",
                                  note: "At least \(VaultBackupFile.leastPassphraseLength) characters. It is the only way to open a backup on another Mac, so keep it somewhere safe.",
-                                 confirms: true, action: "Save") { passphrase in
+                                 confirms: true, action: "Save", suggests: true, folderSyncs: backupFolderSyncs) { passphrase in
                 guard let backup else { return "The Vault’s folder couldn’t be found." }
                 do {
                     try backup.setPassphrase(passphrase)
@@ -320,20 +324,44 @@ struct VaultSettingsTab: View {
                 .help("Asks for Touch ID. Kept in your Keychain so a backup can be made without asking for it. Backups already made open with the passphrase they were made with. Without it, a backup cannot be opened.")
             }
             SettingsRow("Folder") {
-                HStack(spacing: 8) {
-                    Text((backupFolder as NSString).abbreviatingWithTildeInPath)
+                VStack(alignment: .trailing, spacing: 1) {
+                    HStack(spacing: 8) {
+                        Text((backupFolder as NSString).abbreviatingWithTildeInPath)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle)
+                        Button("Choose…") {
+                            Task { @MainActor in
+                                if await proved("choose where the Vault’s backups go") { chooseBackupFolder() }
+                                letGoOfKey()
+                            }
+                        }
+                        .controlSize(.small)
+                        .disabled(isAsking || touchIDMissing != nil)
+                    }
+                    if backupFolderSyncs {
+                        Text("Syncs with iCloud Drive")
+                            .scaledFont(.caption)
+                            .foregroundStyle(SemanticColor.warning)
+                    }
+                }
+                .help("Asks for Touch ID. Where backups are written. In a folder iCloud Drive syncs, each backup is uploaded to iCloud.")
+            }
+            if backupFolderSyncs {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Each backup in this folder is uploaded to iCloud Drive. Anyone who gets into your iCloud account, or Apple if Advanced Data Protection is off, could copy one and try passphrases on it; a strong passphrase keeps it closed. A folder that doesn’t sync keeps backups on this Mac only, so a lost Mac takes them with it.")
+                        .scaledFont(.callout)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1).truncationMode(.middle)
-                    Button("Choose…") {
+                        .fixedSize(horizontal: false, vertical: true)
+                    // The same proof as Choose… (VT114): it redirects every later backup.
+                    Button("Choose a Folder That Doesn’t Sync…") {
                         Task { @MainActor in
-                            if await proved("choose where the Vault’s backups go") { chooseBackupFolder() }
+                            if await proved("choose where the Vault’s backups go") { chooseBackupFolder(awayFromICloud: true) }
                             letGoOfKey()
                         }
                     }
                     .controlSize(.small)
                     .disabled(isAsking || touchIDMissing != nil)
                 }
-                .help("Asks for Touch ID. Where backups are written. A folder that syncs is fine: the file is sealed.")
             }
             Toggle("Back up every week", isOn: $backsUpWeekly.loggingSettingsChange("vault.backupWeekly"))
                 .help("Makes a backup when the Vault is opened and the last one is a week old. It needs a passphrase set.")
@@ -505,16 +533,38 @@ struct VaultSettingsTab: View {
         })
     }
 
-    private func chooseBackupFolder() {
+    /// Moves what the old default holds into the new one (``VaultBackup/moveFromFormerDefault()``),
+    /// then asks whether the folder syncs. An answer for a folder no longer shown is dropped. Only
+    /// inside SyncCloud, as ``refreshBackupState()``: a package test drawing this page must never
+    /// move the owner's backups.
+    private func checkBackupFolder() {
+        guard Bundle.main.bundleIdentifier == "com.abhishekgirish.SyncCloud", let backup else { return }
+        backup.moveFromFormerDefault()
+        let path = backup.folder.path
+        Task { @MainActor in
+            let syncs = await backup.folderSyncsWithICloud()
+            if backupFolder == path { backupFolderSyncs = syncs }
+        }
+    }
+
+    /// Called after Touch ID (VT114). `awayFromICloud`: opened at the home folder, which every Mac
+    /// has outside Desktop, Documents and iCloud Drive, saying what to pick. A folder that syncs is
+    /// still taken: the row says so.
+    private func chooseBackupFolder(awayFromICloud: Bool = false) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.prompt = "Back Up Here"
+        if awayFromICloud {
+            panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser
+            panel.message = "Choose a folder iCloud Drive doesn’t sync: one outside Desktop, Documents and iCloud Drive, or on another disk."
+        }
         guard panel.runModal() == .OK, let url = panel.url else { return }
         UserDefaults.standard.set(url.path, forKey: VaultBackup.folderKey)
         SettingsWindowLog.log("vault.backupFolder", "chosen")
         refreshBackupState()
+        checkBackupFolder()
     }
 
     private func backUpNow() {
@@ -654,6 +704,11 @@ struct VaultPassphraseSheet: View {
     /// Typed twice, as a new passphrase is.
     let confirms: Bool
     let action: String
+    /// Offers a strong passphrase made here, to keep in Passwords rather than remember (the owner,
+    /// 2026-11-24): Set… and Change….
+    var suggests = false
+    /// The backup folder syncs with iCloud Drive: the sheet says why the passphrase matters there.
+    var folderSyncs = false
     /// Does it; nil when it worked, else what to say. Awaited, so opening a backup's key is
     /// derived off the main actor (VT58).
     let submit: @MainActor (String) async -> String?
@@ -661,6 +716,11 @@ struct VaultPassphraseSheet: View {
     @State private var passphrase = ""
     @State private var again = ""
     @State private var problem: String?
+    /// The passphrase made here, shown in place of the fields until Type My Own.
+    @State private var made: String?
+    /// Copied since it was made: Save waits for that, so it is on its way to Passwords before
+    /// it guards a backup.
+    @State private var copiedMade = false
     /// A submit running: a second press waits for it rather than deriving twice, and Cancel
     /// stops it, so nothing it opens appears after the sheet is gone.
     @State private var submitting: Task<Void, Never>?
@@ -668,6 +728,12 @@ struct VaultPassphraseSheet: View {
 
     private var isReady: Bool {
         passphrase.count >= VaultBackupFile.leastPassphraseLength && (!confirms || passphrase == again)
+            && (made == nil || copiedMade)
+    }
+
+    /// macOS's Passwords app, to keep the passphrase in; nil on a Mac without it.
+    private static var passwordsApp: URL? {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Passwords")
     }
 
     var body: some View {
@@ -677,11 +743,48 @@ struct VaultPassphraseSheet: View {
                 .scaledFont(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            SecureField("Passphrase", text: $passphrase)
-            if confirms {
-                SecureField("Passphrase again", text: $again)
-                if !again.isEmpty, again != passphrase {
-                    Text("The two don’t match yet.").scaledFont(.caption).foregroundStyle(SemanticColor.warning)
+            if folderSyncs {
+                Text("Your backup folder syncs with iCloud Drive, so this passphrase is all that keeps a backup there closed. A made-up one can be guessed; a strong one can’t.")
+                    .scaledFont(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let made {
+                Text(made)
+                    .scaledFont(ScaledFont.system(.title3, design: .monospaced))
+                    .textSelection(.enabled)
+                Text("Copy it into Passwords now, as “SyncCloud Vault backup”. SyncCloud keeps it on this Mac, but on another Mac it is the only way to open a backup.")
+                    .scaledFont(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    Button("Copy") { copyMade(made) }
+                    if let passwords = Self.passwordsApp {
+                        Button("Open Passwords") {
+                            NSWorkspace.shared.openApplication(at: passwords, configuration: NSWorkspace.OpenConfiguration())
+                        }
+                    }
+                    Spacer()
+                    Button("Type My Own") {
+                        self.made = nil
+                        copiedMade = false
+                        passphrase = ""
+                        again = ""
+                    }
+                }
+                .controlSize(.small)
+            } else {
+                SecureField("Passphrase", text: $passphrase)
+                if confirms {
+                    SecureField("Passphrase again", text: $again)
+                    if !again.isEmpty, again != passphrase {
+                        Text("The two don’t match yet.").scaledFont(.caption).foregroundStyle(SemanticColor.warning)
+                    }
+                }
+                if suggests {
+                    Button("Make a Strong Passphrase") { makePassphrase() }
+                        .controlSize(.small)
+                        .help("Makes a passphrase of 24 random letters and digits to keep in Passwords. No one can guess it, and you don’t need to remember it.")
                 }
             }
             if let problem {
@@ -715,6 +818,39 @@ struct VaultPassphraseSheet: View {
         .frame(width: 400)
         // Gone some other way (Settings closed): what it was doing opens nothing after it.
         .onDisappear { submitting?.cancel() }
+    }
+
+    private func makePassphrase() {
+        guard let new = VaultBackupFile.suggestedPassphrase() else {
+            problem = "macOS couldn’t make a passphrase. Type one instead."
+            return
+        }
+        made = new
+        copiedMade = false
+        passphrase = new
+        again = new
+        problem = nil
+    }
+
+    /// Copies the passphrase as the Vault copies an ID (`VaultPasteboard` in the app): marked
+    /// concealed and transient so clipboard-history apps skip it, kept off Universal Clipboard,
+    /// and cleared after the Vault's clipboard time unless something else was copied meanwhile.
+    private func copyMade(_ value: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.prepareForNewContents(with: .currentHostOnly)
+        // The markers before the string: a manager watching `changeCount` reads the types as soon
+        // as it sees a change.
+        pasteboard.setData(Data(), forType: .init("org.nspasteboard.ConcealedType"))
+        pasteboard.setData(Data(), forType: .init("org.nspasteboard.TransientType"))
+        pasteboard.setString(value, forType: .string)
+        copiedMade = true
+        let stamp = pasteboard.changeCount
+        let delay = Duration.seconds(VaultSharingSettings.clipboardSeconds(in: .standard))
+        Task { @MainActor in
+            try? await Task.sleep(for: delay)
+            guard pasteboard.changeCount == stamp else { return }
+            pasteboard.clearContents()
+        }
     }
 }
 

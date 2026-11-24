@@ -1143,7 +1143,9 @@ tech-debt doc record either as his call. As built, the key takes no password fal
 (`.biometryAny`; the page recommended allowing the Mac password), and stays on this Mac only, as
 VQ10 assumes, but moves with no backup made first, where the page recommended requiring one.
 Built as the page recommended, and his to overrule: VQ2 (a locked Vault shows nothing), VQ6 (backups
-go to `~/Documents/Backups/Vault` unless he chooses another), VQ7 (color by group, a card's own on top), VQ8 (Refresh runs by itself),
+go to `~/Documents/Security/Vault` unless he chooses another: his call on 2026-11-24, moved from
+`~/Documents/Backups/Vault` with the backups already there, and kept in iCloud Drive, which Settings
+now says, with a strong passphrase made to keep in Passwords), VQ7 (color by group, a card's own on top), VQ8 (Refresh runs by itself),
 VQ9 (dates of birth shown behind the proof).
 
 ---

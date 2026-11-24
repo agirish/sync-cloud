@@ -269,6 +269,90 @@ public enum VaultBackupFile {
         }
         return contents
     }
+
+    // MARK: A passphrase made here
+
+    /// What a suggested passphrase is made of: lower-case letters and digits, less the four that
+    /// read as one another (`l`, `1`, `o`, `0`). Thirty-two, so a random byte's low five bits pick
+    /// one with no bias.
+    static let suggestionAlphabet = Array("abcdefghijkmnpqrstuvwxyz23456789")
+
+    /// A passphrase for an owner who keeps it in Passwords rather than remembering it (the owner,
+    /// 2026-11-24): four groups of six, where Safari's strong passwords have three, so 24 random
+    /// characters and 120 bits. No offline guessing reaches that, even with a backup in hand. Nil
+    /// when the random source fails: no passphrase rather than a weak one.
+    public static func suggestedPassphrase() -> String? { suggestedPassphrase(random: randomBytes) }
+
+    /// `random` hands back that many bytes; a test's are fixed.
+    static func suggestedPassphrase(random: (Int) -> [UInt8]?) -> String? {
+        let length = 24
+        guard let bytes = random(length), bytes.count == length else { return nil }
+        let characters = bytes.map { suggestionAlphabet[Int($0 & 31)] }
+        return stride(from: 0, to: length, by: 6).map { String(characters[$0..<$0 + 6]) }.joined(separator: "-")
+    }
+
+    static func randomBytes(_ count: Int) -> [UInt8]? {
+        var bytes = [UInt8](repeating: 0, count: count)
+        return SecRandomCopyBytes(kSecRandomDefault, count, &bytes) == errSecSuccess ? bytes : nil
+    }
+}
+
+/// What the backup folder check asks of the disk. A test hands in its own answers, so a folder can
+/// be in iCloud Drive without iCloud.
+public struct VaultFolderProbe: Sendable {
+    /// Whether something is at a path.
+    var exists: @Sendable (String) -> Bool
+    /// The item's `isUbiquitousItem`: true for what iCloud Drive holds, which takes in
+    /// `~/Documents` under Desktop & Documents even though its path is not in iCloud Drive's
+    /// container. Nil when it cannot be read.
+    var isUbiquitous: @Sendable (URL) -> Bool?
+    /// Desktop & Documents' links into iCloud Drive (``PathBoundary/LinkedFolders``).
+    var linkedFolders: @Sendable () -> PathBoundary.LinkedFolders
+
+    /// This Mac's. The links are read at each check rather than taken from
+    /// ``PathBoundary/discoveredLinkedFolders``, which is read once at launch: syncing turned on
+    /// since is seen the next time Settings looks.
+    public static let live = VaultFolderProbe(
+        exists: { FileManager.default.fileExists(atPath: $0) },
+        isUbiquitous: { try? $0.resourceValues(forKeys: [.isUbiquitousItemKey]).isUbiquitousItem },
+        linkedFolders: {
+            PathBoundary.discoverLinkedFolders(atRoot: PathBoundary.iCloudDriveContainer, names: PathBoundary.iCloudSyncedFolderNames)
+        })
+}
+
+/// Whether a backup folder is uploaded to iCloud Drive. A backup there can be copied by anyone
+/// who gets into the iCloud account, or by Apple when Advanced Data Protection is off, and its
+/// passphrase guessed at offline: Settings ▸ Vault says so.
+public enum VaultBackupFolder {
+    /// Whether what is written to `folder` syncs with iCloud Drive. Any one of three says it does:
+    ///
+    /// - its real path is under `~/Library/Mobile Documents`, iCloud Drive's container or an
+    ///   app's own;
+    /// - it is under a folder Desktop & Documents links into iCloud Drive (`~/Documents`,
+    ///   `~/Desktop`), whose path never shows the container;
+    /// - macOS says the folder is ubiquitous.
+    ///
+    /// A folder not made yet (the default, before the first backup) is checked by the nearest one
+    /// above it that is, as what is made in it will be. Links are resolved first, as the sidebar
+    /// does for its folders (`ContentView.resolved(_:)`): a link elsewhere that leads into iCloud
+    /// Drive is in iCloud Drive. Another provider's folder (Dropbox, Google Drive) is not iCloud's,
+    /// and macOS does not call it ubiquitous.
+    public static func syncsWithICloud(_ folder: URL, home: URL, probe: VaultFolderProbe = .live) -> Bool {
+        var here = folder.standardizedFileURL
+        while !probe.exists(here.path) {
+            let up = here.deletingLastPathComponent().standardizedFileURL
+            guard up.path != here.path, here.path != "/" else { return false }
+            here = up
+        }
+        let real = here.resolvingSymlinksInPath().path
+        let mobileDocuments = home.resolvingSymlinksInPath().appendingPathComponent("Library/Mobile Documents").path
+        if PathBoundary.contains(real, under: mobileDocuments, links: [:]) { return true }
+        for target in probe.linkedFolders().values.flatMap(\.values)
+        where PathBoundary.contains(real, under: URL(fileURLWithPath: target).resolvingSymlinksInPath().path, links: [:]) {
+            return true
+        }
+        return probe.isUbiquitous(here) == true
+    }
 }
 
 /// How a backup is put back.
@@ -345,10 +429,23 @@ public struct VaultBackup {
     public static let didRestore = Notification.Name("VaultBackupDidRestore")
     public static let restoredPathKey = "path"
 
-    /// Where backups go: the folder chosen, else `~/Documents/Backups/Vault`.
-    public var folder: URL {
-        if let chosen = defaults.string(forKey: Self.folderKey), !chosen.isEmpty { return URL(fileURLWithPath: chosen) }
-        return fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Documents/Backups/Vault")
+    /// Where backups go: the folder chosen, else `~/Documents/Security/Vault`, which iCloud Drive
+    /// syncs when Desktop & Documents is on (the owner's pick, 2026-11-24; Settings says so).
+    public var folder: URL { chosenFolder ?? defaultFolder }
+
+    private var chosenFolder: URL? {
+        guard let chosen = defaults.string(forKey: Self.folderKey), !chosen.isEmpty else { return nil }
+        return URL(fileURLWithPath: chosen)
+    }
+
+    var defaultFolder: URL {
+        fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Documents/Security/Vault")
+    }
+
+    /// The default until 2026-11-24. Backups left there move to ``defaultFolder``
+    /// (``moveFromFormerDefault()``).
+    var formerDefaultFolder: URL {
+        fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Documents/Backups/Vault")
     }
 
     public var lastBackup: Date? { defaults.object(forKey: Self.lastKey) as? Date }
@@ -470,6 +567,8 @@ public struct VaultBackup {
         let sealed = try await Task.detached(priority: .userInitiated) {
             try seal(contents, passphrase, rounds)
         }.value
+        // The backups in the old default first, so this one is named beside them.
+        moveFromFormerDefault()
         var url = freeName(for: now)
         do {
             // A name taken between the look and the write (Back Up Now beside the weekly
@@ -506,6 +605,81 @@ public struct VaultBackup {
             n += 1
         }
         return url
+    }
+
+    // MARK: The folder
+
+    /// Moves the backups in ``formerDefaultFolder`` to ``defaultFolder``, when no folder was
+    /// chosen: the owner moved the default and asked for every backup to go with it (2026-11-24).
+    /// Run before a backup is written and as Settings shows the Vault's page, so the weekly backup
+    /// is named beside them and Restore opens where they are. Returns how many moved.
+    ///
+    /// Never over a file: a name the new folder has already moves as ` 2`, ` 3` …, as a second
+    /// backup the same day is named. Only `.scvault` files at the top of the old folder move;
+    /// anything else stays, and so does the folder. Emptied (Finder's `.DS_Store` aside), it goes,
+    /// with the `Backups` folder it was made in if that is empty too: `rmdir` takes only an empty
+    /// folder. A file that would not move stays where it was and is tried again next time. The log
+    /// has counts only: no folder or file name.
+    @discardableResult
+    public func moveFromFormerDefault() -> Int {
+        guard chosenFolder == nil else { return 0 }
+        let old = formerDefaultFolder
+        guard let names = try? fileManager.contentsOfDirectory(atPath: old.path) else { return 0 }
+        let backups = names.filter { ($0 as NSString).pathExtension == VaultBackupFile.fileExtension }.sorted()
+        guard !backups.isEmpty else { return 0 }
+        let new = defaultFolder
+        do {
+            try fileManager.createDirectory(at: new, withIntermediateDirectories: true)
+        } catch {
+            Logger.shared.warning("Vault: \(backups.count) backup(s) could not be moved to the new backup folder (error \((error as NSError).code))")
+            return 0
+        }
+        var moved = 0
+        for name in backups {
+            do {
+                try fileManager.moveItem(at: old.appendingPathComponent(name), to: Self.freeName(name, in: new, fileManager: fileManager))
+                moved += 1
+            } catch {
+                // Counted below, not logged: Cocoa's error names the file and its folder.
+            }
+        }
+        if moved > 0 { Logger.shared.info("Vault: moved \(moved) backup(s) to the new backup folder") }
+        if moved < backups.count {
+            Logger.shared.warning("Vault: \(backups.count - moved) backup(s) could not be moved to the new backup folder")
+        }
+        let left = (try? fileManager.contentsOfDirectory(atPath: old.path)) ?? []
+        if left.allSatisfy({ $0 == ".DS_Store" }) {
+            for name in left { try? fileManager.removeItem(at: old.appendingPathComponent(name)) }
+            if rmdir(old.path) == 0 { _ = rmdir(old.deletingLastPathComponent().path) }
+        }
+        return moved
+    }
+
+    /// `name` in `folder`, or the first ` 2`, ` 3` … after its stem that no file there has: the
+    /// rule ``freeName(for:)`` names a day's backup by. That one keeps its own loop for now:
+    /// folding it into this is a refactor, and wants the before-and-after proof.
+    static func freeName(_ name: String, in folder: URL, fileManager: FileManager) -> URL {
+        let stem = (name as NSString).deletingPathExtension
+        let suffix = (name as NSString).pathExtension
+        var url = folder.appendingPathComponent(name)
+        var n = 2
+        while fileManager.fileExists(atPath: url.path) {
+            url = folder.appendingPathComponent(suffix.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(suffix)")
+            n += 1
+        }
+        return url
+    }
+
+    /// Whether ``folder`` syncs with iCloud Drive (``VaultBackupFolder/syncsWithICloud(_:home:probe:)``),
+    /// worked out off the main actor: an iCloud folder's resource values come from its daemon.
+    /// Logged at INFO by its kind alone, never the folder's name.
+    public func folderSyncsWithICloud(probe: VaultFolderProbe = .live) async -> Bool {
+        let folder = folder, home = fileManager.homeDirectoryForCurrentUser
+        let syncs = await Task.detached(priority: .utility) {
+            VaultBackupFolder.syncsWithICloud(folder, home: home, probe: probe)
+        }.value
+        Logger.shared.info(syncs ? "Vault: the backup folder syncs with iCloud Drive" : "Vault: the backup folder does not sync with iCloud Drive")
+        return syncs
     }
 
     /// Back Up Now: proves it is the owner, reads the Vault, and writes a backup, with the

@@ -16696,3 +16696,18 @@ for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s reads=%s concurrentQueue
 |---|---|---|
 | `v6.x` / `v5.x` | The concurrent queue, so a busy pool can call a healthy folder unanswered, and 64 dead listings stop every deadline | RECORDED — not owed |
 | `v4.x` / `v3.x` / `v2.x` | No `DatalessFolderReads` | CLOSED — does not apply |
+
+## Vault backups: an iCloud folder said so, a new default, a passphrase made here — main only, recorded, not owed
+
+2026-11-24, for v7.2. Settings ▸ Vault ▸ Backup says when the backup folder syncs with iCloud
+Drive (`VaultBackupFolder.syncsWithICloud`: a real path under `~/Library/Mobile Documents`, a folder
+Desktop & Documents links into iCloud Drive, or `isUbiquitousItem`) and offers to choose a folder
+that doesn't, behind the same Touch ID as Choose… (VT114). The default folder is
+`~/Documents/Security/Vault`, was `~/Documents/Backups/Vault`; with no folder chosen, the backups in
+the old one move to it, never over a file (`VaultBackup.moveFromFormerDefault`). Set… and Change…
+can make a passphrase of 24 random characters to keep in Passwords
+(`VaultBackupFile.suggestedPassphrase`). This leaves the backup's format as it is.
+
+| Line | Carries | Status |
+|---|---|---|
+| `v6.x` / `v5.x` / `v4.x` / `v3.x` / `v2.x` | No Vault | RECORDED — not owed (new feature) |

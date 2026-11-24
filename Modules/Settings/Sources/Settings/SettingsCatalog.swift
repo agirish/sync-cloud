@@ -551,7 +551,7 @@ public enum SettingsCatalog {
         // The backup's passphrase, folder and acts: the user's own, and never Claude's to make or put back.
         e("vault.backupPassphrase", .backup, "Backup passphrase", indexed: true, others: ["Set…", "Change…"],
           control: .button("Set…"), tier: .notInChat),
-        e("vault.backupFolder", .backup, "Backup folder", indexed: true, others: ["Choose…"],
+        e("vault.backupFolder", .backup, "Backup folder", indexed: true, others: ["Choose…", "Choose a Folder That Doesn’t Sync…"],
           storage: .owner("VaultBackup"), control: .folder, tier: .notInChat, privacy: .countOnly),
         e("vault.backupWeekly", .backup, "Back up every week", indexed: true,
           storage: app(VaultBackup.weeklyKey, "VaultBackup.weeklyKey", "true"),
