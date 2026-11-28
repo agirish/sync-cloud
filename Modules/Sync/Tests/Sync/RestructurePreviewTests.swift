@@ -110,12 +110,12 @@ import Testing
     }
 
     /// Against the 6 Aug oracle, the planner's proof fixture. That day renamed `Application` to
-    /// `Petition` under H-1B, carrying its files; the preview of that member has to show exactly
+    /// `Petition` under X-1A, carrying its files; the preview of that member has to show exactly
     /// that and invent nothing else.
     @Test func theOraclesRenameShowsAsARenameInItsMember() throws {
         let view = RestructureTreeView.fromProfile(try RestructureFixturesTests.oracle().profile)
 
-        let family = "Immigration/Authorization/H-1B"
+        let family = "Immigration/Authorization/X-1A"
         let members = try #require(view.childFolders(family)).sorted()
         let result = RestructurePlanner.manifest(
             family: family, members: members,

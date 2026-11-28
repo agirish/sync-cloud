@@ -334,7 +334,7 @@ import Foundation
         #expect(subjects(.shadowAxis).contains("Finance/US/Income Tax/IRS Docs - 2023"))
         #expect(subjects(.backlog).contains("Health/Dental/2025"))
         #expect(subjects(.backlog).contains("Work/EMP/Compensation/Benefits/2026"))
-        #expect(subjects(.looseAboveSeries).contains("Finance/US/Investments/Fidelity/Statements"))
+        #expect(subjects(.looseAboveSeries).contains("Finance/US/Investments/Fairmont/Statements"))
         #expect(subjects(.echoName).contains("Finance/US/Income Tax/2023/Forms/Form W2"))
         // The degenerate Finance/US/TODO/IRS/IRS is a parent/child echo, not a mirrored inbox. The
         // reference tree holds no mirrored inbox, so that detector's count is zero and its firing

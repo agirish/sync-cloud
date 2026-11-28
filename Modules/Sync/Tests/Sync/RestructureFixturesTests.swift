@@ -3,8 +3,9 @@ import Foundation
 @testable import Sync
 
 /// The in-repo Restructure fixtures, decoded by the real decoder: the reference tree (the flagship
-/// family is cut from it) and the 6 Aug oracle. Lifted from the live
-/// profile and a real reorg log: folder names and counts only, no file names, no content. They let
+/// family is cut from it) and the 6 Aug oracle. Lifted from the live profile and a real reorg log:
+/// folder shape and counts only, no file names, no content, and every name that would identify a
+/// person, an institution or a place replaced by an invented one of the same shape. They let
 /// CI pin every detector's count on a real tree without a machine-pinned suite, so a count that
 /// moves on a fixture moves for a reason someone has to write down.
 @Suite struct RestructureFixturesTests {

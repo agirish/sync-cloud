@@ -67,16 +67,16 @@ private struct FakeTree {
             #expect(profile.folders[op.dst] == nil, "post-rename name \(op.dst) must not pre-exist")
         }
 
-        // Per family, the mapping as decided: Application → Petition under H-1B;
-        // Petition → Application under H-4 (H-4 EAD carries no Petition in this range); and the
-        // DS-160 spelling fix under the visa family.
+        // Per family, the mapping as decided: Application → Petition under X-1A;
+        // Petition → Application under X-2 (X-2 XWP carries no Petition in this range); and the
+        // ZS-210 spelling fix under the visa family.
         let plans: [(family: String, mapping: RestructureMapping)] = [
-            ("Immigration/Authorization/H-1B",
+            ("Immigration/Authorization/X-1A",
              RestructureMapping(rows: [.init(source: "Application", target: "Petition")])),
-            ("Immigration/Authorization/H-4",
+            ("Immigration/Authorization/X-2",
              RestructureMapping(rows: [.init(source: "Petition", target: "Application")])),
-            ("Immigration/Visa/US/H-1B Visa",
-             RestructureMapping(rows: [.init(source: "DS-160 Form", target: "DS-160")])),
+            ("Immigration/Visa/US/X-1A Visa",
+             RestructureMapping(rows: [.init(source: "ZS-210 Form", target: "ZS-210")])),
         ]
         var derived: [ExpectedOp] = []
         for plan in plans {
@@ -101,7 +101,7 @@ private struct FakeTree {
     /// law's stated scope.
     @Test func theOracleManifestIsInvolutive() throws {
         let view = RestructureTreeView.fromProfile(try RestructureFixturesTests.oracle().profile)
-        let family = "Immigration/Authorization/H-4"
+        let family = "Immigration/Authorization/X-2"
         let manifest = try Self.derive(
             family: family, members: try #require(view.childFolders(family)).sorted(),
             mapping: RestructureMapping(rows: [.init(source: "Petition", target: "Application")]),
@@ -565,22 +565,22 @@ private struct FakeTree {
 
     // MARK: - Parallel families (§5.4 step 2's pointer)
 
-    /// The 6 Aug case itself: H-4's mapping vocabulary is shared by H-1B, and the sheet must say so,
+    /// The 6 Aug case itself: X-2's mapping vocabulary is shared by X-1A, and the sheet must say so,
     /// or fixing one family leaves the parallel one disagreeing. At the default bar of three shared
-    /// names, H-4 EAD and I-140 (two names each, `Application`/`Approval` and `Petition`/`Approval`)
+    /// names, X-2 XWP and Z-310 (two names each, `Application`/`Approval` and `Petition`/`Approval`)
     /// sit below it on purpose: two generic role names recur all over a filed tree, and a pointer
     /// that fires everywhere is one nobody reads. The bar is a parameter, to revisit with real use.
     @Test func parallelFamiliesNamesTheSiblingSharingTheVocabulary() throws {
         let view = RestructureTreeView.fromProfile(try RestructureFixturesTests.oracle().profile)
 
         let parallels = RestructurePlanner.parallelFamilies(
-            of: "Immigration/Authorization/H-4", in: view)
-        #expect(parallels == ["H-1B"])
+            of: "Immigration/Authorization/X-2", in: view)
+        #expect(parallels == ["X-1A"])
         #expect(!parallels.contains("Form I-9"), "no shared vocabulary at all")
         // Lowering the bar admits the two-name overlaps — the tunable the doc promises.
         let loose = RestructurePlanner.parallelFamilies(
-            of: "Immigration/Authorization/H-4", in: view, minimumShared: 2)
-        #expect(loose.contains("H-4 EAD") && loose.contains("H-1B"))
+            of: "Immigration/Authorization/X-2", in: view, minimumShared: 2)
+        #expect(loose.contains("X-2 XWP") && loose.contains("X-1A"))
     }
 
     // MARK: - The editor's row list
