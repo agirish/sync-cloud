@@ -46,12 +46,12 @@ import Testing
     /// Remembered-rule site: a rule matched only in content is capped to `.medium` and kept off the
     /// batch.
     @Test func aRememberedRuleMatchedOnlyInContentIsMediumRememberedAndOffTheBatch() throws {
-        let rule = rememberedRule(["kaiser"], "/root/Medical")
+        let rule = rememberedRule(["corvane"], "/root/Medical")
         let taxonomy = [dir("/root/Medical", [])]
         let s = try #require(FilingEngine.suggest(
             looseFiles: [file("/root/inbox/scan0071.pdf", modified: y2024)],
             taxonomy: taxonomy, providerRoot: "/root",
-            contentTokens: ["/root/inbox/scan0071.pdf": ["kaiser"]],
+            contentTokens: ["/root/inbox/scan0071.pdf": ["corvane"]],
             automations: [rule]).first)
         let best = try #require(s.best)
         #expect(best.path == "/root/Medical")
@@ -62,9 +62,9 @@ import Testing
     }
 
     @Test func aRememberedRuleMatchedInTheFilenameIsHighAndBatchEligible() throws {
-        let rule = rememberedRule(["kaiser"], "/root/Medical")
+        let rule = rememberedRule(["corvane"], "/root/Medical")
         let s = try #require(FilingEngine.suggest(
-            looseFiles: [file("/root/inbox/kaiser eob.pdf", modified: y2024)],
+            looseFiles: [file("/root/inbox/corvane eob.pdf", modified: y2024)],
             taxonomy: [dir("/root/Medical", [])], providerRoot: "/root",
             automations: [rule]).first)
         let best = try #require(s.best)
@@ -76,15 +76,15 @@ import Testing
 
     /// Automation site: matched only through content, capped and off the batch.
     @Test func anAutomationMatchedOnlyThroughContentIsMediumAndOffTheBatch() throws {
-        let rule = AutomationRule(name: "Kaiser papers", matchMode: .all,
-                                  conditions: [.mentionsAll(["kaiser"])],
+        let rule = AutomationRule(name: "Corvane papers", matchMode: .all,
+                                  conditions: [.mentionsAll(["corvane"])],
                                   destinationTemplate: "Medical")
         let path = "/root/inbox/scan0071.pdf"
         let s = try #require(FilingEngine.suggest(
             looseFiles: [file(path, modified: y2024)],
             taxonomy: [dir("/root/Medical", [])], providerRoot: "/root",
             automations: [rule],
-            automationSnippets: [path: "kaiser permanente explanation of benefits"]).first)
+            automationSnippets: [path: "corvane health explanation of benefits"]).first)
         let best = try #require(s.best)
         #expect(best.path == "/root/Medical")
         #expect(best.confidence == .medium)
@@ -95,11 +95,11 @@ import Testing
     }
 
     @Test func anAutomationMatchedByTheFilenameIsHighAndBatchEligible() throws {
-        let rule = AutomationRule(name: "Kaiser papers", matchMode: .all,
-                                  conditions: [.mentionsAll(["kaiser"])],
+        let rule = AutomationRule(name: "Corvane papers", matchMode: .all,
+                                  conditions: [.mentionsAll(["corvane"])],
                                   destinationTemplate: "Medical")
         let s = try #require(FilingEngine.suggest(
-            looseFiles: [file("/root/inbox/kaiser eob.pdf", modified: y2024)],
+            looseFiles: [file("/root/inbox/corvane eob.pdf", modified: y2024)],
             taxonomy: [dir("/root/Medical", [])], providerRoot: "/root",
             automations: [rule]).first)
         let best = try #require(s.best)
@@ -170,7 +170,7 @@ import Testing
     @Test func aRouterHomeKeepsItsMeasuredConfidenceEvenWhenContentDerived() throws {
         let root = "/prov"
         let index = FilingRouterTests.index(memoryDocs: [
-            "Health/Medical/Kaiser/Procedures": ["perioperative", "anesthesia", "sutures"],
+            "Health/Medical/Corvane/Procedures": ["perioperative", "anesthesia", "sutures"],
         ])
         let s = [FilingSuggestion(filePath: "\(root)/TODO/scan001.pdf", fileName: "scan001.pdf",
                                   size: 10, modificationDate: nil, candidates: [],
@@ -193,8 +193,8 @@ import Testing
     @Test func aRouterHomeRankedFromTheFilenameAloneStaysInTheBlindBatch() throws {
         let root = "/prov"
         let index = FilingRouterTests.index()
-        let path = "\(root)/TODO/kaiser procedures notes.pdf"
-        let s = [FilingSuggestion(filePath: path, fileName: "kaiser procedures notes.pdf",
+        let path = "\(root)/TODO/corvane procedures notes.pdf"
+        let s = [FilingSuggestion(filePath: path, fileName: "corvane procedures notes.pdf",
                                   size: 10, modificationDate: nil, candidates: [],
                                   providerRoot: root)]
         // No snippets at all: the ranking can only have come from the name.
@@ -202,7 +202,7 @@ import Testing
                                                           providerRoot: root)
         #expect(routed == 1)
         let best = try #require(out[0].best)
-        #expect(best.path == "\(root)/Health/Medical/Kaiser/Procedures")
+        #expect(best.path == "\(root)/Health/Medical/Corvane/Procedures")
         #expect(!best.fromContent, "fixture must exercise the NAME branch of the evidence ternary")
         #expect(best.evidenceToken == nil)
         #expect(best.reasons == ["Fits how this folder is used"])
@@ -262,13 +262,13 @@ import Testing
     /// (no name, so not runnable) steer nothing even when their conditions match.
     @Test func disabledOrUnrunnableAutomationsNeverSteerASuggestion() throws {
         let disabled = AutomationRule(name: "Off", enabled: false, matchMode: .all,
-                                      conditions: [.mentionsAll(["kaiser"])],
+                                      conditions: [.mentionsAll(["corvane"])],
                                       destinationTemplate: "Medical")
         let unrunnable = AutomationRule(name: "   ", matchMode: .all,
-                                        conditions: [.mentionsAll(["kaiser"])],
+                                        conditions: [.mentionsAll(["corvane"])],
                                         destinationTemplate: "Elsewhere")
         let s = try #require(FilingEngine.suggest(
-            looseFiles: [file("/root/inbox/kaiser eob.pdf", modified: y2024)],
+            looseFiles: [file("/root/inbox/corvane eob.pdf", modified: y2024)],
             taxonomy: [dir("/root/Medical", []), dir("/root/Elsewhere", [])],
             providerRoot: "/root", automations: [disabled, unrunnable]).first)
         #expect(!s.candidates.contains { $0.remembered },
@@ -349,7 +349,7 @@ import Testing
     // MARK: AutomationRuleSet
 
     private static func rule(_ name: String, enabled: Bool = true,
-                             tokens: [String] = ["kaiser"],
+                             tokens: [String] = ["corvane"],
                              dest: String = "Medical") -> AutomationRule {
         AutomationRule(name: name, enabled: enabled, matchMode: .all,
                        conditions: [.mentionsAll(tokens)], destinationTemplate: dest)
@@ -380,22 +380,22 @@ import Testing
     }
 
     @Test func contentGateFiresOnlyWhileContentCouldStillFlipARule() {
-        let set = AutomationRuleSet.eligible([Self.rule("Kaiser")])
+        let set = AutomationRuleSet.eligible([Self.rule("Corvane")])
         #expect(set.readsContent)
         let file = FileNode(id: "/root/inbox/scan0071.pdf", name: "scan0071.pdf",
                             isDirectory: false, fileSize: 10)
         // No content yet, and the name alone doesn't match, so content is worth reading.
         #expect(set.contentCouldStillDecide(FilingEngine.automationFacts(for: file), now: .now))
         // The name already matches, so content has nothing left to decide.
-        let named = FileNode(id: "/root/inbox/kaiser eob.pdf", name: "kaiser eob.pdf",
+        let named = FileNode(id: "/root/inbox/corvane eob.pdf", name: "corvane eob.pdf",
                              isDirectory: false, fileSize: 10)
         #expect(!set.contentCouldStillDecide(FilingEngine.automationFacts(for: named), now: .now))
     }
 
     @Test func firstMatchHonorsUserOrder() {
-        let a = Self.rule("A", tokens: ["kaiser"], dest: "MedicalA")
-        let b = Self.rule("B", tokens: ["kaiser"], dest: "MedicalB")
-        let file = FileNode(id: "/root/kaiser.pdf", name: "kaiser.pdf",
+        let a = Self.rule("A", tokens: ["corvane"], dest: "MedicalA")
+        let b = Self.rule("B", tokens: ["corvane"], dest: "MedicalB")
+        let file = FileNode(id: "/root/corvane.pdf", name: "corvane.pdf",
                             isDirectory: false, fileSize: 10)
         let match = AutomationRuleSet.eligible([a, b])
             .firstMatch(for: FilingEngine.automationFacts(for: file), now: .now)

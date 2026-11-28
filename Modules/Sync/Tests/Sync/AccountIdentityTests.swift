@@ -12,7 +12,7 @@ import Foundation
 
     @Test func aLabelledNumberOnTheNextLineIsTheStatementsOwn() {
         let page = """
-        Schwab One® Trust Account of
+        Brookes One® Trust Account of
         A PERSON TTEE
         U/A DTD 02/24/2024
         Account Number
@@ -65,7 +65,7 @@ import Foundation
         #expect(!f.ownNumbers.contains { $0.digits == "021000021" }, "a labelled routing number")
         #expect(DocumentFacts(page: "Account Number 021000021").ownNumbers.map(\.digits) == ["021000021"],
                 "nine digits passing the checksum may still be the account's own")
-        #expect(DocumentFacts(page: "Card ending **** **** **** 1917").ownNumbers.contains { $0.digits == "1917" },
+        #expect(DocumentFacts(page: "Card ending **** **** **** 1946").ownNumbers.contains { $0.digits == "1946" },
                 "a masked ending that reads like a year is still an ending")
         #expect(!DocumentFacts(page: "XXX2468 XXX-XX-8508").ownNumbers.contains { $0.digits.hasSuffix("8508") },
                 "a taxpayer mask inside a masked run")
@@ -80,8 +80,8 @@ import Foundation
     }
 
     @Test func periodLabelsAreWordsAndFormsPrintTheirYear() {
-        let fidelity = DocumentFacts(page: "INVESTMENT REPORT\nJanuary 1, 2025 - December 31, 2025\nAccount Number: Z26-221746")
-        #expect(fidelity.period == .init(year: 2025, month: 12, day: 31), "“vest” is not in “investment”")
+        let fairmont = DocumentFacts(page: "INVESTMENT REPORT\nJanuary 1, 2025 - December 31, 2025\nAccount Number: Z26-221746")
+        #expect(fairmont.period == .init(year: 2025, month: 12, day: 31), "“vest” is not in “investment”")
         let w2 = DocumentFacts(page: "Form W-2 Wage and Tax Statement OMB No. 1545-0008\nEmployee 2024 Form W-2")
         #expect(w2.kind == .taxForm && w2.period?.year == 2024, "\(String(describing: w2.period))")
         let lines = DocumentFacts(page: "Statement Period\nFebruary 28, 2026 to\nMarch 31, 2026")
@@ -110,9 +110,9 @@ import Foundation
     }
 
     private var tree: [FileNode] {
-        let boa = "Finance/US/Bank Accounts/Bank of America"
-        let chase = "Finance/US/Credit Accounts/Chase"
-        let schwab = "Finance/US/Investments/Charles Schwab"
+        let boa = "Finance/US/Bank Accounts/Bank of Westmark"
+        let hollis = "Finance/US/Credit Accounts/Hollis"
+        let brookes = "Finance/US/Investments/Halden Brookes"
         return [dir("Finance", [dir("Finance/US", [
             dir("Finance/US/Bank Accounts", [dir(boa, [
                 dir(boa + "/Checking 6701", [dir(boa + "/Checking 6701/2025",
@@ -120,48 +120,48 @@ import Foundation
                 dir(boa + "/Savings 6587", [dir(boa + "/Savings 6587/2025",
                     monthly(boa + "/Savings 6587/2025") { String(format: "eStmt_2025-%02d-28.pdf", $0) })]),
             ])]),
-            dir("Finance/US/Credit Accounts", [dir(chase, [
-                dir(chase + "/Credit 1833", [dir(chase + "/Credit 1833/2025",
-                    monthly(chase + "/Credit 1833/2025") { String(format: "%02d. ", $0) + Self.months[$0 - 1] + " 2025.pdf" })]),
-                dir(chase + "/Other 4859", [dir(chase + "/Other 4859/2025",
-                    monthly(chase + "/Other 4859/2025") { String(format: "%02d. ", $0) + Self.months[$0 - 1] + " 2025.pdf" })]),
+            dir("Finance/US/Credit Accounts", [dir(hollis, [
+                dir(hollis + "/Credit 1833", [dir(hollis + "/Credit 1833/2025",
+                    monthly(hollis + "/Credit 1833/2025") { String(format: "%02d. ", $0) + Self.months[$0 - 1] + " 2025.pdf" })]),
+                dir(hollis + "/Other 4859", [dir(hollis + "/Other 4859/2025",
+                    monthly(hollis + "/Other 4859/2025") { String(format: "%02d. ", $0) + Self.months[$0 - 1] + " 2025.pdf" })]),
             ])]),
-            dir("Finance/US/Investments", [dir(schwab, [
-                dir(schwab + "/Traditional IRA 9312",
-                    monthly(schwab + "/Traditional IRA 9312") { String(format: "Brokerage Statement_2025-%02d-28_863.PDF", $0) }),
-                dir(schwab + "/Archive", [dir(schwab + "/Archive/Roth IRA 2912",
-                    monthly(schwab + "/Archive/Roth IRA 2912") { String(format: "Brokerage Statement_2025-%02d-28_336.PDF", $0) })]),
+            dir("Finance/US/Investments", [dir(brookes, [
+                dir(brookes + "/Traditional IRA 9312",
+                    monthly(brookes + "/Traditional IRA 9312") { String(format: "Brokerage Statement_2025-%02d-28_863.PDF", $0) }),
+                dir(brookes + "/Archive", [dir(brookes + "/Archive/Roth IRA 2912",
+                    monthly(brookes + "/Archive/Roth IRA 2912") { String(format: "Brokerage Statement_2025-%02d-28_336.PDF", $0) })]),
             ])]),
         ])]),
         // Digits that aren't accounts: no statements below them, or a form number.
         dir("Work", [dir("Work/Release Notes", [dir("Work/Release Notes/2602", [file("Work/Release Notes/2602/notes.pdf")])])]),
         dir("Taxes", [dir("Taxes/Form 1099-B", monthly("Taxes/Form 1099-B") { "\($0). cs-1 - Mar 2025.csv" })]),
-        dir("Bank Accounts", [dir("Bank Accounts/Chase", [dir("Bank Accounts/Chase/Savings 4859",
-            monthly("Bank Accounts/Chase/Savings 4859") { String(format: "Statement 2025-%02d.pdf", $0) })]),
+        dir("Bank Accounts", [dir("Bank Accounts/Hollis", [dir("Bank Accounts/Hollis/Savings 4859",
+            monthly("Bank Accounts/Hollis/Savings 4859") { String(format: "Statement 2025-%02d.pdf", $0) })]),
             dir("Bank Accounts/Discover", [dir("Bank Accounts/Discover/Archive", [dir("Bank Accounts/Discover/Archive/Savings 4824",
                 monthly("Bank Accounts/Discover/Archive/Savings 4824") { String(format: "Statement 2025-%02d.pdf", $0) })])]),
-            dir("Bank Accounts/Bank of America", [dir("Bank Accounts/Bank of America/Savings 4859",
-                monthly("Bank Accounts/Bank of America/Savings 4859") { String(format: "eStmt_2025-%02d-28.pdf", $0) })])]),
+            dir("Bank Accounts/Bank of Westmark", [dir("Bank Accounts/Bank of Westmark/Savings 4859",
+                monthly("Bank Accounts/Bank of Westmark/Savings 4859") { String(format: "eStmt_2025-%02d-28.pdf", $0) })])]),
         ]
     }
 
     @Test func accountsAreFolderDigitsAboveARegularStatementFamily() {
         let index = AccountIndex.build(tree: tree)
         let roots = Set(index.accounts.map(\.root))
-        #expect(roots.contains("Finance/US/Bank Accounts/Bank of America/Checking 6701"))
-        #expect(roots.contains("Finance/US/Investments/Charles Schwab/Traditional IRA 9312"))
+        #expect(roots.contains("Finance/US/Bank Accounts/Bank of Westmark/Checking 6701"))
+        #expect(roots.contains("Finance/US/Investments/Halden Brookes/Traditional IRA 9312"))
         #expect(!roots.contains { $0.contains("Release Notes") }, "no statements below it")
         #expect(!roots.contains { $0.contains("Form 1099") }, "a form number, not an account")
         let roth = index.accounts.first { $0.root.hasSuffix("Roth IRA 2912") }
-        #expect(roth?.archived == true && roth?.institution == "charles schwab")
-        #expect(index.accounts.first { $0.root.hasSuffix("Checking 6701") }?.institution == "bank of america")
-        #expect(index.institutionTokens["bank of america"] == ["america"], "category words (bank, accounts) don't name it")
+        #expect(roth?.archived == true && roth?.institution == "halden brookes")
+        #expect(index.accounts.first { $0.root.hasSuffix("Checking 6701") }?.institution == "bank of westmark")
+        #expect(index.institutionTokens["bank of westmark"] == ["westmark"], "category words (bank, accounts) don't name it")
     }
 
     @Test func aStatementFromTheRightBankIsHigh() {
         let index = AccountIndex.build(tree: tree)
         let page = """
-        Charles Schwab & Co., Inc.
+        Halden Brookes & Co., Inc.
         Account Number
         9999-9312
         Statement Period
@@ -176,62 +176,62 @@ import Foundation
     @Test func aMaskedNumberThePageOnlyMentionsNeverDecides() {
         let index = AccountIndex.build(tree: tree)
         // Its own number is labelled and matches nothing here; the masked one is a transfer's target.
-        let marcus = DocumentFacts(page: """
-        Marcus by Goldman Sachs Online Savings Statement
+        let merrow = DocumentFacts(page: """
+        Merrow by Tolland Pryce Online Savings Statement
         Statement Period January 1, 2026 - January 31, 2026
         Account Number 613489776474
-        Transfer to DISCOVER BANK SAV account ******4824
+        Transfer to WAYFARE BANK SAV account ******4824
         """)
-        #expect(!marcus.ownNumbers.contains { $0.digits == "4824" }, "a transfer line's number is never the page's own")
-        #expect(index.match(marcus) == .none, "\(index.match(marcus))")
+        #expect(!merrow.ownNumbers.contains { $0.digits == "4824" }, "a transfer line's number is never the page's own")
+        #expect(index.match(merrow) == .none, "\(index.match(merrow))")
     }
 
     @Test func theSameEndingAtTwoBanksIsDecidedByTheBankNamedOnThePage() {
         let index = AccountIndex.build(tree: tree)
-        let boaPage = DocumentFacts(page: "Bank of America\nfor February 26, 2026 to March 27, 2026\nAccount number: 1111 2222 4859")
+        let boaPage = DocumentFacts(page: "Bank of Westmark\nfor February 26, 2026 to March 27, 2026\nAccount number: 1111 2222 4859")
         guard case .high(let a, _) = index.match(boaPage) else { Issue.record("\(index.match(boaPage))"); return }
-        #expect(a.root == "Bank Accounts/Bank of America/Savings 4859")
+        #expect(a.root == "Bank Accounts/Bank of Westmark/Savings 4859")
     }
 
     @Test func theSameEndingTwiceAtOneBankIsAmbiguous() {
         let index = AccountIndex.build(tree: tree)
-        let chasePage = """
-        Chase Freedom
+        let hollisPage = """
+        Hollis Freedom
         Opening/Closing Date 02/20/26 - 03/19/26
         Account Number: XXXX XXXX XXXX 4859
         """
-        // `Credit Accounts/Chase/Other 4859` and `Bank Accounts/Chase/Savings 4859`: two Chase
+        // `Credit Accounts/Hollis/Other 4859` and `Bank Accounts/Hollis/Savings 4859`: two Hollis
         // accounts, one ending, so the page can't say which.
-        if case .ambiguous(let accounts) = index.match(DocumentFacts(page: chasePage)) {
+        if case .ambiguous(let accounts) = index.match(DocumentFacts(page: hollisPage)) {
             #expect(accounts.count == 2)
         } else {
-            Issue.record("expected ambiguous, got \(index.match(DocumentFacts(page: chasePage)))")
+            Issue.record("expected ambiguous, got \(index.match(DocumentFacts(page: hollisPage)))")
         }
     }
 
     @Test func anotherBanksPageNeverMatchesByANumberItMentions() {
         let index = AccountIndex.build(tree: tree)
-        // A Chase page that labels a transfer's target with a number ending 6701.
+        // A Hollis page that labels a transfer's target with a number ending 6701.
         let page = """
-        Chase Total Checking. Chase.com. Chase Bank.
+        Hollis Total Checking. Hollis.com. Hollis Bank.
         February 13, 2026 through March 12, 2026
-        Transfer to account ending in 6701 at Bank of America
+        Transfer to account ending in 6701 at Bank of Westmark
         """
         #expect(index.match(DocumentFacts(page: page)) == .none,
-                "the page is mostly Chase's: \(index.match(DocumentFacts(page: page))) \(index.institutionTokens)")
+                "the page is mostly Hollis's: \(index.match(DocumentFacts(page: page))) \(index.institutionTokens)")
     }
 
     @Test func aTaxFormOrAPageNamingNoBankIsOnlyMedium() {
         let index = AccountIndex.build(tree: tree)
-        let tax = DocumentFacts(page: "Charles Schwab\nForm 1099 Composite\nTax Year 2025\nAccount Number\n9999-9312")
+        let tax = DocumentFacts(page: "Halden Brookes\nForm 1099 Composite\nTax Year 2025\nAccount Number\n9999-9312")
         if case .medium(_, _, let why) = index.match(tax) { #expect(why == .notAStatement) } else { Issue.record("\(index.match(tax))") }
         let silent = DocumentFacts(page: "Statement Period March 1-31, 2026\nAccount Number\n9999-9312")
         if case .medium(_, _, let why) = index.match(silent) { #expect(why == .institutionSilent) } else { Issue.record("\(index.match(silent))") }
     }
 
     @Test func wordsMatchOnBoundaries() {
-        #expect(AccountIndex.wordCount("chase", in: "your purchases this month") == 0)
-        #expect(AccountIndex.wordCount("chase", in: "chase.com and chase bank") == 2)
+        #expect(AccountIndex.wordCount("hollis", in: "your purchases this month") == 0)
+        #expect(AccountIndex.wordCount("hollis", in: "hollis.com and hollis bank") == 2)
     }
 
     @Test func familiesNeedACadence() {
@@ -289,7 +289,7 @@ import Foundation
     /// A folder named like an account beside a real one counts before it holds statements: the
     /// folder he made when the new card arrived. Not on its own, and not a form folder.
     @Test func aNewAccountFolderBesideAnAccountCounts() {
-        let bank = "Credit Accounts/Bank of America"
+        let bank = "Credit Accounts/Bank of Westmark"
         func tree(_ extra: [FileNode]) -> [FileNode] {
             [dir("Credit Accounts", [dir(bank, [
                 dir(bank + "/Credit 7189", [dir(bank + "/Credit 7189/2025",
@@ -308,85 +308,85 @@ import Foundation
     // MARK: Tier 3: accounts named without digits
 
     @Test func anAccountNamedWithoutDigitsIsLearnedFromItsStatements() throws {
-        let citi = "Finance/US/Credit Accounts/Citi/Statements"
-        let pilot = "Vehicles/Honda/Pilot/Statements"
-        let boaFolder = "Finance/US/Bank Accounts/Bank of America"
+        let marlo = "Finance/US/Credit Accounts/Marlo/Statements"
+        let pilot = "Vehicles/Subaru/Pilot/Statements"
+        let boaFolder = "Finance/US/Bank Accounts/Bank of Westmark"
         let t = [
             dir("Finance", [dir("Finance/US", [
                 dir("Finance/US/Bank Accounts", [dir(boaFolder, [dir(boaFolder + "/Checking 6701", [dir(boaFolder + "/Checking 6701/2025",
                     monthly(boaFolder + "/Checking 6701/2025") { String(format: "eStmt_2025-%02d-28.pdf", $0) })])])]),
-                dir("Finance/US/Credit Accounts", [dir("Finance/US/Credit Accounts/Citi", [dir(citi, [dir(citi + "/2025",
-                    monthly(citi + "/2025") { "\(Self.months[$0 - 1]) 2025.pdf" })])])]),
+                dir("Finance/US/Credit Accounts", [dir("Finance/US/Credit Accounts/Marlo", [dir(marlo, [dir(marlo + "/2025",
+                    monthly(marlo + "/2025") { "\(Self.months[$0 - 1]) 2025.pdf" })])])]),
             ])]),
-            dir("Vehicles", [dir("Vehicles/Honda", [dir("Vehicles/Honda/Pilot", [dir(pilot,
+            dir("Vehicles", [dir("Vehicles/Subaru", [dir("Vehicles/Subaru/Pilot", [dir(pilot,
                 monthly(pilot) { String(format: "Statement 2025-%02d.pdf", $0) })])])]),
         ]
         let named = AccountIndex.build(tree: t)
         let samples = named.unnamedSamples(tree: t)
-        #expect(samples.contains { $0.file.hasPrefix(citi) } && samples.contains { $0.file.hasPrefix(pilot) },
+        #expect(samples.contains { $0.file.hasPrefix(marlo) } && samples.contains { $0.file.hasPrefix(pilot) },
                 "statements are sampled where they sit: \(samples.map(\.file))")
-        let citiPage = DocumentFacts(page: "Citi Costco Card\nBilling Period: 01/04/26-02/03/26\nAccount number ending in: 9601")
+        let marloPage = DocumentFacts(page: "Marlo Costco Card\nBilling Period: 01/04/26-02/03/26\nAccount number ending in: 9601")
         // A loan statement printing the checking account it is paid from, on every statement.
-        let loanPage = DocumentFacts(page: "Honda Financial Services\nStatement Date 03/10/2026\nPaid from account ending in 6701\nAccount Number 4404405")
+        let loanPage = DocumentFacts(page: "Subaru Financial Services\nStatement Date 03/10/2026\nPaid from account ending in 6701\nAccount Number 4404405")
         let read = samples.compactMap { s -> (sample: AccountIndex.Sample, facts: DocumentFacts)? in
-            if s.file.hasPrefix(citi) { return (s, citiPage) }
+            if s.file.hasPrefix(marlo) { return (s, marloPage) }
             if s.file.hasPrefix(pilot) { return (s, loanPage) }
             return nil
         }
         let index = named.adding(read: read)
-        let citiAccount = try #require(index.accounts.first { $0.root.hasPrefix("Finance/US/Credit Accounts/Citi") }, "\(index.accounts.map(\.root)) \(read.map { $0.facts.kind }) \(read.map { $0.facts.ownNumbers })")
-        #expect(citiAccount.root == citi, "the folder holding the statements that print it")
-        #expect(citiAccount.identities == ["9601"] && citiAccount.institution == "citi", "\(citiAccount)")
+        let marloAccount = try #require(index.accounts.first { $0.root.hasPrefix("Finance/US/Credit Accounts/Marlo") }, "\(index.accounts.map(\.root)) \(read.map { $0.facts.kind }) \(read.map { $0.facts.ownNumbers })")
+        #expect(marloAccount.root == marlo, "the folder holding the statements that print it")
+        #expect(marloAccount.identities == ["9601"] && marloAccount.institution == "marlo", "\(marloAccount)")
         #expect(!index.accounts.contains { $0.root.hasPrefix("Vehicles") && $0.identities.contains("6701") },
                 "6701 is a named account's; a loan paid from it doesn't take it")
-        guard case .high(let a, _) = index.match(DocumentFacts(page: "Citi\nBilling Period: 02/04/26-03/03/26\nAccount number ending in: 9601")) else {
-            Issue.record("a Citi statement should match Citi"); return
+        guard case .high(let a, _) = index.match(DocumentFacts(page: "Marlo\nBilling Period: 02/04/26-03/03/26\nAccount number ending in: 9601")) else {
+            Issue.record("a Marlo statement should match Marlo"); return
         }
-        #expect(a.root == citiAccount.root)
+        #expect(a.root == marloAccount.root)
         // And BoA's own statement is still BoA's alone.
-        let boa = DocumentFacts(page: "Bank of America\nfor February 26, 2026 to March 27, 2026\nAccount number: 2370 2420 6701")
+        let boa = DocumentFacts(page: "Bank of Westmark\nfor February 26, 2026 to March 27, 2026\nAccount number: 2370 2420 6701")
         guard case .high(let b, _) = index.match(boa) else { Issue.record("\(index.match(boa))"); return }
         #expect(b.root.hasSuffix("Checking 6701"))
     }
     @Test func aServicerNamedBelowTheHeaderStillNamesTheBank() throws {
-        // `Home/Mortgage/Statements` of Chase mortgage statements, whose page 1 names Chase only
+        // `Home/Mortgage/Statements` of Hollis mortgage statements, whose page 1 names Hollis only
         // around its 1,000th character. The header alone said `mortgage statement`, so the bank was
         // learned as `mortgage` whenever that line fell just out of range.
-        let chase = "Finance/US/Credit Accounts/Chase"
+        let hollis = "Finance/US/Credit Accounts/Hollis"
         let home = "Home/Mortgage/Statements"
         let t = [
-            dir("Finance", [dir("Finance/US", [dir("Finance/US/Credit Accounts", [dir(chase, [
-                dir(chase + "/Credit 9592", [dir(chase + "/Credit 9592/2025",
-                    monthly(chase + "/Credit 9592/2025") { String(format: "%02d. %@ 2025.pdf", $0, Self.months[$0 - 1]) })])])])])]),
+            dir("Finance", [dir("Finance/US", [dir("Finance/US/Credit Accounts", [dir(hollis, [
+                dir(hollis + "/Credit 9592", [dir(hollis + "/Credit 9592/2025",
+                    monthly(hollis + "/Credit 9592/2025") { String(format: "%02d. %@ 2025.pdf", $0, Self.months[$0 - 1]) })])])])])]),
             dir("Home", [dir("Home/Mortgage", [dir(home, [dir(home + "/2025",
                 monthly(home + "/2025") { String(format: "2025%02d16-statements-3419-.pdf", $0) })])])]),
         ]
         let named = AccountIndex.build(tree: t)
         let page = "Mortgage Statement\nStatement date 03/16/2026\nLoan number 7100003419\n"
             + String(repeating: "Escrow and payment details for this period. ", count: 24)
-            + "\nJPMorgan Chase Bank, N.A. is the servicer of this loan."
+            + "\nHollis Morgan Hollis Bank, N.A. is the servicer of this loan."
         let facts = DocumentFacts(page: page)
-        #expect(!facts.header.contains("chase"), "the bank must sit past the header for this to test anything")
+        #expect(!facts.header.contains("hollis"), "the bank must sit past the header for this to test anything")
         let read = named.unnamedSamples(tree: t).filter { $0.file.hasPrefix(home) }.map { (sample: $0, facts: facts) }
         #expect(!read.isEmpty)
         let account = try #require(named.adding(read: read).accounts.first { $0.root == home })
-        #expect(account.institution == "chase", "\(account)")
+        #expect(account.institution == "hollis", "\(account)")
     }
 
-    // MARK: ScholarShare: a bank named only below the header
+    // MARK: ScholarPath: a bank named only below the header
 
-    /// `Finance/US/Investments/ScholarShare/{Daughter,Son}`, Daughter's 529 statements filed by year,
-    /// Son's folder holding no statements yet, and Schwab's IRA beside them under `Investments`.
+    /// `Finance/US/Investments/ScholarPath/{Daughter,Son}`, Daughter's 529 statements filed by year,
+    /// Son's folder holding no statements yet, and Brookes's IRA beside them under `Investments`.
     /// "Daughter" and "Son" name folders all over a family's tree, as household names do.
-    private var scholarShareTree: [FileNode] {
+    private var scholarPathTree: [FileNode] {
         let inv = "Finance/US/Investments"
-        let ss = inv + "/ScholarShare"
-        let schwab = inv + "/Charles Schwab"
+        let ss = inv + "/ScholarPath"
+        let brookes = inv + "/Halden Brookes"
         let quarters = [3, 6, 9, 12]
         let household = (1...8).map { dir("P\($0)", [dir("P\($0)/Daughter", []), dir("P\($0)/Son", [])]) }
         return [dir("Finance", [dir("Finance/US", [dir(inv, [
-            dir(schwab, [dir(schwab + "/Traditional IRA 9312",
-                monthly(schwab + "/Traditional IRA 9312") { String(format: "Brokerage Statement_2025-%02d-28_863.PDF", $0) })]),
+            dir(brookes, [dir(brookes + "/Traditional IRA 9312",
+                monthly(brookes + "/Traditional IRA 9312") { String(format: "Brokerage Statement_2025-%02d-28_863.PDF", $0) })]),
             dir(ss, [
                 dir(ss + "/Daughter", [2024, 2025].map { y in dir(ss + "/Daughter/\(y)", quarters.map { m in
                     file(ss + "/Daughter/\(y)/" + String(format: "%02d. %@ %d.pdf", m, Self.months[m - 1], y)) }) }),
@@ -395,52 +395,52 @@ import Foundation
         ])])])] + household
     }
 
-    /// A ScholarShare quarterly statement as page 1 reads: the header is the owner's address and
+    /// A ScholarPath quarterly statement as page 1 reads: the header is the owner's address and
     /// performance boilerplate about "your investments"; the plan is named in a footnote.
-    static func scholarSharePage(account: String, beneficiary: String, period: String) -> String {
+    static func scholarPathPage(account: String, beneficiary: String, period: String) -> String {
         "Father Elder\n18450 Oak Hollow\nSpringfield, CA 90210\nAccount Statement\nStatement Period: \(period)\n"
             + String(repeating: "Your personal performance is based on the performance of your investments. ", count: 14)
             + "\nAccount Owner: Father Elder\nBeneficiary: \(beneficiary)\nAccount #: \(account)\nAccount Type: Individual 529\n"
             + "Assets are allocated to a funding agreement issued by Teachers Insurance and Annuity Association of America "
-            + "and guaranteed to the ScholarShare Investment Board.\nscholarshare529.com 1-800-544-5248"
+            + "and guaranteed to the ScholarPath Investment Board.\nscholarpath529.com 1-800-555-0142"
     }
 
-    private func scholarShareIndex() -> AccountIndex {
-        let t = scholarShareTree
+    private func scholarPathIndex() -> AccountIndex {
+        let t = scholarPathTree
         let named = AccountIndex.build(tree: t)
-        let page = DocumentFacts(page: Self.scholarSharePage(account: "387157915-01", beneficiary: "Daughter Father",
+        let page = DocumentFacts(page: Self.scholarPathPage(account: "387157915-01", beneficiary: "Daughter Father",
                                                              period: "1/1/2025 - 3/31/2025"))
-        let read = named.unnamedSamples(tree: t).filter { $0.file.contains("ScholarShare/Daughter") }.map { (sample: $0, facts: page) }
+        let read = named.unnamedSamples(tree: t).filter { $0.file.contains("ScholarPath/Daughter") }.map { (sample: $0, facts: page) }
         return named.adding(read: read)
     }
 
     @Test func aBankNamedOnlyInAFootnoteIsTheBankNotTheCategoryAboveIt() throws {
-        let page = DocumentFacts(page: Self.scholarSharePage(account: "387157915-01", beneficiary: "Daughter Father",
+        let page = DocumentFacts(page: Self.scholarPathPage(account: "387157915-01", beneficiary: "Daughter Father",
                                                              period: "1/1/2025 - 3/31/2025"))
-        #expect(!page.header.contains("scholarshare") && page.header.contains("investments"),
+        #expect(!page.header.contains("scholarpath") && page.header.contains("investments"),
                 "the header must name the category and not the plan for this to test anything")
-        let index = scholarShareIndex()
-        let daughter = try #require(index.accounts.first { $0.root.hasSuffix("ScholarShare/Daughter") }, "\(index.accounts.map(\.root))")
-        #expect(daughter.identities == ["1501"] && daughter.institution == "scholarshare", "\(daughter)")
+        let index = scholarPathIndex()
+        let daughter = try #require(index.accounts.first { $0.root.hasSuffix("ScholarPath/Daughter") }, "\(index.accounts.map(\.root))")
+        #expect(daughter.identities == ["1501"] && daughter.institution == "scholarpath", "\(daughter)")
         // Her next statement, its plan named only in the footnote, is hers at High.
-        let next = DocumentFacts(page: Self.scholarSharePage(account: "387157915-01", beneficiary: "Daughter Father",
+        let next = DocumentFacts(page: Self.scholarPathPage(account: "387157915-01", beneficiary: "Daughter Father",
                                                              period: "1/1/2026 - 3/31/2026"))
         guard case .high(let a, _) = index.match(next) else { Issue.record("\(index.match(next))"); return }
         #expect(a.root == daughter.root)
     }
 
     /// Son's statements print a number no folder holds. The folder they came from and the
-    /// footnote name ScholarShare, and the page names Son: his folder there, laid out like
+    /// footnote name ScholarPath, and the page names Son: his folder there, laid out like
     /// Daughter's, ahead of a word match on "Association" (an HOA's).
     @Test func aNewNumberAtAKnownBankGoesToThePersonsFolderThere() throws {
-        let t = scholarShareTree + [dir("Home", [dir("Home/HOA", [file("Home/HOA/Master Association.pdf")])])]
-        let index = scholarShareIndex()
-        let path = "/D/TODO/Finance/ScholarShare 529/529 7915-02/2026/03. Mar 2026.pdf"
+        let t = scholarPathTree + [dir("Home", [dir("Home/HOA", [file("Home/HOA/Master Association.pdf")])])]
+        let index = scholarPathIndex()
+        let path = "/D/TODO/Finance/ScholarPath 529/529 7915-02/2026/03. Mar 2026.pdf"
         let hoa = FilingDestination(path: "/D/Home/HOA", base: .medium, evidence: .content,
                                     reasons: ["Matched “association” read from the file"], newSegments: [])
         let card = FilingSuggestion(filePath: path, fileName: "03. Mar 2026.pdf", size: 1, modificationDate: nil,
                                     candidates: [hoa], providerRoot: "/D")
-        let page = Self.scholarSharePage(account: "387157915-02", beneficiary: "Son Father", period: "1/1/2026 - 3/31/2026")
+        let page = Self.scholarPathPage(account: "387157915-02", beneficiary: "Son Father", period: "1/1/2026 - 3/31/2026")
         let registry = PersonRegistry(people: [
             Person(id: "father", displayName: "Father", fullNames: ["Father Elder"]),
             Person(id: "daughter", displayName: "Daughter", fullNames: ["Daughter Father"]),
@@ -452,51 +452,51 @@ import Foundation
             return try #require(out.first?.best)
         }
         let best = try place(registry: registry)
-        #expect(best.path == "/D/Finance/US/Investments/ScholarShare/Son/2026", "\(best.path) \(best.reasons)")
+        #expect(best.path == "/D/Finance/US/Investments/ScholarPath/Son/2026", "\(best.path) \(best.reasons)")
         #expect(best.confidence == .medium && best.newSegments == ["2026"] && best.account?.ending == "1502")
         #expect(best.proposedName == "03. Mar 2026.pdf", "named like Daughter's")
         // With no people known, the bank's own folder, still ahead of the HOA.
         let bankOnly = try place(registry: nil)
-        #expect(bankOnly.path == "/D/Finance/US/Investments/ScholarShare" && bankOnly.confidence == .medium,
+        #expect(bankOnly.path == "/D/Finance/US/Investments/ScholarPath" && bankOnly.confidence == .medium,
                 "\(bankOnly.path) \(bankOnly.reasons)")
     }
 
-    /// An insurer no account folder names. The inbox folder names GEICO, and so does the page;
-    /// `Vehicles/Honda/Insurance` holds the files named for it, so that is the home, ahead of a
+    /// An insurer no account folder names. The inbox folder names CORVEX, and so does the page;
+    /// `Vehicles/Subaru/Insurance` holds the files named for it, so that is the home, ahead of a
     /// page word matched in a medical folder. The policy number the inbox folder names makes it
     /// that account's.
     @Test func aCompanyTheInboxNamesGoesWhereItsFilesAre() throws {
-        let ins = "Vehicles/Honda/Insurance"
-        let t = scholarShareTree + [
-            dir("Vehicles", [dir("Vehicles/Honda", [dir(ins, [
-                file(ins + "/GEICO Declarations - Jan 2026 to Jul 2026.pdf"), file(ins + "/GEICO Letter - Feb 2026.pdf"),
+        let ins = "Vehicles/Subaru/Insurance"
+        let t = scholarPathTree + [
+            dir("Vehicles", [dir("Vehicles/Subaru", [dir(ins, [
+                file(ins + "/CORVEX Declarations - Jan 2026 to Jul 2026.pdf"), file(ins + "/CORVEX Letter - Feb 2026.pdf"),
                 file(ins + "/Proof_of_Insurance.pdf")])])]),
-            dir("Home", [dir("Home/Insurance", [file("Home/Insurance/GEICO-Homesite Condo Policy 44908159.pdf")])]),
+            dir("Home", [dir("Home/Insurance", [file("Home/Insurance/Corvex-Hearthside Condo Policy 44908159.pdf")])]),
         ]
         let index = AccountIndex.build(tree: t)
-        let path = "/D/TODO/Finance/GEICO/Auto 0596/2026/05. May 2026 - ID Card.pdf"
-        let kaiser = FilingDestination(path: "/D/Health/Medical/Kaiser/Bills/2026", base: .low, evidence: .measuredContent,
+        let path = "/D/TODO/Finance/CORVEX/Auto 0596/2026/05. May 2026 - ID Card.pdf"
+        let corvane = FilingDestination(path: "/D/Health/Medical/Corvane/Bills/2026", base: .low, evidence: .measuredContent,
                                        reasons: ["Fits how this folder is used"], newSegments: [])
         let card = FilingSuggestion(filePath: path, fileName: "05. May 2026 - ID Card.pdf", size: 1, modificationDate: nil,
-                                    candidates: [kaiser], providerRoot: "/D")
-        let page = "Policy Number: 4271-38-05-96\nGEICO Protection Insurance Company\nImportant Information\nPlease send"
+                                    candidates: [corvane], providerRoot: "/D")
+        let page = "Policy Number: 4271-38-05-96\nCORVEX Protection Insurance Company\nImportant Information\nPlease send"
         let (out, _) = FileSyncManager.applyingAccounts([card], index: index, snippets: [path: page], taxonomy: t,
                                                         root: "/D", scannedFolder: "/D/TODO")
         let best = try #require(out.first?.best)
         #expect(best.path == "/D/" + ins && best.confidence == .medium, "\(best.path) \(best.reasons)")
         #expect(best.account?.ending == "0596", "the policy number its inbox folder names")
         // A header naming a bank the tree knows (the card it is paid with) doesn't make it that bank's.
-        let amex = try #require(FileSyncManager.applyingAccounts([card], index: index,
-                                                                 snippets: [path: "Charles Schwab statement credit\n" + page],
+        let ardex = try #require(FileSyncManager.applyingAccounts([card], index: index,
+                                                                 snippets: [path: "Halden Brookes statement credit\n" + page],
                                                                  taxonomy: t, root: "/D", scannedFolder: "/D/TODO").suggestions.first?.best)
-        #expect(amex.path == "/D/" + ins, "\(amex.path) \(amex.reasons)")
-        // Sorting a folder that isn't an inbox, GEICO's papers already in it are no home.
-        let downloads = "Downloads/GEICO/Auto 0596/2026"
-        let sortedTree = t + [dir("Downloads", [dir("Downloads/GEICO", [dir("Downloads/GEICO/Auto 0596", [dir(downloads,
-            (1...5).map { file(downloads + "/GEICO Bill \($0).pdf") })])])])]
+        #expect(ardex.path == "/D/" + ins, "\(ardex.path) \(ardex.reasons)")
+        // Sorting a folder that isn't an inbox, CORVEX's papers already in it are no home.
+        let downloads = "Downloads/CORVEX/Auto 0596/2026"
+        let sortedTree = t + [dir("Downloads", [dir("Downloads/CORVEX", [dir("Downloads/CORVEX/Auto 0596", [dir(downloads,
+            (1...5).map { file(downloads + "/CORVEX Bill \($0).pdf") })])])])]
         let loose = "/D/" + downloads + "/05. May 2026 - ID Card.pdf"
         let fromDownloads = FilingSuggestion(filePath: loose, fileName: "05. May 2026 - ID Card.pdf", size: 1,
-                                             modificationDate: nil, candidates: [kaiser], providerRoot: "/D")
+                                             modificationDate: nil, candidates: [corvane], providerRoot: "/D")
         let notHere = try #require(FileSyncManager.applyingAccounts([fromDownloads], index: index, snippets: [loose: page],
                                                                     taxonomy: sortedTree, root: "/D",
                                                                     scannedFolder: "/D/Downloads").suggestions.first?.best)
@@ -504,6 +504,6 @@ import Foundation
         // A page that doesn't name the company is left to the other signals.
         let silent = FileSyncManager.applyingAccounts([card], index: index, snippets: [path: "Important Information\nPlease send"],
                                                       taxonomy: t, root: "/D", scannedFolder: "/D/TODO").suggestions
-        #expect(silent.first?.best?.path == kaiser.path)
+        #expect(silent.first?.best?.path == corvane.path)
     }
 }

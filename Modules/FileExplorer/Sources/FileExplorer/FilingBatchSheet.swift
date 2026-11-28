@@ -5,7 +5,7 @@ import Design
 /// One line of File All's sheet: a Matched card, its route in short, and how many it files.
 struct FilingBatchLine: Identifiable, Equatable {
     let item: FilingCardItem
-    /// "American Express", or the file's name for a card with no account.
+    /// "Ardent Express", or the file's name for a card with no account.
     let title: String
     /// "5652", shown "••5652" after the title; nil with no account.
     let ending: String?
@@ -70,7 +70,7 @@ enum FilingBatchPlan {
             + (accounts ? (places == 1 ? "account" : "accounts") : (places == 1 ? "folder" : "folders")) + "?"
     }
 
-    /// "Unticked: Charles Schwab ••9312 (10) stays as its card." nil with nothing unticked.
+    /// "Unticked: Halden Brookes ••9312 (10) stays as its card." nil with nothing unticked.
     static func footer(_ lines: [FilingBatchLine], unticked: Set<String>) -> String? {
         let off = lines.filter { unticked.contains($0.id) }
         guard !off.isEmpty else { return nil }

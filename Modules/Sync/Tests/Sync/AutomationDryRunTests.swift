@@ -257,10 +257,10 @@ import Testing
 
     @Test func mentionsRuleMatchesByNameWithoutReadingContent() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir) }
-        try write("Tesla Policy.pdf", in: dir, modified: now)
+        try write("Toyota Policy.pdf", in: dir, modified: now)
         let m = makeManager(rules: [
-            AutomationRule(name: "Tesla", conditions: [.mentionsAll(["tesla"])],
-                           destinationTemplate: "Cars/Tesla")
+            AutomationRule(name: "Toyota", conditions: [.mentionsAll(["toyota"])],
+                           destinationTemplate: "Cars/Toyota")
         ])
         // A name-decided match must NOT pay for text extraction (the outcome can't change).
         let flag = Flag()
@@ -269,7 +269,7 @@ import Testing
 
         let report = try #require(m.automationDryRun)
         #expect(report.rows.count == 1)
-        #expect(report.rows.first?.verdict == .wouldFile(destination: "Cars/Tesla"))
+        #expect(report.rows.first?.verdict == .wouldFile(destination: "Cars/Toyota"))
         #expect(!flag.value)
     }
 
@@ -298,30 +298,30 @@ import Testing
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir) }
         let inbox = dir.appendingPathComponent("Inbox")
         try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
-        try write("tesla note.pdf", in: inbox, modified: now)
+        try write("toyota note.pdf", in: inbox, modified: now)
         let m = makeManager(rules: [
-            AutomationRule(name: "Tesla", conditions: [.mentionsAll(["tesla"])],
-                           destinationTemplate: dir.appendingPathComponent("Cars/Tesla").path)
+            AutomationRule(name: "Toyota", conditions: [.mentionsAll(["toyota"])],
+                           destinationTemplate: dir.appendingPathComponent("Cars/Toyota").path)
         ])
         await m.runAutomationDryRun(root: inbox, destinationRoot: dir, providerName: "iCloud", now: now)
 
         let report = try #require(m.automationDryRun)
         #expect(report.rows.count == 1)
         // The absolute in-provider destination previews under its provider-relative label…
-        #expect(report.rows.first?.verdict == .wouldFile(destination: "Cars/Tesla"))
+        #expect(report.rows.first?.verdict == .wouldFile(destination: "Cars/Toyota"))
         // …and resolves to the absolute folder for the real move.
-        #expect(report.rows.first?.destinationDir?.path == dir.appendingPathComponent("Cars/Tesla").path)
+        #expect(report.rows.first?.destinationDir?.path == dir.appendingPathComponent("Cars/Toyota").path)
     }
 
     @Test func absoluteRuleAlreadyThereAndOutsideProviderRules() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir) }
-        let cars = dir.appendingPathComponent("Cars/Tesla")
+        let cars = dir.appendingPathComponent("Cars/Toyota")
         try FileManager.default.createDirectory(at: cars, withIntermediateDirectories: true)
-        try write("tesla note.pdf", in: cars, modified: now)
+        try write("toyota note.pdf", in: cars, modified: now)
         let m = makeManager(rules: [
-            AutomationRule(name: "Tesla", conditions: [.mentionsAll(["tesla"])],
+            AutomationRule(name: "Toyota", conditions: [.mentionsAll(["toyota"])],
                            destinationTemplate: cars.path),
-            AutomationRule(name: "Elsewhere", conditions: [.mentionsAll(["tesla"])],
+            AutomationRule(name: "Elsewhere", conditions: [.mentionsAll(["toyota"])],
                            destinationTemplate: "/AnotherProvider/Cars")
         ])
         await m.runAutomationDryRun(root: cars, destinationRoot: dir, providerName: nil, now: now)
@@ -335,9 +335,9 @@ import Testing
 
     @Test func singleRulePreviewOfAProviderInertRuleExplainsItself() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir) }
-        try write("tesla note.pdf", in: dir, modified: now)
-        let inert = AutomationRule(name: "Tesla", conditions: [.mentionsAll(["tesla"])],
-                                   destinationTemplate: "/AnotherProvider/Cars/Tesla")
+        try write("toyota note.pdf", in: dir, modified: now)
+        let inert = AutomationRule(name: "Toyota", conditions: [.mentionsAll(["toyota"])],
+                                   destinationTemplate: "/AnotherProvider/Cars/Toyota")
         let m = makeManager(rules: [inert])
         await m.runAutomationDryRun(root: dir, providerName: "iCloud", only: inert.id, now: now)
 
@@ -446,12 +446,12 @@ import Testing
     /// "the previous report (if any) is left intact".
     @Test func cancellingAPreviewLeavesThePreviousReportIntact() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir) }
-        try write("Tesla Policy.pdf", in: dir, modified: now)
+        try write("Toyota Policy.pdf", in: dir, modified: now)
         let second = try tempDir(); defer { try? FileManager.default.removeItem(at: second) }
         try write("scan0042.pdf", in: second, modified: now)
         let m = makeManager(rules: [
-            AutomationRule(name: "Tesla", conditions: [.mentionsAll(["tesla"])],
-                           destinationTemplate: "Cars/Tesla")
+            AutomationRule(name: "Toyota", conditions: [.mentionsAll(["toyota"])],
+                           destinationTemplate: "Cars/Toyota")
         ])
 
         // First preview completes normally (name-decided, extractor never consulted).

@@ -2,7 +2,7 @@ import Foundation
 
 /// Two names for one thing — and it is two rules, not one (ROADMAP v5 §5.2).
 ///
-/// A child echoing its parent (`PG&E/PGE`) and two siblings echoing each other (`Form W-2` beside
+/// A child echoing its parent (`PV&E/PVE`) and two siblings echoing each other (`Form W-2` beside
 /// `Form W2`) need different code, but are one kind with two sub-rules: the card says which through
 /// ``StructureFinding/EchoRelation``, and the store suppresses both under one raw value.
 ///

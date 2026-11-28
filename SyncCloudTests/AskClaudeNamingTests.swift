@@ -21,19 +21,19 @@ import SwiftUI
         }
     }
 
-    private let named = AskClaudeNaming.Outcome.named(.init(year: 2025, month: 2, from: "Ally", what: "1099-INT"))
+    private let named = AskClaudeNaming.Outcome.named(.init(year: 2025, month: 2, from: "Allway", what: "1099-INT"))
 
     @Test func eachFileThatIsntReadSaysWhy() async {
         let ready: @Sendable () async -> AskClaudeNaming.Availability = { .ready }
         let answer: @MainActor (String, String) async -> AskClaudeNaming.Outcome? = { _, _ in self.named }
         #expect(await AskClaudeNaming.facts(for: "/d/IMG_2231.HEIC", available: ready, read: read(["Receipt"]), ask: answer) == .picture)
-        #expect(await AskClaudeNaming.facts(for: "/d/Scan 0042.pdf", available: { .off }, read: read(["Ally"]), ask: answer) == .unavailable)
+        #expect(await AskClaudeNaming.facts(for: "/d/Scan 0042.pdf", available: { .off }, read: read(["Allway"]), ask: answer) == .unavailable)
         #expect(await AskClaudeNaming.facts(for: "/d/Scan 0044.pdf", available: ready, read: read([""], locked: true), ask: answer) == .locked)
         #expect(await AskClaudeNaming.facts(for: "/d/Scan 0045.pdf", available: ready, read: read(["  ", "Page two words"]), ask: answer) == .noWords)
         #expect(await AskClaudeNaming.facts(for: "/d/Scan 0045.pdf", available: ready, read: { _ in nil }, ask: answer) == .noWords)
         #expect(await AskClaudeNaming.facts(for: "/d/Scan 0046.pdf", available: ready, read: read(["Some words on a page of plain text"]),
                                            ask: { _, _ in nil }) == .notSure)
-        #expect(await AskClaudeNaming.facts(for: "/d/Scan 0042.pdf", available: ready, read: read(["Ally Bank Form 1099-INT for tax year 2025"]), ask: answer) == named)
+        #expect(await AskClaudeNaming.facts(for: "/d/Scan 0042.pdf", available: ready, read: read(["Allway Bank Form 1099-INT for tax year 2025"]), ask: answer) == named)
     }
 
     /// Page 1 only, trimmed, and capped: page 2 never reaches the model.
@@ -46,11 +46,11 @@ import SwiftUI
     }
 
     @Test func theModelsAnswerIsCheckedBeforeItNamesAnything() {
-        #expect(AskClaudeNaming.outcome(isDocument: false, year: 2025, month: 2, day: 0, from: "Ally", what: "1099-INT") == .notSure)
-        #expect(AskClaudeNaming.outcome(isDocument: true, year: 0, month: 2, day: 0, from: "Ally", what: "1099-INT") == .notSure)
+        #expect(AskClaudeNaming.outcome(isDocument: false, year: 2025, month: 2, day: 0, from: "Allway", what: "1099-INT") == .notSure)
+        #expect(AskClaudeNaming.outcome(isDocument: true, year: 0, month: 2, day: 0, from: "Allway", what: "1099-INT") == .notSure)
         #expect(AskClaudeNaming.outcome(isDocument: true, year: 2025, month: 2, day: 0, from: " ", what: "") == .notSure)
-        #expect(AskClaudeNaming.outcome(isDocument: true, year: 2025, month: 13, day: 15, from: "Ally", what: "Statement")
-                == .named(.init(year: 2025, from: "Ally", what: "Statement")))
+        #expect(AskClaudeNaming.outcome(isDocument: true, year: 2025, month: 13, day: 15, from: "Allway", what: "Statement")
+                == .named(.init(year: 2025, from: "Allway", what: "Statement")))
         #expect(AskClaudeNaming.outcome(isDocument: true, year: 2025, month: 11, day: 15, from: " Acme ", what: "Earnings Statement")
                 == .named(.init(year: 2025, month: 11, day: 15, from: "Acme", what: "Earnings Statement")))
     }
@@ -61,12 +61,12 @@ import SwiftUI
         let card = AskClaudeFilingCard(fileName: "Scan 0042.pdf", filePath: "/d/Taxes/2025/Scan 0042.pdf", kind: .suggestions, folders: [
             .init(label: "Taxes › 2025", path: "/d/Taxes/2025", confidence: "High", reason: "Fits", fromFile: false),
             .init(label: "Bank", path: "/d/Bank", confidence: "Medium", reason: "Fits", fromFile: false)])
-        let facts = ContentName.Facts(year: 2025, from: "Ally", what: "1099-INT")
+        let facts = ContentName.Facts(year: 2025, from: "Allway", what: "1099-INT")
         let named = AskClaudeNaming.Named(outcome: .named(facts), facts: facts, names: [
-            "/d/Taxes/2025": .init(name: "2025 Ally 1099-INT.pdf", basis: .plain),
-            "/d/Bank": .init(name: "2025 Ally Bank 1099-INT.pdf", basis: .plain)])
+            "/d/Taxes/2025": .init(name: "2025 Allway 1099-INT.pdf", basis: .plain),
+            "/d/Bank": .init(name: "2025 Allway Bank 1099-INT.pdf", basis: .plain)])
         let out = AskClaudeBrowseTools.named(card, named, sharedBy: nil)
-        #expect(out.folders.map(\.newName) == [nil, "2025 Ally Bank 1099-INT.pdf"])
+        #expect(out.folders.map(\.newName) == [nil, "2025 Allway Bank 1099-INT.pdf"])
     }
 
     /// A card rebuilt with its names keeps what the survey offered first, so Move Here on a
@@ -75,11 +75,11 @@ import SwiftUI
         var card = AskClaudeFilingCard(fileName: "Scan 0042.pdf", filePath: "/d/Downloads/Scan 0042.pdf", kind: .suggestions, folders: [
             .init(label: "Bank", path: "/d/Bank", confidence: "Medium", reason: "Fits", fromFile: false)])
         card.offer = FilingScorecard.Offer(path: "/d/Bank", confidence: .medium, evidence: .survey, picker: .mac, root: "/d")
-        let facts = ContentName.Facts(year: 2025, from: "Ally", what: "1099-INT")
+        let facts = ContentName.Facts(year: 2025, from: "Allway", what: "1099-INT")
         let named = AskClaudeNaming.Named(outcome: .named(facts), facts: facts, names: [
-            "/d/Bank": .init(name: "2025 Ally 1099-INT.pdf", basis: .plain)])
+            "/d/Bank": .init(name: "2025 Allway 1099-INT.pdf", basis: .plain)])
         let out = AskClaudeBrowseTools.named(card, named, sharedBy: nil)
-        #expect(out.folders.first?.newName == "2025 Ally 1099-INT.pdf", "premise: it was rebuilt with a name")
+        #expect(out.folders.first?.newName == "2025 Allway 1099-INT.pdf", "premise: it was rebuilt with a name")
         #expect(out.offer == card.offer)
     }
 
@@ -100,12 +100,12 @@ import SwiftUI
         #expect(AskClaudeHeldNames.foot.contains("each file’s name, its new name and its folder"))
 
         var bank = AskClaudeFilingCard.Folder(label: "Docs › Bank", path: "/docs/Bank", confidence: "High", reason: "Fits", fromFile: false)
-        bank.newName = "2025 Ally.pdf"
+        bank.newName = "2025 Allway.pdf"
         var medical = AskClaudeFilingCard.Folder(label: "Docs › Medical", path: "/docs/Medical", confidence: "Medium", reason: "Fits", fromFile: false)
-        medical.newName = "2025 Kaiser.pdf"
+        medical.newName = "2025 Corvane.pdf"
         let card = AskClaudeFilingCard(fileName: "Scan.pdf", filePath: "/d/Scan.pdf", kind: .suggestions, folders: [bank, medical])
         let one = try #require(AskClaudeNaming.shareLine(card, isHidden: { $0.hasPrefix("/docs/Medical") }))
-        #expect(one.count == 1 && one.text.contains("2025 Ally.pdf in Docs › Bank") && !one.text.contains("Medical"))
+        #expect(one.count == 1 && one.text.contains("2025 Allway.pdf in Docs › Bank") && !one.text.contains("Medical"))
     }
 }
 
@@ -116,8 +116,8 @@ import SwiftUI
     private func row(named: Bool) -> AskClaudePlan.Row {
         var row = AskClaudePlan.Row(id: 0, name: "Scan 0042.pdf", change: .move(from: "/d/Scan 0042.pdf", toFolder: "/r/Taxes"), ticked: true)
         if named {
-            row.newName = "2025 Ally Bank 1099-INT Corrected.pdf"
-            row.nameBasis = "Named like 2024 Ally Bank 1099-INT.pdf"
+            row.newName = "2025 Allway Bank 1099-INT Corrected.pdf"
+            row.nameBasis = "Named like 2024 Allway Bank 1099-INT.pdf"
         } else {
             row.nameKept = AskClaudeNaming.Outcome.locked.keptReason
         }
@@ -126,8 +126,8 @@ import SwiftUI
 
     private func views() -> [(String, AnyView)] {
         var folder = AskClaudeFilingCard.Folder(label: "iCloud › Taxes › 2025", path: "/r/Taxes/2025", confidence: "High", reason: "Like its neighbours", fromFile: false)
-        folder.newName = "2025 Ally 1099-INT.pdf"
-        folder.nameBasis = "Named like 2024 Ally 1099-INT.pdf"
+        folder.newName = "2025 Allway 1099-INT.pdf"
+        folder.nameBasis = "Named like 2024 Allway 1099-INT.pdf"
         return [
             ("row-named", AnyView(AskClaudeRowNameLine(row: row(named: true)))),
             ("row-kept", AnyView(AskClaudeRowNameLine(row: row(named: false)))),

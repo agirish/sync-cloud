@@ -153,7 +153,7 @@ import Testing
     @Test func theSameTextConfirmationSaysWhatIsBeingAgreedTo() {
         let sameText = DuplicateRemovalPrompt.informativeText(
             kind: .sameText, keeperName: "Jul 2023.pdf",
-            keeperLocation: "Utilities ▸ PG&E", reclaimText: "402 KB")
+            keeperLocation: "Utilities ▸ PV&E", reclaimText: "402 KB")
         #expect(sameText.contains("weaker than a byte-for-byte match"))
         #expect(sameText.contains("402 KB"))
         #expect(sameText.hasSuffix("This can be undone with ⌘Z."))
@@ -161,7 +161,7 @@ import Testing
         // It doesn't lecture where the claim is byte identity.
         let identical = DuplicateRemovalPrompt.informativeText(
             kind: .identical, keeperName: "Jul 2023.pdf",
-            keeperLocation: "Utilities ▸ PG&E", reclaimText: "402 KB")
+            keeperLocation: "Utilities ▸ PV&E", reclaimText: "402 KB")
         #expect(!identical.contains("weaker"))
         #expect(identical.hasSuffix("This can be undone with ⌘Z."))
     }

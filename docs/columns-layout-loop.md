@@ -549,7 +549,7 @@ quiet drill is now a thing that happens on unmodified code.
 Installed `3.0` / build 300, trace armed, both panes in Columns, preview column up at the stored
 fractional width (502.36) — the full configuration. Provider switched with the **picker** (a real
 click), then drilled by hand: right pane 0→1→2→3→4 through `Finance/US/Bank Accounts/Charles
-Schwab`, left pane 0→1→2 through `Fitness/Swimming`. Eight clicks in eleven seconds.
+Brookes`, left pane 0→1→2 through `Fitness/Swimming`. Eight clicks in eleven seconds.
 
 | | 07:13 (ran away) | 11:41 (quiet) |
 |---|---|---|

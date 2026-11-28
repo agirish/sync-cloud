@@ -3,7 +3,7 @@ import Foundation
 /// §5.9: duplicated taxonomy — two folders holding the same documents under parallel taxonomies.
 ///
 /// Built on content only. Matching siblings by child names finds mostly correct parallels (two
-/// IRAs, Chase accounts foldered by year). The real case (`Work/Archive/Acme/Compensation/Forms/`
+/// IRAs, Hollis accounts foldered by year). The real case (`Work/Archive/Acme/Compensation/Forms/`
 /// against `Finance/US/Income Tax/2016/Forms/`) has the same documents in both: two folders are
 /// duplicated taxonomy when a material share of their contents are `.sameText` partners, never
 /// merely when their child names agree.

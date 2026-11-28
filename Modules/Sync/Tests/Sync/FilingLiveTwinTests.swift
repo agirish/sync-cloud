@@ -128,10 +128,10 @@ import Foundation
     }
 
     @Test func theBanksFolderAboveTheArchiveCounts() {
-        let t = [dir("Schwab", [dir("Schwab/Archive", [statements("Schwab/Archive/Roth IRA", years: 2015...2018)]),
-                                statements("Schwab/Roth IRA", years: 2019...2025)])]
-        let out = FileSyncManager.preferringLiveTwins([card(leading: "Schwab/Archive/Roth IRA")], taxonomy: t, root: "/D", facts: facts)
-        #expect(out.first?.best?.path == "/D/Schwab/Roth IRA/2026")
+        let t = [dir("Brookes", [dir("Brookes/Archive", [statements("Brookes/Archive/Roth IRA", years: 2015...2018)]),
+                                statements("Brookes/Roth IRA", years: 2019...2025)])]
+        let out = FileSyncManager.preferringLiveTwins([card(leading: "Brookes/Archive/Roth IRA")], taxonomy: t, root: "/D", facts: facts)
+        #expect(out.first?.best?.path == "/D/Brookes/Roth IRA/2026")
     }
 
     @Test func aSurveyMarkedArchiveCounts() {

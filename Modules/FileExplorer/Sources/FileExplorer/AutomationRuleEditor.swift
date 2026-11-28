@@ -135,7 +135,7 @@ struct AutomationRuleEditor: View {
 
     /// Save-time canonicalization. A `mentionsAll` row's free-typed words become the exact tokens
     /// the engine matches with (`FilingEngine.nameTokens`: lowercased, stopwords and bare numbers
-    /// dropped, sorted), so "Tesla-Model-3" can't save in a form that never fires. A `mentionsAny`
+    /// dropped, sorted), so "Toyota-Model-3" can't save in a form that never fires. A `mentionsAny`
     /// row's comma-separated phrases each become canonical words in the order typed ("Japan
     /// Airlines" → "japan airlines"), as a rule taught in chat stores them. Editing keeps the raw
     /// text. `internal` so tests can pin it.
@@ -357,7 +357,7 @@ struct AutomationRuleEditor: View {
                 .help("Matches files whose text contains this exact phrase, in any case")
         case .mentionsAll:
             VStack(alignment: .leading, spacing: 3) {
-                TextField("tesla, insurance", text: tokensBinding(condition))
+                TextField("toyota, insurance", text: tokensBinding(condition))
                     .textFieldStyle(.roundedBorder).controlSize(.small)
                     .help("The file must mention every word — in its name or its text. Separate with commas.")
                 if Self.isUnmatchableMentions(condition.wrappedValue) {

@@ -41,11 +41,11 @@ import Sync
     @Test func yearSnippetAndRejectedFoldersAppearWhenPresent() {
         let prompt = OnDeviceFilingClassifier.promptText(
             for: Self.candidate(name: "scan.pdf", ext: "pdf", year: "2024",
-                                snippet: "GEICO declarations page",
+                                snippet: "CORVEX declarations page",
                                 excluded: ["Documents/Insurance", "Documents/Cars"]),
             folderList: "Documents")
         #expect(prompt.contains("Modified: 2024"))
-        #expect(prompt.contains("Content excerpt:\nGEICO declarations page"))
+        #expect(prompt.contains("Content excerpt:\nCORVEX declarations page"))
         #expect(prompt.contains("do NOT choose them, pick a different one: Documents/Insurance, Documents/Cars"))
     }
 

@@ -3,7 +3,7 @@ import Foundation
 /// His statement numbering, as he restated it on 2026-11-15, for the folders he applies it to.
 ///
 /// In a statement folder the ordinal of `N. Mon YYYY.pdf` (or `N. Jan-Mar YYYY.pdf`) is the file's
-/// **position by statement date**, not its month number: Amex with January, June and October runs
+/// **position by statement date**, not its month number: Ardex with January, June and October runs
 /// `1. Jan 2025`, `2. Jun 2025`, `3. Oct 2025`. Fewer than 12 statements are numbered `1.` … `11.`;
 /// 12 or more `01.` … `12.`, so the eleventh-to-twelfth arrival rewrites every name. A range sorts by
 /// its end month. A CSV with the same name as its PDF shares the PDF's number. `0. Summary YYYY` and

@@ -27,8 +27,8 @@ import Testing
     /// beside it parts the title unless digits stand either side and no year follows, one without
     /// joins a number as a dash does, and a date stays one.
     @Test func aTitleIsMaskedWholeWithItsSlash() {
-        for title in ["Chase / Mortgage", "show H-1B / I-797", "Form 1040 / 2023", "W-2 / 2024", "I-94 / 2024",
-                      "DS-160 / 2024", "Tax 2023 / 2024", "H-1B\u{00A0}/\u{00A0}I-797", "Chase/Mortgage",
+        for title in ["Hollis / Mortgage", "show H-1B / I-797", "Form 1040 / 2023", "W-2 / 2024", "I-94 / 2024",
+                      "DS-160 / 2024", "Tax 2023 / 2024", "H-1B\u{00A0}/\u{00A0}I-797", "Hollis/Mortgage",
                       "Lease 03/01/2024", "Statement 08/2024", "Lease 2024/2025", "24/7 Fitness", "1/2 share", ""] {
             #expect(VaultMask.text(title) == title)
         }

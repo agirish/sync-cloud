@@ -10,7 +10,7 @@ import CoreText
 
     private func card(_ name: String, to folder: String, account: String?, confidence: FilingConfidence = .high,
                       proposed: String? = nil) -> FilingSuggestion {
-        let acct = account.map { FilingAccount(root: $0, ending: "9312", institution: "charles schwab", archived: false, kind: .statement) }
+        let acct = account.map { FilingAccount(root: $0, ending: "9312", institution: "halden brookes", archived: false, kind: .statement) }
         let dest = FilingDestination(path: folder, confidence: confidence, reasons: ["r"], newSegments: [],
                                      fromContent: true, proposedName: proposed, account: acct,
                                      nameOrigin: proposed == nil ? .planner : .template)
@@ -45,7 +45,7 @@ import CoreText
         #expect(FilingCardGrouping.items(mixed).count == 2, "a sure card and a check-me card aren't one click")
     }
 
-    private func claude(_ name: String, to folder: String, reason: String = "Fidelity statement",
+    private func claude(_ name: String, to folder: String, reason: String = "Fairmont statement",
                         confidence: FilingConfidence = .medium, fromAI: Bool = true) -> FilingSuggestion {
         let dest = FilingDestination(path: folder, confidence: confidence, reasons: [reason], newSegments: [], fromAI: fromAI)
         return FilingSuggestion(filePath: "/In/" + name, fileName: name, size: 10, modificationDate: nil, candidates: [dest])
@@ -54,13 +54,13 @@ import CoreText
     /// Refining with Claude drops the account, and the files it sends to one folder for one reason
     /// are one decision: a second pass groups them where the first of them stood.
     @Test func claudesSuggestionsForOneFolderAndReasonShareACard() {
-        let f = "/D/Fidelity/Statements/2026"
+        let f = "/D/Fairmont/Statements/2026"
         let s = [claude("02. Feb 2026.pdf", to: f), card("receipt.pdf", to: "/D/Receipts", account: nil),
-                 claude("07. Jul 2026.pdf", to: f), claude("08. Aug 2026.pdf", to: f, reason: "  fidelity STATEMENT ")]
+                 claude("07. Jul 2026.pdf", to: f), claude("08. Aug 2026.pdf", to: f, reason: "  fairmont STATEMENT ")]
         let items = FilingCardGrouping.items(s)
         #expect(items.count == 2, "one group and the receipt: \(items.map(\.id))")
         guard case .group(let g) = items[0] else { Issue.record("the group stands where its first member was"); return }
-        #expect(g.account == nil && g.reason == "Fidelity statement")
+        #expect(g.account == nil && g.reason == "Fairmont statement")
         #expect(g.members.map(\.fileName) == ["02. Feb 2026.pdf", "07. Jul 2026.pdf", "08. Aug 2026.pdf"])
         #expect(g.id.hasPrefix("ai\u{0}"), "never the id of an account group")
     }
@@ -173,16 +173,16 @@ import CoreText
         let root = try makeCanonicalTempRoot(prefix: "FilingGroupTyped")
         defer { try? FileManager.default.removeItem(at: root) }
         let docs = root.appendingPathComponent("Docs")
-        try FileManager.default.createDirectory(at: docs.appendingPathComponent("Bank Accounts/Chase"), withIntermediateDirectories: true)
-        let proposed = docs.path + "/Bank Accounts/Chase/Checking 0896/2026"
+        try FileManager.default.createDirectory(at: docs.appendingPathComponent("Bank Accounts/Hollis"), withIntermediateDirectories: true)
+        let proposed = docs.path + "/Bank Accounts/Hollis/Checking 0896/2026"
         var cards: [FilingSuggestion] = []
         for m in ["01", "02"] {
             let f = root.appendingPathComponent("In/\(m).pdf")
             try writeBytes(f, Data(repeating: 0x41, count: 64))
-            let dest = FilingDestination(path: proposed, confidence: .medium, reasons: ["No folder holds Chase ••0896"],
+            let dest = FilingDestination(path: proposed, confidence: .medium, reasons: ["No folder holds Hollis ••0896"],
                                          newSegments: ["Checking 0896", "2026"], fromContent: true,
-                                         account: FilingAccount(root: docs.path + "/Bank Accounts/Chase/Checking 0896",
-                                                                ending: "0896", institution: "chase", archived: false, kind: .statement))
+                                         account: FilingAccount(root: docs.path + "/Bank Accounts/Hollis/Checking 0896",
+                                                                ending: "0896", institution: "hollis", archived: false, kind: .statement))
             cards.append(FilingSuggestion(filePath: f.path, fileName: "\(m).pdf", size: 64, modificationDate: nil,
                                           candidates: [dest], providerRoot: docs.path))
         }
@@ -190,12 +190,12 @@ import CoreText
         m.filingLastProviderRoot = docs.path
         guard case .group(let group) = FilingCardGrouping.items(cards)[0] else { Issue.record("expected a group"); return }
         #expect(group.destination.createsAccountFolder)
-        let typed = try m.filingDestination(typed: "Bank Accounts/Chase/Total Checking 0896/2026", for: cards[0]).get()
+        let typed = try m.filingDestination(typed: "Bank Accounts/Hollis/Total Checking 0896/2026", for: cards[0]).get()
         #expect(typed.newSegments == ["Total Checking 0896", "2026"])
         let filed = await m.applyFilingGroup(group, typed: typed)
         #expect(filed == 2)
         for n in ["01", "02"] {
-            #expect(FileManager.default.fileExists(atPath: docs.path + "/Bank Accounts/Chase/Total Checking 0896/2026/\(n).pdf"))
+            #expect(FileManager.default.fileExists(atPath: docs.path + "/Bank Accounts/Hollis/Total Checking 0896/2026/\(n).pdf"))
         }
         #expect(!FileManager.default.fileExists(atPath: proposed), "the proposed folder is not made")
     }
@@ -203,8 +203,8 @@ import CoreText
     @Test func aStatementTheAccountHoldsUnderAnotherNameIsMarkedFiled() async throws {
         let root = try makeCanonicalTempRoot(prefix: "FilingGroupFiled")
         defer { try? FileManager.default.removeItem(at: root) }
-        let account = root.appendingPathComponent("Docs/Fidelity/Statements")
-        let text = "Fidelity INVESTMENT REPORT January 1, 2026 - January 31, 2026 Account Number: Z26-221746 balance 1,234.56"
+        let account = root.appendingPathComponent("Docs/Fairmont/Statements")
+        let text = "Fairmont INVESTMENT REPORT January 1, 2026 - January 31, 2026 Account Number: Z26-221746 balance 1,234.56"
         try writePDF(text, to: account.appendingPathComponent("2026/Statement01302026.pdf"))
         try writePDF(text, to: root.appendingPathComponent("In/01. Jan 2026.pdf"))
         try writePDF(text, to: root.appendingPathComponent("In/Brokerage/01. Jan 2026.pdf"))
@@ -212,7 +212,7 @@ import CoreText
         func card(_ rel: String) -> FilingSuggestion {
             let dest = FilingDestination(path: account.path + "/2026", confidence: .high, reasons: ["r"], newSegments: [],
                                          fromContent: true,
-                                         account: FilingAccount(root: account.path, ending: "1746", institution: "fidelity",
+                                         account: FilingAccount(root: account.path, ending: "1746", institution: "fairmont",
                                                                 archived: false, kind: .statement))
             return FilingSuggestion(filePath: root.path + "/In/" + rel, fileName: (rel as NSString).lastPathComponent, size: 10,
                                     modificationDate: nil, candidates: [dest], providerRoot: root.path + "/Docs")
@@ -220,7 +220,7 @@ import CoreText
         let m = FileSyncManager(defaults: ScratchDefaults("FilingCardGroupTests.3"))
         let marked = await m.markingFiledInAccounts([card("01. Jan 2026.pdf"), card("Brokerage/01. Jan 2026.pdf"), card("02. Feb 2026.pdf")])
         let byName = Dictionary(uniqueKeysWithValues: marked.map { ($0.filePath, $0) })
-        #expect(byName[root.path + "/In/01. Jan 2026.pdf"]?.isAlreadyFiled == true, "the same statement under Fidelity's name")
+        #expect(byName[root.path + "/In/01. Jan 2026.pdf"]?.isAlreadyFiled == true, "the same statement under Fairmont's name")
         #expect(byName[root.path + "/In/Brokerage/01. Jan 2026.pdf"]?.isAlreadyFiled == true)
         #expect(byName[root.path + "/In/02. Feb 2026.pdf"]?.isAlreadyFiled == false, "a different month is not")
     }
@@ -230,8 +230,8 @@ import CoreText
     @Test func onlyACopyWithTheSameBytesIsProven() async throws {
         let root = try makeCanonicalTempRoot(prefix: "FilingGroupProof")
         defer { try? FileManager.default.removeItem(at: root) }
-        let account = root.appendingPathComponent("Docs/Fidelity/Statements")
-        let text = "Fidelity INVESTMENT REPORT March 1, 2026 - March 31, 2026 Account Number: Z26-221746 balance 1,234.56"
+        let account = root.appendingPathComponent("Docs/Fairmont/Statements")
+        let text = "Fairmont INVESTMENT REPORT March 1, 2026 - March 31, 2026 Account Number: Z26-221746 balance 1,234.56"
         let filed = account.appendingPathComponent("2026/Statement03312026.pdf")
         try writePDF(text, to: filed)
         let inbox = root.appendingPathComponent("In")
@@ -251,7 +251,7 @@ import CoreText
         func card(_ name: String) -> FilingSuggestion {
             let dest = FilingDestination(path: account.path + "/2026", confidence: .high, reasons: ["r"], newSegments: [],
                                          fromContent: true,
-                                         account: FilingAccount(root: account.path, ending: "1746", institution: "fidelity",
+                                         account: FilingAccount(root: account.path, ending: "1746", institution: "fairmont",
                                                                 archived: false, kind: .statement))
             return FilingSuggestion(filePath: inbox.path + "/" + name, fileName: name, size: 10,
                                     modificationDate: nil, candidates: [dest], providerRoot: root.path + "/Docs")

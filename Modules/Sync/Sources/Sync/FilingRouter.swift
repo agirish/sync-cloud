@@ -59,7 +59,7 @@ public enum FilingRouter {
     /// How much of a scoring folder's evidence its neighbours (siblings and its own children)
     /// inherit, as a multiple of the donor's score, not a constant (see ``rank``). Above 1 because
     /// inheritance exists for the cold folder, above all the current year's empty bucket
-    /// (`Home/Utilities/AT&T/2026` before January's bill), which can only inherit and must beat a
+    /// (`Home/Utilities/AB&T/2026` before January's bill), which can only inherit and must beat a
     /// different family whose year folder has content of its own. Flat on the tune split from 0.9
     /// up.
     static let inheritWeight = 1.4
@@ -264,8 +264,8 @@ public enum FilingRouter {
         }
 
         // **Evidence has to reach folders that hold none of their own, or an empty folder is
-        // unreachable.** `Home/Utilities/AT&T/2024` has no content yet while its siblings are full
-        // of AT&T bills: content identifies the family, and the year axis below picks the member.
+        // unreachable.** `Home/Utilities/AB&T/2024` has no content yet while its siblings are full
+        // of AB&T bills: content identifies the family, and the year axis below picks the member.
         //
         // A scoring folder shares with its siblings (through their parent) **and with its own
         // children**; both are load-bearing. `Immigration/Visa/US/H-1B Visa` holds every visa foil
@@ -461,7 +461,7 @@ public enum FilingRouter {
     // MARK: - Tokenizing
     //
     // **This has to agree exactly with the builder that wrote the memory.** A token the builder
-    // split differently (`pg&e` → `pg`, `e`) simply never matches: fewer hits, lower accuracy, no
+    // split differently (`pv&e` → `pg`, `e`) simply never matches: fewer hits, lower accuracy, no
     // error.
 
     static let stopWords: Set<String> = [

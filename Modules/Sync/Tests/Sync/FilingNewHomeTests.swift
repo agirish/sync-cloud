@@ -153,16 +153,16 @@ import Testing
     /// A folder picked by a word from page 1 stays off what Claude is told; so does a new year
     /// made inside it, whose path names it.
     @Test func aNewYearInAFolderPickedFromPageOneIsPickedFromPageOneToo() async throws {
-        let kaiser = "Medical/Kaiser"
-        let m = manager("fromFile", folders: [kaiser, "Medical"] + ["2024", "2025", "2026"].map { "\(kaiser)/\($0)" },
-                        anchors: [kaiser: ["kaiser", "permanente"], "Home/Utilities": ["meter"]])
-        let answer = await m.whereToFile("/x/Receipt 2027-01-03.pdf", snippet: "Kaiser Permanente member services",
+        let corvane = "Medical/Corvane"
+        let m = manager("fromFile", folders: [corvane, "Medical"] + ["2024", "2025", "2026"].map { "\(corvane)/\($0)" },
+                        anchors: [corvane: ["corvane", "brightmark"], "Home/Utilities": ["meter"]])
+        let answer = await m.whereToFile("/x/Receipt 2027-01-03.pdf", snippet: "Corvane Health member services",
                                          isHidden: { _ in false })
         guard case .suggested(let list) = answer.outcome else { Issue.record("no suggestion: \(answer)"); return }
         let new = try #require(list.first)
-        #expect(new.isNew && new.relativePath == "\(kaiser)/2027")
-        #expect(list.count == 2 && list[1].relativePath == kaiser && list[1].evidenceToken != nil)
-        #expect(new.evidenceToken == list[1].evidenceToken, "the word that picked Kaiser picked its new year")
+        #expect(new.isNew && new.relativePath == "\(corvane)/2027")
+        #expect(list.count == 2 && list[1].relativePath == corvane && list[1].evidenceToken != nil)
+        #expect(new.evidenceToken == list[1].evidenceToken, "the word that picked Corvane picked its new year")
     }
 }
 
@@ -273,20 +273,20 @@ import Testing
         #expect(!text.contains("/d/Trips"))
     }
 
-    /// Kaiser was picked by a word on page 1: its siblings' names, Kaiser's among them, and their
+    /// Corvane was picked by a word on page 1: its siblings' names, Corvane's among them, and their
     /// parent would say what the file holds.
     @Test func theSiblingsOfAFolderPickedFromPageOneStayOnTheCard() {
         func card(fromFile: Bool) -> AskClaudeFilingCard {
             AskClaudeFilingCard(fileName: "Receipt.pdf", filePath: "/x/Receipt.pdf", kind: .suggestions, folders: [
-                .init(label: "Documents › Medical › Kaiser", path: "/d/Medical/Kaiser", confidence: "Medium", reason: "Matched", fromFile: fromFile),
+                .init(label: "Documents › Medical › Corvane", path: "/d/Medical/Corvane", confidence: "Medium", reason: "Matched", fromFile: fromFile),
                 .init(label: "Documents › Home", path: "/d/Home", confidence: "Needs your pick", reason: "Fits", fromFile: false)],
-                namedSiblings: .init(label: "Documents › Medical", path: "/d/Medical", names: ["Kaiser", "Stanford", "Sutter"]))
+                namedSiblings: .init(label: "Documents › Medical", path: "/d/Medical", names: ["Corvane", "Lindell", "Brentwell"]))
         }
         let held = AskClaudeFiling.result(card(fromFile: true), sharesFreely: false)
-        #expect(!held.contains("Medical") && !held.contains("Kaiser") && !held.contains("Stanford"))
+        #expect(!held.contains("Medical") && !held.contains("Corvane") && !held.contains("Lindell"))
         #expect(held.contains("best: a folder picked by a word read from the file"))
         // Shared freely, or picked by its name, they go.
-        #expect(AskClaudeFiling.result(card(fromFile: true), sharesFreely: true).contains("The folders in Documents › Medical are named Kaiser, Stanford, Sutter."))
+        #expect(AskClaudeFiling.result(card(fromFile: true), sharesFreely: true).contains("The folders in Documents › Medical are named Corvane, Lindell, Brentwell."))
         #expect(AskClaudeFiling.result(card(fromFile: false), sharesFreely: false).contains("The folders in Documents › Medical are named"))
     }
 

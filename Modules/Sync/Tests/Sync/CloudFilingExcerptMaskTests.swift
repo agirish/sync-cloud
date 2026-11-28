@@ -56,7 +56,7 @@ import Testing
         ("AutoPay from account number 4829173650", "AutoPay from account number ••3650"),
         ("Routing 121000248 Checking 000123456789", "Routing ••0248 Checking ••6789"),
         ("Card 4829 1736 5012 3456 exp", "Card ••3456 exp"),
-        ("Amex 3782 822463 10005", "Amex ••0005"),
+        ("Ardex 3782 822463 10005", "Ardex ••0005"),
         ("Card 4829\u{00A0}1736\u{00A0}5012\u{00A0}3456", "Card ••3456"),
         ("Card 4829  1736  5012  3456", "Card ••3456"),
         ("Taxpayer 123 45 6789", "Taxpayer ••6789"),
@@ -124,7 +124,7 @@ import Testing
         "Form 1040 2024 2025 2026",
         "H-1B Visa 2024-2026",
         "FY 2025-26",
-        "Fremont, CA 94538",
+        "Brookmont, CA 94997",
         "Page 2 of 6",
         "Call 311 or 800 555",
         "Shares 100 200 150 4000",
@@ -138,7 +138,7 @@ import Testing
     @Test func aWholeStatementHeaderKeepsEverythingButItsNumbers() {
         let page = """
             Example Bank, N.A.
-            P.O. Box 1234, Fremont, CA 94538
+            P.O. Box 1234, Brookmont, CA 94997
             Statement Period 03/01/2026 – 03/31/2026
             Primary Account Number: 000004829173650
             Ending Balance $12,345.67
@@ -148,7 +148,7 @@ import Testing
             """
         let expected = """
             Example Bank, N.A.
-            P.O. Box 1234, Fremont, CA 94538
+            P.O. Box 1234, Brookmont, CA 94997
             Statement Period 03/01/2026 – 03/31/2026
             Primary Account Number: ••3650
             Ending Balance $12,345.67

@@ -15,9 +15,9 @@ import Testing
                       extraFolders: [String] = [],
                       profileEntries: [FolderProfileEntry] = []) -> FilingRouter.Index {
         var folders = [
-            "Home/Utilities/PG&E/2023", "Home/Utilities/PG&E/2024",
-            "Home/Utilities/AT&T/2023", "Home/Utilities/AT&T/2024",
-            "Health/Medical/Kaiser/Procedures", "Finance/US/Income Tax/2023",
+            "Home/Utilities/PV&E/2023", "Home/Utilities/PV&E/2024",
+            "Home/Utilities/AB&T/2023", "Home/Utilities/AB&T/2024",
+            "Health/Medical/Corvane/Procedures", "Finance/US/Income Tax/2023",
         ]
         folders.append(contentsOf: extraFolders)
         var entries = folders.map { path in
@@ -47,14 +47,14 @@ import Testing
 
     // MARK: - The rules that were found by measuring
 
-    /// Evidence is inherited from the parent. `AT&T/2024` is empty; only its sibling `AT&T/2023`
-    /// knows what an AT&T bill looks like. Without inheritance the right folder scores zero and can
+    /// Evidence is inherited from the parent. `AB&T/2024` is empty; only its sibling `AB&T/2023`
+    /// knows what an AB&T bill looks like. Without inheritance the right folder scores zero and can
     /// never be proposed. The 2023 row moves to the sibling, so the 2024 one isn't a fallback.
-    @Test(arguments: [("2024", "Home/Utilities/AT&T/2024"), ("2023", "Home/Utilities/AT&T/2023")])
+    @Test(arguments: [("2024", "Home/Utilities/AB&T/2024"), ("2023", "Home/Utilities/AB&T/2023")])
     func theYearInTheDocumentPicksTheYearFolder(year: String, expected: String) {
-        let idx = Self.index(memoryDocs: ["Home/Utilities/AT&T/2023": ["wireless", "att", "mobility"]])
+        let idx = Self.index(memoryDocs: ["Home/Utilities/AB&T/2023": ["wireless", "att", "mobility"]])
         let r = FilingRouter.rank(fileName: "bill.pdf",
-                                  contentSnippet: "AT&T Mobility wireless statement for \(year)",
+                                  contentSnippet: "AB&T Mobility wireless statement for \(year)",
                                   index: idx)
         #expect(r.best?.relativePath == expected)
     }
@@ -161,23 +161,23 @@ import Testing
     /// Years are read from the document, not only the filename: three files called
     /// `Lease Agreement.pdf` can differ only by the term printed inside.
     @Test func aYearOnlyInTheBodyStillRoutes() {
-        let idx = Self.index(memoryDocs: ["Home/Utilities/PG&E/2023": ["gas", "electric", "pge"]])
+        let idx = Self.index(memoryDocs: ["Home/Utilities/PV&E/2023": ["gas", "electric", "pve"]])
         let named = FilingRouter.rank(fileName: "statement.pdf",
-                                      contentSnippet: "PG&E gas and electric service 2024",
+                                      contentSnippet: "PV&E gas and electric service 2024",
                                       index: idx)
-        #expect(named.best?.relativePath == "Home/Utilities/PG&E/2024")
+        #expect(named.best?.relativePath == "Home/Utilities/PV&E/2024")
     }
 
     /// An identifier found in exactly one folder is the strongest signal there is, enough to place
     /// a screenshot carrying only a case number. It beats a folder sharing ordinary words.
     @Test func anIdentifierOutweighsSharedVocabulary() {
         let idx = Self.index(memoryDocs: [
-            "Health/Medical/Kaiser/Procedures": ["AA00CVPBHP", "record"],
+            "Health/Medical/Corvane/Procedures": ["AA00CVPBHP", "record"],
             "Finance/US/Income Tax/2023": ["record", "statement", "summary"],
         ])
         let r = FilingRouter.rank(fileName: "scan.pdf",
                                   contentSnippet: "record AA00CVPBHP summary", index: idx)
-        #expect(r.best?.relativePath == "Health/Medical/Kaiser/Procedures")
+        #expect(r.best?.relativePath == "Health/Medical/Corvane/Procedures")
     }
 
     /// Inboxes are never destinations: listing one teaches the classifier to file into the place
@@ -192,10 +192,10 @@ import Testing
     }
 
     @Test func aRejectedFolderIsNotOfferedAgain() {
-        let idx = Self.index(memoryDocs: ["Home/Utilities/PG&E/2023": ["gas", "pge"]])
-        let r = FilingRouter.rank(fileName: "b.pdf", contentSnippet: "PG&E gas 2023", index: idx,
-                                  excluding: ["Home/Utilities/PG&E/2023"])
-        #expect(r.best?.relativePath != "Home/Utilities/PG&E/2023")
+        let idx = Self.index(memoryDocs: ["Home/Utilities/PV&E/2023": ["gas", "pve"]])
+        let r = FilingRouter.rank(fileName: "b.pdf", contentSnippet: "PV&E gas 2023", index: idx,
+                                  excluding: ["Home/Utilities/PV&E/2023"])
+        #expect(r.best?.relativePath != "Home/Utilities/PV&E/2023")
     }
 
     // MARK: - Confidence
@@ -203,14 +203,14 @@ import Testing
     /// The margin is what the app reports as confidence, so it has to move with the evidence: a
     /// document matching one folder alone must not read the same as one matching two equally.
     @Test func theMarginSeparatesAClearWinnerFromATie() {
-        let clear = Self.index(memoryDocs: ["Health/Medical/Kaiser/Procedures": ["perioperative", "anesthesia"]])
+        let clear = Self.index(memoryDocs: ["Health/Medical/Corvane/Procedures": ["perioperative", "anesthesia"]])
         let decided = FilingRouter.rank(fileName: "op.pdf",
                                         contentSnippet: "perioperative anesthesia note", index: clear)
         #expect(decided.confidence == .high)
 
         let tied = Self.index(memoryDocs: [
-            "Home/Utilities/PG&E/2023": ["statement"],
-            "Home/Utilities/AT&T/2023": ["statement"],
+            "Home/Utilities/PV&E/2023": ["statement"],
+            "Home/Utilities/AB&T/2023": ["statement"],
         ])
         let unsure = FilingRouter.rank(fileName: "doc.pdf", contentSnippet: "statement", index: tied)
         #expect(unsure.margin < decided.margin)
@@ -359,7 +359,7 @@ import Testing
     // MARK: - Tokenizing, which must agree with the builder that wrote the memory
 
     @Test func tokenizingMatchesTheBuildersRules() {
-        #expect(FilingRouter.tokenize("PG&E-2023 bill.pdf") == ["pg", "2023", "bill"])
+        #expect(FilingRouter.tokenize("PV&E-2023 bill.pdf") == ["pv", "2023", "bill"])
         #expect(FilingRouter.tokenize("a of the and") == [])          // stop words and length < 2
         #expect(FilingRouter.tokenize("Form W-2") == ["form"])        // "w" and "2" are both < 2 chars
         #expect(FilingRouter.tokenize("9954custbill07182023") == ["9954custbill07182023"])
@@ -368,7 +368,7 @@ import Testing
     @Test func identifiersAndYearsAreRecognised() {
         #expect(FilingRouter.isIdentifier("2124"))
         #expect(FilingRouter.isIdentifier("aa00cvpbhp1"))
-        #expect(!FilingRouter.isIdentifier("kaiser"))
+        #expect(!FilingRouter.isIdentifier("corvane"))
         #expect(!FilingRouter.isIdentifier("w2"))                     // too short to discriminate
         #expect(FilingRouter.isYearToken("2023"))
         #expect(!FilingRouter.isYearToken("1492"))

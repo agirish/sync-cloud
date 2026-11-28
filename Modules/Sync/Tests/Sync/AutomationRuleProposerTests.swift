@@ -19,18 +19,18 @@ import Foundation
     @Test func testSharedTokenBecomesTheKey() {
         // "Mobile" appears in both the file name and the destination folder — the strongest signal
         // available with no memory to consult.
-        let p = propose("T-Mobile-bill-Mar.pdf", into: "Home/Utilities/T-Mobile")
+        let p = propose("Q-Mobile-bill-Mar.pdf", into: "Home/Utilities/Q-Mobile")
         #expect(p?.defaultVariant.conditions == [.mentionsAll(["mobile"])])
         #expect(p?.rule.conditions == [.mentionsAll(["mobile"])])
-        #expect(p?.destinationTemplate == "Home/Utilities/T-Mobile")
+        #expect(p?.destinationTemplate == "Home/Utilities/Q-Mobile")
     }
 
     /// An incidental word may not be conjoined. "Mar" is a real token of this filename, but nothing
-    /// in the tree vouches for it, and pairing it would learn "T-Mobile bills, in March", filing
+    /// in the tree vouches for it, and pairing it would learn "Q-Mobile bills, in March", filing
     /// eleven months of bills nowhere. Two words only when the tree supports both
     /// (``AutomationRuleProposer/supportFloor``).
     @Test func anUnsupportedSecondWordIsNotConjoined() throws {
-        let p = try #require(propose("T-Mobile-bill-Mar.pdf", into: "Home/Utilities/T-Mobile"))
+        let p = try #require(propose("Q-Mobile-bill-Mar.pdf", into: "Home/Utilities/Q-Mobile"))
         for variant in p.variants {
             #expect(!variant.summary.contains("mar"), "offered \(variant.summary)")
         }
@@ -45,15 +45,15 @@ import Foundation
     }
 
     @Test func testDestinationIsProviderRelativeAndTrimmed() {
-        let p = propose("Kaiser-EOB.pdf", into: "/Medical/Kaiser/")
-        #expect(p?.destinationTemplate == "Medical/Kaiser")
-        #expect(p?.rule.destinationTemplate == "Medical/Kaiser")
+        let p = propose("Corvane-EOB.pdf", into: "/Medical/Corvane/")
+        #expect(p?.destinationTemplate == "Medical/Corvane")
+        #expect(p?.rule.destinationTemplate == "Medical/Corvane")
     }
 
     @Test func testLongestTokenWhenNothingIsShared() {
-        // No overlap with "Medical" → the longest non-stop name token ("kaiser") carries the rule.
-        let p = propose("Kaiser-EOB-statement.pdf", into: "Medical")
-        #expect(p?.defaultVariant.conditions == [.mentionsAll(["kaiser"])])
+        // No overlap with "Medical" → the longest non-stop name token ("corvane") carries the rule.
+        let p = propose("Corvane-EOB-statement.pdf", into: "Medical")
+        #expect(p?.defaultVariant.conditions == [.mentionsAll(["corvane"])])
     }
 
     @Test func testFallsBackToKindWhenNameHasNoDistinctiveToken() {
@@ -77,28 +77,28 @@ import Foundation
     /// The rule is named for the folder it files into — what a person calls it — skipping template
     /// tokens, because a rule called "{year}" names nothing.
     @Test func testRuleNameIsTheDestination() {
-        #expect(propose("Kaiser-EOB.pdf", into: "Medical/Kaiser")?.rule.name == "Kaiser")
+        #expect(propose("Corvane-EOB.pdf", into: "Medical/Corvane")?.rule.name == "Corvane")
         #expect(propose("invoice-2025.pdf", into: "Finance/Bills")?.rule.name == "Bills")
         let dated = AutomationRuleProposer.propose(fileName: "DetailedBillApr2025.pdf",
-                                                   destinationRelativePath: "Home/Utilities/T-Mobile/2025",
+                                                   destinationRelativePath: "Home/Utilities/Q-Mobile/2025",
                                                    modificationDate: Self.date(2025, 4))
-        #expect(dated?.rule.name == "T-Mobile")
+        #expect(dated?.rule.name == "Q-Mobile")
     }
 
     @Test func testProposedRuleIsRunnable() {
         // A proposed rule must be immediately usable (name + a complete condition + destination).
-        #expect(propose("Kaiser-EOB.pdf", into: "Medical")?.rule.isRunnable == true)
+        #expect(propose("Corvane-EOB.pdf", into: "Medical")?.rule.isRunnable == true)
     }
 
     /// Narrower / balanced / broader, in that order — and never the same conditions twice.
     @Test func testVariantsAreOrderedAndDistinct() throws {
-        let index = Self.index(memory: ["Medical/Kaiser": ["kaiser": 4.0, "eob": 3.0]])
-        let p = try #require(propose("Kaiser-EOB.pdf", into: "Medical/Kaiser",
+        let index = Self.index(memory: ["Medical/Corvane": ["corvane": 4.0, "eob": 3.0]])
+        let p = try #require(propose("Corvane-EOB.pdf", into: "Medical/Corvane",
                                      evidence: .init(index: index)))
         #expect(p.variants.map(\.conditions) == [
-            [.mentionsAll(["kaiser", "eob"])],
-            [.mentionsAll(["kaiser", "eob"]), .kindIs(.pdf)],
-            [.mentionsAll(["kaiser"])],
+            [.mentionsAll(["corvane", "eob"])],
+            [.mentionsAll(["corvane", "eob"]), .kindIs(.pdf)],
+            [.mentionsAll(["corvane"])],
         ])
         #expect(Set(p.variants.map(\.conditions)).count == p.variants.count)
     }
@@ -108,9 +108,9 @@ import Foundation
     /// Two words the destination is actually known by, strongest first, not one word shared with
     /// the folder's name.
     @Test func twoAnchorsBecomeAConjunction() throws {
-        let index = Self.index(memory: ["Home/Utilities/T-Mobile": ["tmobile": 5.0, "autopay": 3.0,
+        let index = Self.index(memory: ["Home/Utilities/Q-Mobile": ["tmobile": 5.0, "autopay": 3.0,
                                                                     "wireless": 1.5]])
-        let p = try #require(propose("tmobile autopay statement.pdf", into: "Home/Utilities/T-Mobile",
+        let p = try #require(propose("tmobile autopay statement.pdf", into: "Home/Utilities/Q-Mobile",
                                      evidence: .init(index: index)))
         #expect(p.defaultVariant.conditions == [.mentionsAll(["tmobile", "autopay"])])
     }
@@ -119,48 +119,48 @@ import Foundation
     /// weights it. The memory's posting list is the test, not a stop-list, which can't know that
     /// "statement" is generic in this tree.
     @Test func aWordCarriedByTooManyFoldersIsRefused() throws {
-        var folders: [String: [String: Anchor]] = ["Finance/US/Chase": ["chase": 4.0, "statement": 9.0]]
+        var folders: [String: [String: Anchor]] = ["Finance/US/Hollis": ["hollis": 4.0, "statement": 9.0]]
         for i in 0..<30 { folders["Filler/\(i)"] = ["statement": 9.0] }
         let index = Self.index(memory: folders)
-        let p = try #require(propose("chase statement.pdf", into: "Finance/US/Chase",
+        let p = try #require(propose("hollis statement.pdf", into: "Finance/US/Hollis",
                                      evidence: .init(index: index)))
-        // "statement" outweighs "chase" and still loses: 31 folders carry it.
-        #expect(p.defaultVariant.conditions == [.mentionsAll(["chase"])])
+        // "statement" outweighs "hollis" and still loses: 31 folders carry it.
+        #expect(p.defaultVariant.conditions == [.mentionsAll(["hollis"])])
         for variant in p.variants { #expect(!variant.summary.contains("statement")) }
     }
 
     /// A cold folder has no anchors of its own, and it is the folder rules are for: January's bill
-    /// is the first document in `…/T-Mobile/2026`, so without the parent's anchors the proposal
+    /// is the first document in `…/Q-Mobile/2026`, so without the parent's anchors the proposal
     /// falls back to whatever the filename says.
     @Test func aColdYearBucketInheritsItsParentsAnchors() throws {
-        let index = Self.index(memory: ["Home/Utilities/T-Mobile": ["tmobile": 5.0, "autopay": 3.0]],
-                               destinations: ["Home/Utilities/T-Mobile", "Home/Utilities/T-Mobile/2026"])
+        let index = Self.index(memory: ["Home/Utilities/Q-Mobile": ["tmobile": 5.0, "autopay": 3.0]],
+                               destinations: ["Home/Utilities/Q-Mobile", "Home/Utilities/Q-Mobile/2026"])
         let p = try #require(AutomationRuleProposer.propose(
             fileName: "DetailedBillJan.pdf",
-            destinationRelativePath: "Home/Utilities/T-Mobile/2026",
+            destinationRelativePath: "Home/Utilities/Q-Mobile/2026",
             evidence: .init(pageSample: "tmobile autopay detailed bill", index: index),
             modificationDate: Self.date(2026, 1)))
         #expect(p.defaultVariant.conditions == [.mentionsAll(["tmobile", "autopay"])])
-        #expect(p.destinationTemplate == "Home/Utilities/T-Mobile/{year}")
+        #expect(p.destinationTemplate == "Home/Utilities/Q-Mobile/{year}")
     }
 
     /// A file whose name says nothing still seeds a real rule, from the page the scan already read.
     @Test func thePageTheScanReadIsAFirstClassSource() throws {
-        let index = Self.index(memory: ["Medical/Kaiser": ["kaiser": 5.0, "permanente": 4.0]])
-        let p = try #require(propose("Scan 2026-03-02.pdf", into: "Medical/Kaiser",
-                                     evidence: .init(pageSample: "Kaiser Permanente explanation of benefits",
+        let index = Self.index(memory: ["Medical/Corvane": ["corvane": 5.0, "brightmark": 4.0]])
+        let p = try #require(propose("Scan 2026-03-04.pdf", into: "Medical/Corvane",
+                                     evidence: .init(pageSample: "Corvane Brightmark explanation of benefits",
                                                      index: index)))
-        #expect(p.defaultVariant.conditions == [.mentionsAll(["kaiser", "permanente"])])
+        #expect(p.defaultVariant.conditions == [.mentionsAll(["corvane", "brightmark"])])
     }
 
     /// Only the first 400 characters count — the sample the memory's weights were measured under.
     /// A caller handing over a whole document must not silently change what a rule keys on.
     @Test func thePageSampleIsBoundedToWhatTheScorerWasMeasuredOn() throws {
-        let index = Self.index(memory: ["Medical/Kaiser": ["kaiser": 5.0, "permanente": 4.0]])
-        let padded = String(repeating: "x ", count: 400) + "permanente"
-        let p = try #require(propose("kaiser eob.pdf", into: "Medical/Kaiser",
+        let index = Self.index(memory: ["Medical/Corvane": ["corvane": 5.0, "brightmark": 4.0]])
+        let padded = String(repeating: "x ", count: 400) + "brightmark"
+        let p = try #require(propose("corvane eob.pdf", into: "Medical/Corvane",
                                      evidence: .init(pageSample: padded, index: index)))
-        #expect(p.defaultVariant.conditions == [.mentionsAll(["kaiser"])])
+        #expect(p.defaultVariant.conditions == [.mentionsAll(["corvane"])])
     }
 
     /// A digit-bearing word is the best key when the folder's documents already carry it (a policy
@@ -183,12 +183,12 @@ import Foundation
     /// separately), so an account last-4 can't be matched on. The verification pass keeps it from
     /// becoming a saved rule that never fires.
     @Test func aPureDigitIdentifierIsNotOfferedEvenWhenTheMemoryKnowsIt() throws {
-        let index = Self.index(memory: ["Finance/US/Chase 9197": ["chase": 4.0]],
-                               ids: ["Finance/US/Chase 9197": ["9197": 6.0]])
-        let p = try #require(propose("chase 9197 statement.pdf", into: "Finance/US/Chase 9197",
+        let index = Self.index(memory: ["Finance/US/Hollis 9197": ["hollis": 4.0]],
+                               ids: ["Finance/US/Hollis 9197": ["9197": 6.0]])
+        let p = try #require(propose("hollis 9197 statement.pdf", into: "Finance/US/Hollis 9197",
                                      evidence: .init(index: index)))
         for variant in p.variants { #expect(!variant.summary.contains("9197")) }
-        #expect(p.defaultVariant.conditions == [.mentionsAll(["chase"])])
+        #expect(p.defaultVariant.conditions == [.mentionsAll(["hollis"])])
     }
 
     /// A year is what `{year}` is for: keying on one freezes the rule to a single year's
@@ -211,13 +211,13 @@ import Foundation
     /// which splits camelCase, so `detailedbill` is an anchor the evaluator never produces for this
     /// file. Offering it would save a rule that silently never fires.
     @Test func aWordTheEvaluatorCannotProduceIsNeverOffered() throws {
-        let index = Self.index(memory: ["Home/Utilities/T-Mobile": ["detailedbill": 9.0, "tmobile": 5.0]])
-        let p = try #require(propose("DetailedBillApr.pdf", into: "Home/Utilities/T-Mobile",
+        let index = Self.index(memory: ["Home/Utilities/Q-Mobile": ["detailedbill": 9.0, "tmobile": 5.0]])
+        let p = try #require(propose("DetailedBillApr.pdf", into: "Home/Utilities/Q-Mobile",
                                      evidence: .init(pageSample: "tmobile account", index: index)))
         for variant in p.variants { #expect(!variant.summary.contains("detailedbill")) }
         // And what is offered really matches the example.
         let facts = AutomationRuleProposer.exampleFacts(fileName: "DetailedBillApr.pdf",
-                                                        destination: "Home/Utilities/T-Mobile",
+                                                        destination: "Home/Utilities/Q-Mobile",
                                                         evidence: .init(pageSample: "tmobile account", index: index),
                                                         modificationDate: nil)
         for variant in p.variants {
@@ -230,21 +230,21 @@ import Foundation
     /// A saved rule that already matches this file and files it here has nothing to teach; offering
     /// it again would leave the user with duplicate rules.
     @Test func anOfferAlreadyCoveredByASavedRuleIsNotMade() throws {
-        let index = Self.index(memory: ["Medical/Kaiser": ["kaiser": 5.0, "permanente": 4.0]])
-        let saved = AutomationRule(name: "Kaiser", matchMode: .all,
-                                   conditions: [.mentionsAll(["kaiser"])],
-                                   destinationTemplate: "Medical/Kaiser")
-        #expect(propose("kaiser permanente eob.pdf", into: "Medical/Kaiser",
+        let index = Self.index(memory: ["Medical/Corvane": ["corvane": 5.0, "brightmark": 4.0]])
+        let saved = AutomationRule(name: "Corvane", matchMode: .all,
+                                   conditions: [.mentionsAll(["corvane"])],
+                                   destinationTemplate: "Medical/Corvane")
+        #expect(propose("corvane health eob.pdf", into: "Medical/Corvane",
                         evidence: .init(index: index, existingRules: [saved])) == nil)
         // A rule pointing somewhere else is not coverage — the user is teaching a different home.
         var elsewhere = saved
         elsewhere.destinationTemplate = "Medical/Other"
-        #expect(propose("kaiser permanente eob.pdf", into: "Medical/Kaiser",
+        #expect(propose("corvane health eob.pdf", into: "Medical/Corvane",
                         evidence: .init(index: index, existingRules: [elsewhere])) != nil)
         // Nor is a disabled one: it steers nothing.
         var off = saved
         off.enabled = false
-        #expect(propose("kaiser permanente eob.pdf", into: "Medical/Kaiser",
+        #expect(propose("corvane health eob.pdf", into: "Medical/Corvane",
                         evidence: .init(index: index, existingRules: [off])) != nil)
     }
 
@@ -256,15 +256,15 @@ import Foundation
     }
 
     /// A literal year freezes the one axis that varies: a rule learned from a bill filed into
-    /// `T-Mobile/2025` would file every future bill into 2025, and one learned in December would
+    /// `Q-Mobile/2025` would file every future bill into 2025, and one learned in December would
     /// misfile everything from January.
     @Test func aDestinationEndingInTheExamplesYearBecomesAToken() throws {
         let p = try #require(AutomationRuleProposer.propose(
             fileName: "DetailedBillApr2025.pdf",
-            destinationRelativePath: "Home/Utilities/T-Mobile/2025",
+            destinationRelativePath: "Home/Utilities/Q-Mobile/2025",
             modificationDate: Self.date(2025, 4)))
-        #expect(p.destinationTemplate == "Home/Utilities/T-Mobile/{year}")
-        #expect(p.rule.destinationTemplate == "Home/Utilities/T-Mobile/{year}")
+        #expect(p.destinationTemplate == "Home/Utilities/Q-Mobile/{year}")
+        #expect(p.rule.destinationTemplate == "Home/Utilities/Q-Mobile/{year}")
     }
 
     /// Only when the literal is the year this example resolves to: filing a 2025 document into
@@ -273,9 +273,9 @@ import Foundation
     @Test func aDeliberatelyMismatchedYearIsKeptVerbatim() throws {
         let p = try #require(AutomationRuleProposer.propose(
             fileName: "DetailedBillApr2025.pdf",
-            destinationRelativePath: "Home/Utilities/T-Mobile/2026",
+            destinationRelativePath: "Home/Utilities/Q-Mobile/2026",
             modificationDate: Self.date(2025, 4)))
-        #expect(p.destinationTemplate == "Home/Utilities/T-Mobile/2026")
+        #expect(p.destinationTemplate == "Home/Utilities/Q-Mobile/2026")
     }
 
     /// A span is not a `{year}`: the token cannot reproduce one, so there is nothing to generalise
@@ -298,18 +298,18 @@ import Foundation
 
     // MARK: A rule has to fire again — recurrence, not rarity
 
-    /// Real anchors and document shares from `Home/Utilities/T-Mobile/2025`. Ranking by weight
+    /// Real anchors and document shares from `Home/Utilities/Q-Mobile/2025`. Ranking by weight
     /// would pick `appreciation` (in one bill of three) and `awesome` (two of three), the words
     /// least likely on next month's bill, over `autopay` and `paying`, which are on every one.
     @Test func theRarestWordLosesToTheOneThatComesBack() throws {
-        let index = Self.index(memory: ["Home/Utilities/T-Mobile": [
+        let index = Self.index(memory: ["Home/Utilities/Q-Mobile": [
             "appreciation": Anchor(7.05, df: 0.33),
             "awesome": Anchor(5.95, df: 0.67),
             "autopay": Anchor(5.03, df: 1.0),
             "paying": Anchor(4.97, df: 1.0),
         ]])
         let page = "we appreciate you paying with autopay. an awesome plan. our appreciation."
-        let p = try #require(propose("DetailedBillApr.pdf", into: "Home/Utilities/T-Mobile",
+        let p = try #require(propose("DetailedBillApr.pdf", into: "Home/Utilities/Q-Mobile",
                                      evidence: .init(pageSample: page, index: index)))
         guard case .mentionsAll(let keys) = p.defaultVariant.conditions.first else {
             Issue.record("expected a mentions rule, got \(p.defaultVariant.summary)"); return
@@ -323,12 +323,12 @@ import Foundation
     /// falls back to the family estimate, which can't separate four anchors of one folder, and the
     /// rarest words win again.
     @Test func withoutRecordedSharesTheRankingIsRarityAgain() throws {
-        let index = Self.index(memory: ["Home/Utilities/T-Mobile": [
+        let index = Self.index(memory: ["Home/Utilities/Q-Mobile": [
             "appreciation": Anchor(7.05), "awesome": Anchor(5.95),
             "autopay": Anchor(5.03), "paying": Anchor(4.97),
         ]])
         let page = "we appreciate you paying with autopay. an awesome plan. our appreciation."
-        let p = try #require(propose("DetailedBillApr.pdf", into: "Home/Utilities/T-Mobile",
+        let p = try #require(propose("DetailedBillApr.pdf", into: "Home/Utilities/Q-Mobile",
                                      evidence: .init(pageSample: page, index: index)))
         guard case .mentionsAll(let keys) = p.defaultVariant.conditions.first else {
             Issue.record("expected a mentions rule"); return
@@ -353,7 +353,7 @@ import Foundation
     /// alternative that shares none of those folders, the pair search must take it.
     @Test func thePairIsChosenForWhatItExcludes() throws {
         var memory: [String: [String: Anchor]] = [
-            "Home/Utilities/T-Mobile": ["autopay": Anchor(5.0, df: 1.0),
+            "Home/Utilities/Q-Mobile": ["autopay": Anchor(5.0, df: 1.0),
                                         "paying": Anchor(5.0, df: 1.0),
                                         "myatt": Anchor(4.0, df: 1.0)],
         ]
@@ -363,7 +363,7 @@ import Foundation
             memory["Other/\(i)"] = ["autopay": Anchor(5.0, df: 1.0), "paying": Anchor(5.0, df: 1.0)]
         }
         let index = Self.index(memory: memory)
-        let p = try #require(propose("bill.pdf", into: "Home/Utilities/T-Mobile",
+        let p = try #require(propose("bill.pdf", into: "Home/Utilities/Q-Mobile",
                                      evidence: .init(pageSample: "autopay paying myatt", index: index)))
         guard case .mentionsAll(let keys) = p.defaultVariant.conditions.first else {
             Issue.record("expected a mentions rule"); return
@@ -506,8 +506,8 @@ import Foundation
     /// A folder that is nobody's in particular gets the ordinary word rule: the person offer is for
     /// person buckets, not any file that happens to name someone.
     @Test func filingIntoASharedFolderOffersNoPersonRule() throws {
-        let index = Self.index(memory: ["Home/Utilities/T-Mobile": ["autopay": Anchor(5.0, df: 0.9)]])
-        let p = try #require(propose("Daughter Father - bill.pdf", into: "Home/Utilities/T-Mobile",
+        let index = Self.index(memory: ["Home/Utilities/Q-Mobile": ["autopay": Anchor(5.0, df: 0.9)]])
+        let p = try #require(propose("Daughter Father - bill.pdf", into: "Home/Utilities/Q-Mobile",
                                      evidence: .init(pageSample: "autopay", index: index)))
         for variant in p.variants {
             #expect(!variant.conditions.contains { if case .personIs = $0 { return true }; return false },

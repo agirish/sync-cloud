@@ -173,7 +173,7 @@ public enum OrdinalMonthName {
     /// nothing has checked.
     ///
     /// Accepts every shape the `ordinal-day` folders write: `Jan 15 2026`, `Jun 6 2019`,
-    /// `Dec 01 2018`, `Jan 01 2019 (Labs)`, `Jun 21 2019 Sev`.
+    /// `Dec 01 2018`, `Jan 01 2019 (Labs)`, `Jun 23 2019 Sev`.
     ///
     /// Month-keyed folders never consult this; see ``SlotGranularity``.
     static func day(in body: String, month: Int?, year: Int?) -> Int? {

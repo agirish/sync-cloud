@@ -32,10 +32,10 @@ import Testing
 
     @Test func mentionsCanonicalizesOnlyAtSave() {
         // Free-typed text (held as one raw element while editing) becomes the engine's canonical
-        // tokens: split on every non-alphanumeric, lowercased, sorted, so "Tesla-Model-3, Insurance"
+        // tokens: split on every non-alphanumeric, lowercased, sorted, so "Toyota-Model-3, Insurance"
         // saves in exactly the form a filename can match.
-        #expect(AutomationRuleEditor.canonicalized(.mentionsAll(["Tesla-Model-3, Insurance"]))
-                == .mentionsAll(["insurance", "model", "tesla"]))
+        #expect(AutomationRuleEditor.canonicalized(.mentionsAll(["Toyota-Model-3, Insurance"]))
+                == .mentionsAll(["insurance", "model", "toyota"]))
         #expect(AutomationRuleEditor.canonicalized(.contentContains("Final Draft")) == .contentContains("Final Draft"))
     }
 
@@ -59,7 +59,7 @@ import Testing
             conditions: [.kindIs(.pdf), .mentionsAll(["the"])]))
         #expect(AutomationRuleEditor.canSave(
             isRunnable: true,
-            conditions: [.kindIs(.pdf), .mentionsAll(["tesla"])]))
+            conditions: [.kindIs(.pdf), .mentionsAll(["toyota"])]))
         // A blank mentions row is plain "incomplete": it gates via isRunnable, not this check.
         #expect(!AutomationRuleEditor.canSave(
             isRunnable: false,
@@ -71,7 +71,7 @@ import Testing
         // must block Save: silently dropping the condition would broaden an all-of rule.
         #expect(AutomationRuleEditor.isUnmatchableMentions(.mentionsAll(["the, draft, 3"])))
         #expect(AutomationRuleEditor.isUnmatchableMentions(.mentionsAll(["1099"])))   // bare number, not a year
-        #expect(!AutomationRuleEditor.isUnmatchableMentions(.mentionsAll(["tesla"])))
+        #expect(!AutomationRuleEditor.isUnmatchableMentions(.mentionsAll(["toyota"])))
         // A blank row is plain "incomplete", not a trap: it never looked filled.
         #expect(!AutomationRuleEditor.isUnmatchableMentions(.mentionsAll([""])))
         #expect(!AutomationRuleEditor.isUnmatchableMentions(.mentionsAll([])))

@@ -16,7 +16,7 @@ import Testing
         #expect(b.opening == [123456] && b.closing == [200007], "\(b)")
     }
 
-    /// Apple Card prints `Previous Total Balance` beside `Total Balance`: the first opens.
+    /// Pippin Card prints `Previous Total Balance` beside `Total Balance`: the first opens.
     @Test func previousTotalBalanceIsTheOpeningNotTheClosing() {
         let b = read("""
         Previous Total Balance $500.10
@@ -26,7 +26,7 @@ import Testing
         #expect(b.opening == [50010, 8000] && b.closing == [61200], "\(b)")
     }
 
-    /// A date between the label and the amount: Bank of America's and Citi's.
+    /// A date between the label and the amount: Bank of Westmark's and Marlo's.
     @Test func aDateBetweenTheLabelAndTheAmount() {
         let b = read("""
         Beginning balance on March 1, 2025 $3,400.00
@@ -52,7 +52,7 @@ import Testing
         #expect(b.opening.isEmpty && b.closing == [1000], "\(b)")
     }
 
-    /// Bank of America runs a spaced dot leader from the label to the amount, longer than any date.
+    /// Bank of Westmark runs a spaced dot leader from the label to the amount, longer than any date.
     @Test func aLongDotLeaderBeforeTheAmount() {
         let b = read("""
         Previous Balance . . . . . . . . . . . . . . . . . . . . . . . . . . . $1,204.18
@@ -84,10 +84,10 @@ import Testing
 
 /// Which account a statement continues: one, never two, never one that closed after it.
 @Suite struct BalanceChainMatchTests {
-    private let card = AccountIndex.Account(root: "Apple/Credit 6579", identities: ["6579"], institution: "apple", archived: false)
-    private let savings = AccountIndex.Account(root: "Apple/Savings 4699", identities: ["4699"], institution: "apple", archived: false)
+    private let card = AccountIndex.Account(root: "Pippin/Credit 6579", identities: ["6579"], institution: "apple", archived: false)
+    private let savings = AccountIndex.Account(root: "Pippin/Savings 4699", identities: ["4699"], institution: "apple", archived: false)
     private let april = DocumentFacts(page: """
-        Apple Card
+        Pippin Card
         Statement Apr 1 - Apr 30, 2026
         Previous Total Balance $1,234.56
         Total Balance $1,500.00
@@ -118,7 +118,7 @@ import Testing
     }
 
     @Test func aClosedAccountIsNeverContinued() {
-        let closed = AccountIndex.Account(root: "Apple/Archive/Credit 1111", identities: ["1111"], institution: "apple", archived: true)
+        let closed = AccountIndex.Account(root: "Pippin/Archive/Credit 1111", identities: ["1111"], institution: "apple", archived: true)
         #expect(BalanceChain.account(for: april, among: [closed], links: [closed.root: link(3, 123456)]) == nil)
     }
 }
@@ -127,9 +127,9 @@ import Testing
 @Suite struct BalanceChainCandidateTests {
     private let card = AccountIndex.Account(root: "Banana Republic/Credit 4480", identities: ["4480"],
                                             institution: "banana republic", archived: false)
-    private let chase = AccountIndex.Account(root: "Chase/Credit 1833", identities: ["1833"], institution: "chase", archived: false)
+    private let hollis = AccountIndex.Account(root: "Hollis/Credit 1833", identities: ["1833"], institution: "hollis", archived: false)
     private var index: AccountIndex {
-        AccountIndex(accounts: [card, chase], institutionTokens: ["banana republic": ["banana republic"], "chase": ["chase"]])
+        AccountIndex(accounts: [card, hollis], institutionTokens: ["banana republic": ["banana republic"], "hollis": ["hollis"]])
     }
     /// A page whose first 1,000 characters (its header) name no bank, then `tail`.
     private func page(_ tail: String) -> DocumentFacts {
@@ -144,15 +144,15 @@ import Testing
     }
 
     @Test func aPageNamingTwoBanksAlikeNamesNone() {
-        #expect(BalanceChain.candidates(for: page("Banana Republic. Payment from Chase."), match: .none,
+        #expect(BalanceChain.candidates(for: page("Banana Republic. Payment from Hollis."), match: .none,
                                         index: index, hint: "").isEmpty)
     }
 
     @Test func theHeaderStillWinsOverTheRestOfThePage() {
-        let f = DocumentFacts(page: "Chase Freedom\nPrevious Balance $412.30\n"
+        let f = DocumentFacts(page: "Hollis Freedom\nPrevious Balance $412.30\n"
                               + String(repeating: "Interest charge calculation. ", count: 40)
                               + "\nBanana Republic Banana Republic")
-        #expect(BalanceChain.candidates(for: f, match: .none, index: index, hint: "").map(\.root) == [chase.root])
+        #expect(BalanceChain.candidates(for: f, match: .none, index: index, hint: "").map(\.root) == [hollis.root])
     }
 }
 
@@ -180,21 +180,21 @@ import Testing
         return m
     }
 
-    @Test func anAppleCardStatementGoesWhereItsBalanceContinues() async throws {
-        let root = try makeCanonicalTempRoot(prefix: "BalanceChainApple")
+    @Test func aPippinCardStatementGoesWhereItsBalanceContinues() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "BalanceChainPippin")
         defer { try? FileManager.default.removeItem(at: root) }
         let docs = root.appendingPathComponent("Docs")
-        let card = docs.appendingPathComponent("Credit Accounts/Apple/Credit 6579")
-        let savings = docs.appendingPathComponent("Bank Accounts/Apple/Savings 4699")
+        let card = docs.appendingPathComponent("Credit Accounts/Pippin/Credit 6579")
+        let savings = docs.appendingPathComponent("Bank Accounts/Pippin/Savings 4699")
         try statements(card)
         try statements(savings)
         let inbox = root.appendingPathComponent("Inbox")
-        let loose = inbox.appendingPathComponent("Apple Card Statement - April 2026.pdf")
+        let loose = inbox.appendingPathComponent("Pippin Card Statement - April 2026.pdf")
         try writeBytes(loose, Data(repeating: 0x41, count: 64))
         let pages = [
-            loose.path: "Apple Card\nStatement Apr 1 - Apr 30, 2026\nPrevious Total Balance $1,234.56\nTotal Balance $1,500.00",
-            card.path + "/2026/3. Mar 2026.pdf": "Apple Card\nStatement Mar 1 - Mar 31, 2026\nTotal Balance $1,234.56",
-            savings.path + "/2026/3. Mar 2026.pdf": "Apple Savings\nStatement Mar 1 - Mar 31, 2026\nEnding Balance $9,000.00",
+            loose.path: "Pippin Card\nStatement Apr 1 - Apr 30, 2026\nPrevious Total Balance $1,234.56\nTotal Balance $1,500.00",
+            card.path + "/2026/3. Mar 2026.pdf": "Pippin Card\nStatement Mar 1 - Mar 31, 2026\nTotal Balance $1,234.56",
+            savings.path + "/2026/3. Mar 2026.pdf": "Pippin Savings\nStatement Mar 1 - Mar 31, 2026\nEnding Balance $9,000.00",
         ]
         let m = await scan("BalanceChainTests.1", pages: pages, inbox: inbox, docs: docs)
 
@@ -212,17 +212,17 @@ import Testing
         let root = try makeCanonicalTempRoot(prefix: "BalanceChainReissue")
         defer { try? FileManager.default.removeItem(at: root) }
         let docs = root.appendingPathComponent("Docs")
-        let card = docs.appendingPathComponent("Credit Accounts/Chase/Credit 1833")
-        let other = docs.appendingPathComponent("Credit Accounts/Chase/Credit 3679")
+        let card = docs.appendingPathComponent("Credit Accounts/Hollis/Credit 1833")
+        let other = docs.appendingPathComponent("Credit Accounts/Hollis/Credit 3679")
         try statements(card)
         try statements(other)
         let inbox = root.appendingPathComponent("Inbox")
         let loose = inbox.appendingPathComponent("20260427-statements-7777-.pdf")
         try writeBytes(loose, Data(repeating: 0x41, count: 64))
         let pages = [
-            loose.path: "Chase Freedom\nOpening/Closing Date 03/28/26 - 04/27/26\nAccount Number: XXXX XXXX XXXX 7777\nPrevious Balance $310.20\nNew Balance $95.00",
-            card.path + "/2026/3. Mar 2026.pdf": "Chase Freedom\nOpening/Closing Date 02/28/26 - 03/27/26\nNew Balance $310.20",
-            other.path + "/2026/3. Mar 2026.pdf": "Chase Sapphire\nOpening/Closing Date 02/28/26 - 03/27/26\nNew Balance $42.00",
+            loose.path: "Hollis Freedom\nOpening/Closing Date 03/28/26 - 04/27/26\nAccount Number: XXXX XXXX XXXX 7777\nPrevious Balance $310.20\nNew Balance $95.00",
+            card.path + "/2026/3. Mar 2026.pdf": "Hollis Freedom\nOpening/Closing Date 02/28/26 - 03/27/26\nNew Balance $310.20",
+            other.path + "/2026/3. Mar 2026.pdf": "Hollis Sapphire\nOpening/Closing Date 02/28/26 - 03/27/26\nNew Balance $42.00",
         ]
         let m = await scan("BalanceChainTests.2", pages: pages, inbox: inbox, docs: docs)
 

@@ -5,7 +5,7 @@ import Foundation
 /// The structure detector, and the controls it must stay quiet about. A detector like this is
 /// judged by its silence: in a real profile hundreds of folder names appear under more than one
 /// parent and almost all are correct, so the important assertions are the negative ones. The
-/// controls (`Travel/Trips`, `Chase/Archive`, `Credit Accounts`) are families a naive
+/// controls (`Travel/Trips`, `Hollis/Archive`, `Credit Accounts`) are families a naive
 /// similarity-score rule reports as divergent, each in the shape that fools it.
 @Suite struct StructureDivergenceTests {
 
@@ -74,16 +74,16 @@ import Foundation
     }
 
     @Test func accountsFoldByDifferentYearsWithoutDiverging() {
-        // `Chase/Archive`: each account ran for different years, so their children differ
+        // `Hollis/Archive`: each account ran for different years, so their children differ
         // completely, but a year is an axis value, not a role. Dropping them leaves every sibling
         // with an empty vocabulary, and an empty vocabulary is no evidence either way.
         let p = Self.profile([
-            "Finance/Chase/Archive/Checking", "Finance/Chase/Archive/Checking/2019",
-            "Finance/Chase/Archive/Checking/2020",
-            "Finance/Chase/Archive/Savings", "Finance/Chase/Archive/Savings/2021",
-            "Finance/Chase/Archive/Savings/2022",
-            "Finance/Chase/Archive/Credit", "Finance/Chase/Archive/Credit/2023",
-            "Finance/Chase/Archive/Business", "Finance/Chase/Archive/Business/2024",
+            "Finance/Hollis/Archive/Checking", "Finance/Hollis/Archive/Checking/2019",
+            "Finance/Hollis/Archive/Checking/2020",
+            "Finance/Hollis/Archive/Savings", "Finance/Hollis/Archive/Savings/2021",
+            "Finance/Hollis/Archive/Savings/2022",
+            "Finance/Hollis/Archive/Credit", "Finance/Hollis/Archive/Credit/2023",
+            "Finance/Hollis/Archive/Business", "Finance/Hollis/Archive/Business/2024",
         ])
         #expect(StructureDivergence.findings(in: p).isEmpty)
     }
@@ -92,12 +92,12 @@ import Foundation
         // `Credit Accounts`: two of four carry a `TODO`, two don't. An inbox is an axis value: it
         // recurs legitimately and its absence is not a different convention.
         let p = Self.profile([
-            "Finance/Credit Accounts/Amex", "Finance/Credit Accounts/Amex/Statements",
-            "Finance/Credit Accounts/Amex/TODO",
+            "Finance/Credit Accounts/Ardex", "Finance/Credit Accounts/Ardex/Statements",
+            "Finance/Credit Accounts/Ardex/TODO",
             "Finance/Credit Accounts/Visa", "Finance/Credit Accounts/Visa/Statements",
             "Finance/Credit Accounts/Visa/TODO",
             "Finance/Credit Accounts/Discover", "Finance/Credit Accounts/Discover/Statements",
-            "Finance/Credit Accounts/Citi", "Finance/Credit Accounts/Citi/Statements",
+            "Finance/Credit Accounts/Marlo", "Finance/Credit Accounts/Marlo/Statements",
         ])
         #expect(StructureDivergence.findings(in: p).isEmpty)
     }
@@ -115,13 +115,13 @@ import Foundation
     }
 
     @Test func identicalSiblingsAreHealthAndSaySoBySayingNothing() {
-        // Vanguard's Roth and Traditional IRAs, foldered the same way: a name-based
+        // Quillmark's Roth and Traditional IRAs, foldered the same way: a name-based
         // duplicated-taxonomy rule would fire on these, which is why neither detector does.
         let p = Self.profile([
-            "Finance/Vanguard/Roth IRA", "Finance/Vanguard/Roth IRA/Statements",
-            "Finance/Vanguard/Roth IRA/Tax Forms",
-            "Finance/Vanguard/Traditional IRA", "Finance/Vanguard/Traditional IRA/Statements",
-            "Finance/Vanguard/Traditional IRA/Tax Forms",
+            "Finance/Quillmark/Roth IRA", "Finance/Quillmark/Roth IRA/Statements",
+            "Finance/Quillmark/Roth IRA/Tax Forms",
+            "Finance/Quillmark/Traditional IRA", "Finance/Quillmark/Traditional IRA/Statements",
+            "Finance/Quillmark/Traditional IRA/Tax Forms",
         ])
         #expect(StructureDivergence.findings(in: p).isEmpty)
     }

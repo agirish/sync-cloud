@@ -117,7 +117,7 @@ public enum JurisdictionCandidates {
     }
 
     /// Whether a folder name is short and all-caps enough to be offered. Letters only, so `529` and
-    /// `PG&E` are not offered, and case-sensitive, so the word `Us` is not either.
+    /// `PV&E` are not offered, and case-sensitive, so the word `Us` is not either.
     static func isCandidateName(_ name: String) -> Bool {
         guard componentLength.contains(name.count) else { return false }
         return name.allSatisfy { $0.isLetter && $0.isUppercase }

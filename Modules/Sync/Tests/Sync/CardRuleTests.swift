@@ -33,7 +33,7 @@ import Testing
         #expect(words.phrase == "jal", "not the kind of paper, nor a long word from page 1")
         #expect(words.ruleName == "IN-US", "named by its folder, before the year and month of travel")
         #expect(AutomationRuleProposer.cardNameWord("2026-09 Boarding Pass Sep.pdf") == nil)
-        #expect(AutomationRuleProposer.cardNameWord("Chase Statement Oct 2026.pdf") == "chase")
+        #expect(AutomationRuleProposer.cardNameWord("Hollis Statement Oct 2026.pdf") == "hollis")
     }
 
     /// A browser's or scanner's word says nothing about whose a file is: a rule on "download"
@@ -42,8 +42,8 @@ import Testing
         for name in ["download-9.pdf", "attachment.pdf", "export (2).pdf", "Unnamed Printout.pdf", "PXL_20261003.jpg"] {
             #expect(AutomationRuleProposer.cardNameWord(name) == nil, "\(name)")
         }
-        #expect(AutomationRuleProposer.cardNameWord("Download Chase Statement.pdf") == "chase")
-        #expect(AutomationRuleProposer.cardNameWord("Export - Ally 1099.pdf") == "ally")
+        #expect(AutomationRuleProposer.cardNameWord("Download Hollis Statement.pdf") == "hollis")
+        #expect(AutomationRuleProposer.cardNameWord("Export - Allway 1099.pdf") == "allway")
     }
 
     @Test func aNameWithNoSuchWordOffersNothingWithoutTheSurveysMemory() {
@@ -80,11 +80,11 @@ import Testing
     }
 
     @Test func atMostThreeCardsAndTheRestAreCounted() throws {
-        let picks = try ["Chase", "Amex", "Ally", "Schwab"].map { bank in
+        let picks = try ["Hollis", "Ardex", "Allway", "Brookes"].map { bank in
             try pick("\(bank) Statement.pdf", "Finance/\(bank)", page: nil)
         }
         let out = AutomationRuleProposer.cardOffers(picks, existingRules: [])
-        #expect(out.offers.map(\.correction.rule.destinationTemplate) == ["Finance/Chase", "Finance/Amex", "Finance/Ally"])
+        #expect(out.offers.map(\.correction.rule.destinationTemplate) == ["Finance/Hollis", "Finance/Ardex", "Finance/Allway"])
         #expect(out.more == 1)
     }
 

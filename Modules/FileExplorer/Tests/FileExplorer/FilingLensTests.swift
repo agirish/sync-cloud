@@ -30,7 +30,7 @@ import Sync
 
     private func statement(_ name: String, _ confidence: FilingConfidence = .high, account root: String = "/root/IRA 9312",
                            fromAI: Bool = false) -> FilingSuggestion {
-        let acct = FilingAccount(root: root, ending: "9312", institution: "schwab", archived: false, kind: .statement)
+        let acct = FilingAccount(root: root, ending: "9312", institution: "brookes", archived: false, kind: .statement)
         return FilingSuggestion(filePath: "/root/TODO/\(name)", fileName: name, size: 1, modificationDate: nil,
                                 candidates: [FilingDestination(path: root, confidence: confidence, reasons: [], newSegments: [],
                                                                fromContent: true, fromAI: fromAI, account: acct)])

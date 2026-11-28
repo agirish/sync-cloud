@@ -3,9 +3,9 @@ import Foundation
 /// Insurance policy papers, filed by the policy term they belong to.
 ///
 /// A folder that keeps a policy's papers in year folders, named by term
-/// (`Home/Insurance/2025/GEICO-Homesite Policy - Jan 2025-Jan 2026.pdf`), files each paper in the
+/// (`Home/Insurance/2025/Corvex-Hearthside Policy - Jan 2025-Jan 2026.pdf`), files each paper in the
 /// year its term **starts**, not the year on the letter. A renewal issued in November 2025 for the
-/// term from January 2026 belongs in `2026`, named `GEICO-Homesite Renewal - Jan 2026-Jan 2027.pdf`.
+/// term from January 2026 belongs in `2026`, named `Corvex-Hearthside Renewal - Jan 2026-Jan 2027.pdf`.
 ///
 /// Every other lane places by the folder the policy already lives in (its number, its insurer's
 /// name), which is right about the policy and wrong about the year, since the letter's own date is
@@ -36,7 +36,7 @@ enum PolicyTerms {
         var label: String { "\(start.label)-\(end.label)" }
     }
 
-    /// A file named for a term: who and what, then the term (`Hippo Declarations - Feb 2024-Feb 2025.pdf`).
+    /// A file named for a term: who and what, then the term (`Heron Declarations - Feb 2024-Feb 2025.pdf`).
     struct NamedPaper: Equatable {
         let insurer: String
         let term: Term

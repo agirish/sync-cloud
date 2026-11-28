@@ -360,7 +360,7 @@ import Testing
         #expect(VaultReading.isOldCopyPath("/Volumes/Backup/Documents/Immigration/p.pdf"))
         #expect(!VaultReading.isOldCopyPath("/Users/a/Documents/Immigration/p.pdf"))
         // An account's papers on such a drive are read.
-        #expect(VaultReadPlan.accountYear(of: URL(fileURLWithPath: "/Volumes/Backup/Documents/Home/Utilities/PG&E/2024/statement.pdf"),
+        #expect(VaultReadPlan.accountYear(of: URL(fileURLWithPath: "/Volumes/Backup/Documents/Home/Utilities/PV&E/2024/statement.pdf"),
                                           under: roots, modified: { _ in nil }) != nil)
     }
 
@@ -371,9 +371,9 @@ import Testing
         func year(_ path: String) -> (account: String, year: String)? {
             VaultReadPlan.accountYear(of: URL(fileURLWithPath: path), under: roots, modified: { _ in nil })
         }
-        #expect(year("/Users/a/Documents/Home/Utilities/PG&E/2024/statement.pdf") != nil)
+        #expect(year("/Users/a/Documents/Home/Utilities/PV&E/2024/statement.pdf") != nil)
         for away in ["Archive", "Archived", "Old", "Backup"] {
-            #expect(year("/Users/a/Documents/Home/Utilities/PG&E/\(away)/2024/statement.pdf") == nil, "\(away)")
+            #expect(year("/Users/a/Documents/Home/Utilities/PV&E/\(away)/2024/statement.pdf") == nil, "\(away)")
         }
     }
 
@@ -394,11 +394,11 @@ import Testing
         #expect(plain.year == "2024" && !plain.account.contains("2024"))
         // A name that starts with a year is no year's folder: each paper keeps its own year (the
         // third review: three years' registrations of one car collapsed into its model year).
-        let cars = ["2023", "2024", "2025"].map { "/Users/a/Documents/Vehicles/2019 Honda Odyssey/Registration \($0).pdf" }
+        let cars = ["2023", "2024", "2025"].map { "/Users/a/Documents/Vehicles/2019 Subaru Odyssey/Registration \($0).pdf" }
         let years = try cars.map { try #require(year($0)) }
         #expect(years.map(\.year) == ["2023", "2024", "2025"])
         #expect(Set(years.map(\.account)).count == 1, "one car, one account")
-        #expect(VaultReading.accountIssuer(cars[0], under: roots) == "2019 Honda Odyssey")
+        #expect(VaultReading.accountIssuer(cars[0], under: roots) == "2019 Subaru Odyssey")
         #expect(VaultReading.accountIssuer("/Users/a/Documents/Home/Utilities/Water/2024 – Pat/Mar.pdf", under: roots) == "Water")
     }
 
@@ -428,12 +428,12 @@ import Testing
     }
 
     @Test func aUtilityBillsDigitsAreNotAnAdmissionNumber() {
-        // The shape of a PG&E bill as read: a payment line of digits holding "194", then the
+        // The shape of a PV&E bill as read: a payment line of digits holding "194", then the
         // account number. Every digit here is made up.
         let bill = """
             Thank you.
             30172194560000000000000000012345678
-            PG&E
+            PV&E
             Account Number:
             60000000000-5
             Due Date:

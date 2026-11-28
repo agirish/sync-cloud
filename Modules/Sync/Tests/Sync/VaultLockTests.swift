@@ -376,10 +376,10 @@ import Testing
         let model = rig.model()
         await model.opened()
 
-        let id = model.add(.init(title: "  T-Mobile account number ", value: " 948271635 ", note: "", category: .utilities))
+        let id = model.add(.init(title: "  Q-Mobile account number ", value: " 948271635 ", note: "", category: .utilities))
         #expect(id != nil)
         #expect(rig.auth.reasons.isEmpty)
-        #expect(model.entries.map(\.title) == ["T-Mobile account number"])
+        #expect(model.entries.map(\.title) == ["Q-Mobile account number"])
         #expect(try rig.store.savedOnDisk().map(\.value) == ["948271635"])
         #expect(model.selection == id)
 

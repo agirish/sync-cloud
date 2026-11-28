@@ -7,7 +7,7 @@ import Testing
 /// The Contact group's cards as Cards and List draw them. Every address and number is made up.
 @MainActor
 @Suite struct VaultContactCardsPanelTests {
-    static let larkspur = VaultAddress(street: "2841 Larkspur Lane", city: "San Jose", state: "CA", zip: "95132")
+    static let larkspur = VaultAddress(street: "2841 Larkspur Lane", city: "San Marel", state: "CA", zip: "95132")
 
     /// The render rig with a shared address typed for Anna and Erik, and a phone and an email.
     static func typed(_ layout: VaultLayout) async throws -> (model: VaultModel, defaults: UserDefaults, cleanUp: () -> Void) {
@@ -96,7 +96,7 @@ import Testing
         let typed = try await Self.typed(.cards); defer { typed.cleanUp() }
         let home = try #require(typed.model.contactCards.first?.items.first)
         #expect(VaultCard.contactParts(home).map(\.label) == ["Street", "City", "State", "ZIP"])
-        #expect(VaultCard.contactParts(home).map(\.value) == ["2841 Larkspur Lane", "San Jose", "CA", "95132"])
+        #expect(VaultCard.contactParts(home).map(\.value) == ["2841 Larkspur Lane", "San Marel", "CA", "95132"])
         let email = try #require(typed.model.contactCards.first { $0.kind == .emails }?.items.first)
         #expect(VaultCard.contactParts(email).map(\.label) == ["Address", "Label"])
     }

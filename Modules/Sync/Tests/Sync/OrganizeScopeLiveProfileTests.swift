@@ -97,7 +97,7 @@ struct OrganizeScopeLiveProfileTests {
     }
 
     @Test func noScopeClaimsASiblingSharingAPrefix() throws {
-        // The `Legal` / `LegalArchive` hazard, common in the real tree (`HDFC` beside `HDFC Credit`).
+        // The `Legal` / `LegalArchive` hazard, common in the real tree (`HKMC` beside `HKMC Credit`).
         // Sorted with an early break: paths sharing a string prefix are contiguous in sorted order.
         let root = Self.root
         let all = Self.absoluteFolders.sorted()

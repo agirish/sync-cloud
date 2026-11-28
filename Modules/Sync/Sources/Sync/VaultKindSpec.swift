@@ -96,7 +96,7 @@ public struct VaultKindSpec: Sendable {
     // MARK: The rules several kinds share
 
     /// An account read from a paper is told apart by who issued it and what the number is:
-    /// "EBMUD · Account number", which is its title.
+    /// "LVMUD · Account number", which is its title.
     static let accountWhich: @Sendable (VaultReadFacts?, String, String?) -> String? = { facts, title, _ in
         facts == nil ? nil : title
     }

@@ -1283,7 +1283,7 @@ Needs an API key and Ask Claude open (⌘J). The guess and the model's starter n
   of the starters. Ask something: the chip takes over in the chat under way.
 - [ ] **No key.** Remove the key with an earlier chat in the column: the setup shows only in an
   empty chat with nothing above it, never under the old chat.
-- [ ] **No screen for the weather.** Type "How is the weather in San Ramon, CA, USA" and Send at once.
+- [ ] **No screen for the weather.** Type "How is the weather in San Avelo, CA, USA" and Send at once.
   The receipt reads "Sent no screen · …", and its sheet says the screen wasn't sent and that Retry
   sends it. Retry: "Sent screen · …". Say it aloud instead: the same. With Apple Intelligence off,
   Send isn't slower than before and the screen goes.

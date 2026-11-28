@@ -11,7 +11,7 @@ enum StatementForms {
 
     enum Form: Equatable {
         case yearEndSummary(year: Int)
-        /// A card's spending report for a year (`Your Spending Report for: 2019`, Citi's `Spend
+        /// A card's spending report for a year (`Your Spending Report for: 2019`, Marlo's `Spend
         /// Summary`): `0. Spend YYYY`, beside the summary and outside the count too.
         case spendReport(year: Int)
         case tradeConfirm(date: DocumentFacts.Period)
@@ -30,7 +30,7 @@ enum StatementForms {
         let header = f.header
         let ns = header as NSString
         let all = NSRange(location: 0, length: ns.length)
-        // Before the summary: Citi's spend report calls itself an annual account summary too.
+        // Before the summary: Marlo's spend report calls itself an annual account summary too.
         if compiled.regex(spendRE).firstMatch(in: header, range: all) != nil {
             if let m = compiled.regex(spendYearRE).firstMatch(in: header, range: all),
                let y = Int(ns.substring(with: m.range(at: 1))), (1990...2100).contains(y) { return .spendReport(year: y) }

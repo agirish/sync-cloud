@@ -31,7 +31,7 @@ enum ExcerptNumberMask {
 
     /// A run of digits, hyphens joining its parts: `4829173650`, `3841-9312`, `2026-03-31`.
     private static let hyphenRun = try! NSRegularExpression(pattern: #"\d+(?:-\d+)*"#)
-    /// A card number in groups of four, the last of them possibly shorter; American Express's
+    /// A card number in groups of four, the last of them possibly shorter; Ardent Express's
     /// four, six and five; a taxpayer number's three, two and four. One space or two between.
     private static let groupedNumber = try! NSRegularExpression(pattern:
         #"(?<![\d\-.,/])(?:\d{4} {1,2}\d{4} {1,2}\d{4}(?: {1,2}\d{1,4})?|\d{4} {1,2}\d{6} {1,2}\d{5}|\d{3} {1,2}\d{2} {1,2}\d{4})(?![\d\-/]|[.,]\d)"#)

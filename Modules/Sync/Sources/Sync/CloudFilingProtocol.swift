@@ -173,7 +173,7 @@ public enum CloudFilingProtocol {
         water bill, "Home/Utilities/Water" over "Home/Archive/Old House/Utilities/Water". When the \
         only folder that fits is archived, choose it, not a broader folder above where it would go.
         • Only if nothing existing fits, propose a NEW subfolder under the most appropriate existing \
-        parent (e.g. an existing "Documents/Vehicles" → "Documents/Vehicles/Tesla") — and say so by \
+        parent (e.g. an existing "Documents/Vehicles" → "Documents/Vehicles/Toyota") — and say so by \
         setting createsNewFolder to true. Copying a path from the list means createsNewFolder is \
         false. Never append the file's own name, or any file name, as a folder.
         • Reason about meaning, people's names, vendors, and document type — not just matching words.

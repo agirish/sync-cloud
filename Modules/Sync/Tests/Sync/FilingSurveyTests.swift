@@ -108,8 +108,8 @@ import Testing
             "F/new.pdf": FilingSurvey.Stamp(size: 12, modified: 102),
         ])
         let existing = Self.corpus([
-            "F/same.pdf": Self.doc(["kaiser"], size: 10, modified: 100),
-            "F/edited.pdf": Self.doc(["kaiser"], size: 10, modified: 100),
+            "F/same.pdf": Self.doc(["corvane"], size: 10, modified: 100),
+            "F/edited.pdf": Self.doc(["corvane"], size: 10, modified: 100),
         ])
         #expect(FilingSurvey.documentsToRead(tree: tree, corpus: existing) == ["F/edited.pdf", "F/new.pdf"])
     }
@@ -149,9 +149,9 @@ import Testing
     /// nothing was ever surveyed in stays out: the offline survey may have skipped it on purpose
     /// (project notes, say), and the profile can't tell that from a leaf destination.
     @Test func aBranchNothingWasEverSurveyedInStaysOut() {
-        let existing = Self.corpus(["Home/Utilities/PG&E/2024/jan.pdf": Self.doc(["pge"])])
+        let existing = Self.corpus(["Home/Utilities/PV&E/2024/jan.pdf": Self.doc(["pve"])])
         let tree = FilingSurvey.Tree(folders: ["Home": 1, "Claude": 1], documents: [
-            "Home/Utilities/PG&E/2024/jan.pdf": FilingSurvey.Stamp(size: 1000, modified: 1_700_000_000),
+            "Home/Utilities/PV&E/2024/jan.pdf": FilingSurvey.Stamp(size: 1000, modified: 1_700_000_000),
             "Claude/Projects/report.pdf": FilingSurvey.Stamp(size: 5, modified: 5),
         ])
         #expect(FilingSurvey.documentsToRead(tree: tree, corpus: existing).isEmpty)
@@ -160,19 +160,19 @@ import Testing
     /// The other half, and why scope is closed upwards: a folder created today under a surveyed
     /// branch is exactly what the survey should learn.
     @Test func aNewFolderUnderASurveyedBranchIsInScope() {
-        let existing = Self.corpus(["Home/Utilities/PG&E/2024/jan.pdf": Self.doc(["pge"])])
+        let existing = Self.corpus(["Home/Utilities/PV&E/2024/jan.pdf": Self.doc(["pve"])])
         let tree = FilingSurvey.Tree(folders: ["Home": 1], documents: [
-            "Home/Utilities/PG&E/2024/jan.pdf": FilingSurvey.Stamp(size: 1000, modified: 1_700_000_000),
-            "Home/Xfinity/2026/march.pdf": FilingSurvey.Stamp(size: 5, modified: 5),
+            "Home/Utilities/PV&E/2024/jan.pdf": FilingSurvey.Stamp(size: 1000, modified: 1_700_000_000),
+            "Home/Wavely/2026/march.pdf": FilingSurvey.Stamp(size: 5, modified: 5),
         ])
-        #expect(FilingSurvey.documentsToRead(tree: tree, corpus: existing) == ["Home/Xfinity/2026/march.pdf"])
+        #expect(FilingSurvey.documentsToRead(tree: tree, corpus: existing) == ["Home/Wavely/2026/march.pdf"])
     }
 
     /// A memory with no corpus still bounds the region, as on a machine whose artifacts have no
     /// corpus yet.
     @Test func theMemoryAloneBoundsTheRegion() {
         let memory = FilingMemory(profileId: "t", salt: Self.salt, folders: [
-            "Home/Utilities/PG&E/2024": FilingMemoryEntry(docs: 2, anchors: [], idHashes: []),
+            "Home/Utilities/PV&E/2024": FilingMemoryEntry(docs: 2, anchors: [], idHashes: []),
         ])
         let tree = FilingSurvey.Tree(folders: ["Home": 1, "Claude": 1], documents: [
             "Home/new.pdf": FilingSurvey.Stamp(size: 5, modified: 5),
@@ -192,14 +192,14 @@ import Testing
     // MARK: - Moves
 
     @Test func aMovedDocumentCarriesItsTokensInsteadOfBeingReread() {
-        let before = Self.corpus(["Docs/Inbox/bill.pdf": Self.doc(["pge", "electric"], size: 77, modified: 500)])
+        let before = Self.corpus(["Docs/Inbox/bill.pdf": Self.doc(["pve", "electric"], size: 77, modified: 500)])
         let tree = FilingSurvey.Tree(folders: ["Home": 1],
-                                     documents: ["Docs/Home/PG&E/bill.pdf": FilingSurvey.Stamp(size: 77, modified: 500)])
-        #expect(FilingSurvey.relocations(tree: tree, corpus: before) == ["Docs/Home/PG&E/bill.pdf": "Docs/Inbox/bill.pdf"])
+                                     documents: ["Docs/Home/PV&E/bill.pdf": FilingSurvey.Stamp(size: 77, modified: 500)])
+        #expect(FilingSurvey.relocations(tree: tree, corpus: before) == ["Docs/Home/PV&E/bill.pdf": "Docs/Inbox/bill.pdf"])
         #expect(FilingSurvey.documentsToRead(tree: tree, corpus: before).isEmpty)
 
         let after = FilingSurvey.merge(corpus: before, tree: tree, read: [:])
-        #expect(after.documents["Docs/Home/PG&E/bill.pdf"]?.anchors == ["pge", "electric"])
+        #expect(after.documents["Docs/Home/PV&E/bill.pdf"]?.anchors == ["pve", "electric"])
         #expect(after.documents["Docs/Inbox/bill.pdf"] == nil)
     }
 
@@ -218,7 +218,7 @@ import Testing
     /// The other ambiguity: one document left, two arrived wearing its stamp. Matching either would
     /// attribute its content to a folder it may never have been in, chosen by hash order.
     @Test func oneDepartureMatchingTwoArrivalsIsAlsoRefused() {
-        let before = Self.corpus(["Docs/Inbox/scan.pdf": Self.doc(["kaiser"], size: 77, modified: 500)])
+        let before = Self.corpus(["Docs/Inbox/scan.pdf": Self.doc(["corvane"], size: 77, modified: 500)])
         let tree = FilingSurvey.Tree(folders: ["Home": 1], documents: [
             "Docs/Health/a.pdf": FilingSurvey.Stamp(size: 77, modified: 500),
             "Docs/Finance/b.pdf": FilingSurvey.Stamp(size: 77, modified: 500),
@@ -239,8 +239,8 @@ import Testing
     /// Every filing move is a departure from somewhere. A corpus that only grew would keep the
     /// folder a document left recommending itself for it.
     @Test func aDocumentThatLeftStopsCountingTowardsItsOldFolder() {
-        let before = Self.corpus(["Old/gone.pdf": Self.doc(["kaiser"], size: 5, modified: 5),
-                                  "Old/stays.pdf": Self.doc(["kaiser"], size: 6, modified: 6)])
+        let before = Self.corpus(["Old/gone.pdf": Self.doc(["corvane"], size: 5, modified: 5),
+                                  "Old/stays.pdf": Self.doc(["corvane"], size: 6, modified: 6)])
         let tree = FilingSurvey.Tree(folders: ["Old": 1],
                                      documents: ["Old/stays.pdf": FilingSurvey.Stamp(size: 6, modified: 6)])
         let after = FilingSurvey.merge(corpus: before, tree: tree, read: [:])
@@ -254,8 +254,8 @@ import Testing
     /// deletion would erase months of page-1 reads on a pass reporting "0 documents read".
     @Test func aDocumentUnderAnUnwalkedFolderIsNotDropped() {
         let before = Self.corpus(["Locked/deed.pdf": Self.doc(["grant"], size: 5, modified: 5),
-                                  "Open/gone.pdf": Self.doc(["kaiser"], size: 6, modified: 6),
-                                  "Open/stays.pdf": Self.doc(["kaiser"], size: 7, modified: 7)])
+                                  "Open/gone.pdf": Self.doc(["corvane"], size: 6, modified: 6),
+                                  "Open/stays.pdf": Self.doc(["corvane"], size: 7, modified: 7)])
         // The walk entered `Open` and found one of its two documents; it could not enter `Locked`.
         let tree = FilingSurvey.Tree(
             folders: ["Open": 1],
@@ -323,7 +323,7 @@ import Testing
     }
 
     @Test func aRealPageYieldsReadableAnchorsAndHashedIdentifiers() {
-        let page = "Pacific Gas and Electric Company. Your account statement for the service period. "
+        let page = "Pacific Valley Electric Company. Your account statement for the service period. "
             + "Account number 8412330091. Please pay the total amount due by the date shown."
         let read = FilingSurvey.document(fromPage1: page, stamp: FilingSurvey.Stamp(size: 1, modified: 1), salt: Self.salt)
         #expect(read.anchors.contains("pacific"))
@@ -352,11 +352,11 @@ import Testing
             documents["F\(i)/a.pdf"] = Self.doc(["common"], size: i, modified: i)
             documents["F\(i)/b.pdf"] = Self.doc(["common"], size: 100 + i, modified: i)
         }
-        documents["F0/c.pdf"] = Self.doc(["kaiser"], size: 900, modified: 9)
-        documents["F0/d.pdf"] = Self.doc(["kaiser"], size: 901, modified: 9)
+        documents["F0/c.pdf"] = Self.doc(["corvane"], size: 900, modified: 9)
+        documents["F0/d.pdf"] = Self.doc(["corvane"], size: 901, modified: 9)
         let memory = FilingSurvey.buildMemory(corpus: Self.corpus(documents), folderModified: [:])
         let anchors = memory.folders["F0"]?.anchors.map(\.token) ?? []
-        #expect(anchors.contains("kaiser"))
+        #expect(anchors.contains("corvane"))
         #expect(!anchors.contains("common"))
     }
 
@@ -364,41 +364,41 @@ import Testing
     /// takes the highest rarity because it occurs nowhere else.
     @Test func aOnceSeenTokenIsDroppedOnceAFolderHasEnoughDocuments() {
         var documents: [String: FilingCorpusDocument] = [:]
-        for i in 0..<3 { documents["F/\(i).pdf"] = Self.doc(["pge"], size: i, modified: i) }
-        documents["F/2.pdf"] = Self.doc(["pge", "d9x"], size: 2, modified: 2)
+        for i in 0..<3 { documents["F/\(i).pdf"] = Self.doc(["pve"], size: i, modified: i) }
+        documents["F/2.pdf"] = Self.doc(["pve", "d9x"], size: 2, modified: 2)
         // Somewhere else to be rare against.
         for i in 0..<6 { documents["G\(i)/x.pdf"] = Self.doc(["unrelated\(i)"], size: i, modified: i) }
         let memory = FilingSurvey.buildMemory(corpus: Self.corpus(documents), folderModified: [:])
         let anchors = memory.folders["F"]?.anchors.map(\.token) ?? []
-        #expect(anchors.contains("pge"))
+        #expect(anchors.contains("pve"))
         #expect(!anchors.contains("d9x"))
     }
 
     /// Under three documents there is no recurrence to require, so a folder with one filed document,
     /// such as one created yesterday, still learns from it.
     @Test func aBrandNewFolderWithOneDocumentStillLearns() {
-        var documents = ["New/first.pdf": Self.doc(["xfinity", "internet"])]
+        var documents = ["New/first.pdf": Self.doc(["wavely", "internet"])]
         for i in 0..<8 { documents["Old\(i)/x.pdf"] = Self.doc(["unrelated\(i)"], size: i, modified: i) }
         let memory = FilingSurvey.buildMemory(corpus: Self.corpus(documents), folderModified: ["New": 42])
         #expect(memory.folders["New"]?.docs == 1)
-        #expect(memory.folders["New"]?.anchors.map(\.token).contains("xfinity") == true)
+        #expect(memory.folders["New"]?.anchors.map(\.token).contains("wavely") == true)
         #expect(memory.folders["New"]?.folderModified == 42)
     }
 
     /// The filename is part of what a document says, and it is derived at build time so a rename
     /// costs a re-key rather than a re-read.
     @Test func filenameTokensJoinTheContentTokens() {
-        var documents = ["F/Kaiser Explanation of Benefits.pdf": Self.doc(["cardiology"])]
+        var documents = ["F/Corvane Explanation of Benefits.pdf": Self.doc(["cardiology"])]
         for i in 0..<8 { documents["G\(i)/x.pdf"] = Self.doc(["unrelated\(i)"], size: i, modified: i) }
         let memory = FilingSurvey.buildMemory(corpus: Self.corpus(documents), folderModified: [:])
         let anchors = memory.folders["F"]?.anchors.map(\.token) ?? []
-        #expect(anchors.contains("kaiser"))
+        #expect(anchors.contains("corvane"))
         #expect(anchors.contains("cardiology"))
     }
 
     /// A blank document is stamped so it is not re-read, and counts towards nothing.
     @Test func blankDocumentsCountTowardsNothing() {
-        let documents = ["F/scan.pdf": Self.doc([]), "F/real.pdf": Self.doc(["kaiser"])]
+        let documents = ["F/scan.pdf": Self.doc([]), "F/real.pdf": Self.doc(["corvane"])]
         let memory = FilingSurvey.buildMemory(corpus: Self.corpus(documents), folderModified: [:])
         #expect(memory.folders["F"]?.docs == 1)
     }
@@ -407,12 +407,12 @@ import Testing
     /// token discriminates, and the selection score would double-count the folder's volume.
     @Test func theStoredWeightIsRarityNotTheSelectionScore() {
         var documents: [String: FilingCorpusDocument] = [:]
-        for i in 0..<4 { documents["F/\(i).pdf"] = Self.doc(["kaiser"], size: i, modified: i) }
+        for i in 0..<4 { documents["F/\(i).pdf"] = Self.doc(["corvane"], size: i, modified: i) }
         for i in 0..<6 { documents["G\(i)/x.pdf"] = Self.doc(["unrelated\(i)"], size: i, modified: i) }
         let memory = FilingSurvey.buildMemory(corpus: Self.corpus(documents), folderModified: [:])
-        let kaiser = memory.folders["F"]?.anchors.first { $0.token == "kaiser" }
-        // Seven folders hold a token; only F holds "kaiser" → log(8/2) = 1.386…, stored to 2dp.
-        #expect(kaiser?.weight == 1.39)
+        let corvane = memory.folders["F"]?.anchors.first { $0.token == "corvane" }
+        // Seven folders hold a token; only F holds "corvane" → log(8/2) = 1.386…, stored to 2dp.
+        #expect(corvane?.weight == 1.39)
     }
 
     /// Recurrence is recorded and survives a round trip. It is optional by position, so a writer
@@ -436,7 +436,7 @@ import Testing
     /// The router hashes a file's identifiers with the memory's salt and compares for equality, so a
     /// memory built under a different salt silently matches nothing.
     @Test func identifiersSurviveTheRoundTripToTheRouter() {
-        var documents = ["F/eob.pdf": Self.doc(["kaiser"], ids: ["mrn4471902"])]
+        var documents = ["F/eob.pdf": Self.doc(["corvane"], ids: ["mrn4471902"])]
         for i in 0..<8 { documents["G\(i)/x.pdf"] = Self.doc(["unrelated\(i)"], size: i, modified: i) }
         let memory = FilingSurvey.buildMemory(corpus: Self.corpus(documents), folderModified: [:])
         let stored = memory.folders["F"]?.idHashes.map(\.token) ?? []

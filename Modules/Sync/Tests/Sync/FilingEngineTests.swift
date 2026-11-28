@@ -7,17 +7,17 @@ import Testing
     // Mid-2024 so the year is 2024 in every timezone.
     private let y2024 = Date(timeIntervalSince1970: 1_720_000_000)
 
-    // MARK: Flagship — Tesla insurance into an existing Vehicles folder
+    // MARK: Flagship — Toyota insurance into an existing Vehicles folder
 
-    @Test func teslaInsuranceProposesNewSubPathUnderVehicles() throws {
+    @Test func toyotaInsuranceProposesNewSubPathUnderVehicles() throws {
         let taxonomy = [dir("/root/Documents", [dir("/root/Documents/Vehicles", [])])]
-        let loose = [file("/root/Downloads/Tesla — Auto Policy 2024.pdf", modified: y2024)]
+        let loose = [file("/root/Downloads/Toyota — Auto Policy 2024.pdf", modified: y2024)]
 
         let suggestions = FilingEngine.suggest(looseFiles: loose, taxonomy: taxonomy, providerRoot: "/root")
         #expect(suggestions.count == 1)
         let best = try #require(suggestions[0].best)
-        #expect(best.path == "/root/Documents/Vehicles/Tesla/Insurance")
-        #expect(best.newSegments == ["Tesla", "Insurance"])   // created only on apply
+        #expect(best.path == "/root/Documents/Vehicles/Toyota/Insurance")
+        #expect(best.newSegments == ["Toyota", "Insurance"])   // created only on apply
         #expect(best.isNew)
         #expect(best.confidence == .medium)
     }
@@ -26,11 +26,11 @@ import Testing
 
     @Test func matchesAnExistingFolderByName() throws {
         let taxonomy = [dir("/root/Documents", [dir("/root/Documents/Vehicles",
-                          [dir("/root/Documents/Vehicles/Tesla", [])])])]
-        let loose = [file("/root/Downloads/tesla vehicles registration card.pdf", modified: y2024)]
+                          [dir("/root/Documents/Vehicles/Toyota", [])])])]
+        let loose = [file("/root/Downloads/toyota vehicles registration card.pdf", modified: y2024)]
 
         let best = try #require(FilingEngine.suggest(looseFiles: loose, taxonomy: taxonomy, providerRoot: "/root").first?.best)
-        #expect(best.path == "/root/Documents/Vehicles/Tesla")
+        #expect(best.path == "/root/Documents/Vehicles/Toyota")
         #expect(best.newSegments.isEmpty)
         #expect(best.confidence == .high)   // two of the folder's words; one alone is Medium
     }
@@ -263,10 +263,10 @@ import Testing
         let byName = FilingEngine.suggest(looseFiles: loose, taxonomy: taxonomy, providerRoot: "/root")
         #expect(byName[0].candidates.isEmpty)
 
-        let content = ["/root/Downloads/scan0012.pdf": Set(["tesla", "policy", "geico"])]
+        let content = ["/root/Downloads/scan0012.pdf": Set(["toyota", "policy", "corvex"])]
         let best = try #require(FilingEngine.suggest(looseFiles: loose, taxonomy: taxonomy,
                                                      providerRoot: "/root", contentTokens: content).first?.best)
-        #expect(best.path == "/root/Documents/Vehicles/Tesla/Insurance")
+        #expect(best.path == "/root/Documents/Vehicles/Toyota/Insurance")
         #expect(best.reasons.first?.contains("read from the file") == true)
     }
 
@@ -314,8 +314,8 @@ import Testing
     @Test func nameMatchHasNoEvidenceToken() throws {
         // A plain filename match carries no evidence token: that is reserved for the content signal.
         let taxonomy = [dir("/root/Documents", [dir("/root/Documents/Vehicles",
-                          [dir("/root/Documents/Vehicles/Tesla", [])])])]
-        let loose = [file("/root/Downloads/tesla registration card.pdf", modified: y2024)]
+                          [dir("/root/Documents/Vehicles/Toyota", [])])])]
+        let loose = [file("/root/Downloads/toyota registration card.pdf", modified: y2024)]
         let best = try #require(FilingEngine.suggest(looseFiles: loose, taxonomy: taxonomy, providerRoot: "/root").first?.best)
         #expect(best.fromContent == false)
         #expect(best.evidenceToken == nil)
@@ -372,7 +372,7 @@ import Testing
 
     @Test func tokenizationSplitsAndFiltersSensibly() {
         #expect(FilingEngine.fileTokens("Q3 Report-Final.docx") == ["q3", "report"])   // "final" is a stopword
-        #expect(FilingEngine.fileTokens("Tesla — Auto Policy 2024.pdf") == ["tesla", "auto", "policy", "2024"])
+        #expect(FilingEngine.fileTokens("Toyota — Auto Policy 2024.pdf") == ["toyota", "auto", "policy", "2024"])
         #expect(FilingEngine.nameTokens("bankStatement") == ["bank", "statement"])     // camelCase split
         #expect(!FilingEngine.fileTokens("order 114").contains("114"))                 // non-year number dropped
         #expect(FilingEngine.fileTokens("photos from 2001").contains("2001"))          // year kept
@@ -383,14 +383,14 @@ import Testing
     @Test func rememberedRuleFilesAMatchingFileTheHeuristicsWouldMiss() throws {
         // No Vehicles folder, so the heuristics give this no confident home…
         let taxonomy = [dir("/root/Documents", [])]
-        let loose = [file("/root/Downloads/Tesla renewal.pdf", modified: y2024)]
+        let loose = [file("/root/Downloads/Toyota renewal.pdf", modified: y2024)]
         #expect(FilingEngine.suggest(looseFiles: loose, taxonomy: taxonomy, providerRoot: "/root")[0].candidates.isEmpty)
 
-        // …but a remembered rule keyed on "tesla" files it, high-confidence and batch-eligible.
-        let rule = rememberedRule(["tesla"], "/root/Documents/Vehicles/Tesla")
+        // …but a remembered rule keyed on "toyota" files it, high-confidence and batch-eligible.
+        let rule = rememberedRule(["toyota"], "/root/Documents/Vehicles/Toyota")
         let s = try #require(FilingEngine.suggest(looseFiles: loose, taxonomy: taxonomy,
                                                   providerRoot: "/root", automations: [rule]).first)
-        #expect(s.best?.path == "/root/Documents/Vehicles/Tesla")
+        #expect(s.best?.path == "/root/Documents/Vehicles/Toyota")
         #expect(s.best?.confidence == .high)
         #expect(s.best?.remembered == true)
         #expect(s.isBatchEligible)
@@ -398,11 +398,11 @@ import Testing
     }
 
     @Test func rememberedRuleOutranksAHeuristicMatchOfEqualConfidence() throws {
-        // The heuristic picks the existing Tesla folder (high); a rule saying otherwise must win.
+        // The heuristic picks the existing Toyota folder (high); a rule saying otherwise must win.
         let taxonomy = [dir("/root/Documents", [dir("/root/Documents/Vehicles",
-                          [dir("/root/Documents/Vehicles/Tesla", [])])])]
-        let loose = [file("/root/Downloads/tesla registration.pdf", modified: y2024)]
-        let rule = rememberedRule(["tesla"], "/root/Archive/Cars")
+                          [dir("/root/Documents/Vehicles/Toyota", [])])])]
+        let loose = [file("/root/Downloads/toyota registration.pdf", modified: y2024)]
+        let rule = rememberedRule(["toyota"], "/root/Archive/Cars")
         let best = try #require(FilingEngine.suggest(looseFiles: loose, taxonomy: taxonomy,
                                                      providerRoot: "/root", automations: [rule]).first?.best)
         #expect(best.path == "/root/Archive/Cars")
@@ -411,13 +411,13 @@ import Testing
 
     @Test func ruleMatchesOnlyWhenAllTriggerTokensPresent() {
         let taxonomy = [dir("/root/Documents", [])]
-        let rule = rememberedRule(["geico", "policy"], "/root/Insurance/Geico")
-        let miss = FilingEngine.suggest(looseFiles: [file("/root/Downloads/geico letter.pdf", modified: y2024)],
+        let rule = rememberedRule(["corvex", "policy"], "/root/Insurance/Corvex")
+        let miss = FilingEngine.suggest(looseFiles: [file("/root/Downloads/corvex letter.pdf", modified: y2024)],
                                         taxonomy: taxonomy, providerRoot: "/root", automations: [rule])
         #expect(!(miss.first?.candidates.contains { $0.remembered } ?? false))
-        let hit = FilingEngine.suggest(looseFiles: [file("/root/Downloads/geico policy renewal.pdf", modified: y2024)],
+        let hit = FilingEngine.suggest(looseFiles: [file("/root/Downloads/corvex policy renewal.pdf", modified: y2024)],
                                        taxonomy: taxonomy, providerRoot: "/root", automations: [rule])
-        #expect(hit.first?.best?.path == "/root/Insurance/Geico")
+        #expect(hit.first?.best?.path == "/root/Insurance/Corvex")
     }
 
     /// Only the tail past the deepest existing folder is NEW, under a bare root and under a
@@ -425,24 +425,24 @@ import Testing
     @Test(arguments: ["/root", "/Users/x/Dropbox"])
     func rememberedRuleRecreatesAMissingFolder(root: String) throws {
         let taxonomy = [dir("\(root)/Documents", [])]   // the remembered folder no longer exists
-        let loose = [file("\(root)/Downloads/tesla.pdf", modified: y2024)]
-        let rule = rememberedRule(["tesla"], "\(root)/Documents/Vehicles/Tesla")
+        let loose = [file("\(root)/Downloads/toyota.pdf", modified: y2024)]
+        let rule = rememberedRule(["toyota"], "\(root)/Documents/Vehicles/Toyota")
         let best = try #require(FilingEngine.suggest(looseFiles: loose, taxonomy: taxonomy,
                                                      providerRoot: root, automations: [rule]).first?.best)
-        #expect(best.newSegments == ["Vehicles", "Tesla"])   // Documents exists; the tail is recreated on apply
+        #expect(best.newSegments == ["Vehicles", "Toyota"])   // Documents exists; the tail is recreated on apply
         #expect(best.isNew)
     }
 
     // MARK: Rule construction
 
     @Test func ruleBuilderPicksTheDistinctiveAnchor() throws {
-        // The rule keys on the one token the filename shares with the destination ("tesla"), so it
+        // The rule keys on the one token the filename shares with the destination ("toyota"), so it
         // generalizes, not on incidental words ("auto", "policy") or the year.
-        let rule = try #require(FilingEngine.rule(forFileNamed: "Tesla — Auto Policy 2024.pdf",
-                                                  filedInto: "/root/Documents/Vehicles/Tesla/Insurance"))
-        #expect(rule.tokens == ["tesla"])
+        let rule = try #require(FilingEngine.rule(forFileNamed: "Toyota — Auto Policy 2024.pdf",
+                                                  filedInto: "/root/Documents/Vehicles/Toyota/Insurance"))
+        #expect(rule.tokens == ["toyota"])
         #expect(!rule.tokens.contains("2024"))           // the year is never a trigger
-        #expect(rule.destinationPath == "/root/Documents/Vehicles/Tesla/Insurance")
+        #expect(rule.destinationPath == "/root/Documents/Vehicles/Toyota/Insurance")
     }
 
     @Test func ruleBuilderFallsBackToSalientNameTokens() throws {
@@ -455,7 +455,7 @@ import Testing
         // "IMG_0007" tokenizes to nothing (img = stopword, 0007 = non-year number), so no rule.
         #expect(FilingEngine.rule(forFileNamed: "IMG_0007.pdf", filedInto: "/root/Documents/Medical") == nil)
         #expect(FilingEngine.canRemember(fileName: "IMG_0007.pdf") == false)
-        #expect(FilingEngine.canRemember(fileName: "Tesla Policy.pdf") == true)
+        #expect(FilingEngine.canRemember(fileName: "Toyota Policy.pdf") == true)
     }
 
     // MARK: Intelligent classification overlay (AI)
@@ -493,15 +493,15 @@ import Testing
 
     @Test func verdictSanitizesModelPathAndProposesNewFolders() throws {
         let taxonomy = [dir("/root/Documents", [dir("/root/Documents/Vehicles", [])])]
-        let loose = [file("/root/Downloads/tesla.pdf", modified: y2024)]
+        let loose = [file("/root/Downloads/toyota.pdf", modified: y2024)]
         let base = FilingEngine.suggest(looseFiles: loose, taxonomy: taxonomy, providerRoot: "/root")
         // Model echoed the absolute path with a trailing slash — sanitize back to relative.
-        let verdicts = ["/root/Downloads/tesla.pdf":
-            FilingVerdict(relativePath: "/root/Documents/Vehicles/Tesla/", confidence: .medium, reason: "Vehicle doc",
+        let verdicts = ["/root/Downloads/toyota.pdf":
+            FilingVerdict(relativePath: "/root/Documents/Vehicles/Toyota/", confidence: .medium, reason: "Vehicle doc",
                           proposesNewFolder: true)]
         let best = try #require(FilingEngine.applyVerdicts(verdicts, to: base, taxonomy: taxonomy, providerRoot: "/root").first?.best)
-        #expect(best.path == "/root/Documents/Vehicles/Tesla")
-        #expect(best.newSegments == ["Tesla"])                      // created on apply
+        #expect(best.path == "/root/Documents/Vehicles/Toyota")
+        #expect(best.newSegments == ["Toyota"])                      // created on apply
     }
 
     @Test func verdictEchoingASiblingOfTheRootIsNotStrippedIntoASubfolder() {
@@ -518,11 +518,11 @@ import Testing
 
     @Test func verdictWithNoUsablePathIsIgnored() {
         let taxonomy = [dir("/root/Documents", [])]
-        let loose = [file("/root/Downloads/tesla.pdf", modified: y2024)]
+        let loose = [file("/root/Downloads/toyota.pdf", modified: y2024)]
         let base = FilingEngine.suggest(looseFiles: loose, taxonomy: taxonomy, providerRoot: "/root")
         // Empty and traversal paths must never produce a destination.
         for bad in ["", "  ", "../../etc", "/root"] {
-            let v = ["/root/Downloads/tesla.pdf": FilingVerdict(relativePath: bad, confidence: .high, reason: "x")]
+            let v = ["/root/Downloads/toyota.pdf": FilingVerdict(relativePath: bad, confidence: .high, reason: "x")]
             let out = FilingEngine.applyVerdicts(v, to: base, taxonomy: taxonomy, providerRoot: "/root")
             #expect(!(out.first?.candidates.contains { $0.fromAI } ?? false), "should ignore bad path: “\(bad)”")
         }
@@ -571,24 +571,24 @@ import Testing
     }
 
     @Test func rejectedPathsMatchBySalientTokenSignature() {
-        let rejections = [FilingRejection(tokens: ["policy", "tesla"], path: "/p/Wrong")]
-        #expect(FileSyncManager.rejectedPaths(forFileNamed: "Tesla Policy Renewal.pdf", in: rejections).contains("/p/Wrong"))
-        #expect(FileSyncManager.rejectedPaths(forFileNamed: "Tesla Insurance.pdf", in: rejections).isEmpty)
+        let rejections = [FilingRejection(tokens: ["policy", "toyota"], path: "/p/Wrong")]
+        #expect(FileSyncManager.rejectedPaths(forFileNamed: "Toyota Policy Renewal.pdf", in: rejections).contains("/p/Wrong"))
+        #expect(FileSyncManager.rejectedPaths(forFileNamed: "Toyota Insurance.pdf", in: rejections).isEmpty)
     }
 
     @Test func aVerdictNeverOverridesARememberedRule() throws {
         // A remembered rule is an explicit user correction — the model must not displace it.
         let taxonomy = [dir("/root/Documents", [dir("/root/Documents/Vehicles",
-                          [dir("/root/Documents/Vehicles/Tesla", [])])])]
-        let loose = [file("/root/Downloads/tesla.pdf", modified: y2024)]
-        let rule = rememberedRule(["tesla"], "/root/Documents/Vehicles/Tesla")
+                          [dir("/root/Documents/Vehicles/Toyota", [])])])]
+        let loose = [file("/root/Downloads/toyota.pdf", modified: y2024)]
+        let rule = rememberedRule(["toyota"], "/root/Documents/Vehicles/Toyota")
         let base = FilingEngine.suggest(looseFiles: loose, taxonomy: taxonomy, providerRoot: "/root", automations: [rule])
         #expect(base.first?.best?.remembered == true)
 
-        let v = ["/root/Downloads/tesla.pdf": FilingVerdict(relativePath: "Documents/Elsewhere", confidence: .high, reason: "x")]
+        let v = ["/root/Downloads/toyota.pdf": FilingVerdict(relativePath: "Documents/Elsewhere", confidence: .high, reason: "x")]
         let best = try #require(FilingEngine.applyVerdicts(v, to: base, taxonomy: taxonomy, providerRoot: "/root").first?.best)
         #expect(best.remembered)                                    // still the user's rule
-        #expect(best.path == "/root/Documents/Vehicles/Tesla")
+        #expect(best.path == "/root/Documents/Vehicles/Toyota")
     }
 }
 

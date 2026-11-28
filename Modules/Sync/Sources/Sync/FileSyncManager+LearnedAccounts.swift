@@ -19,9 +19,9 @@ public struct LearnedAccount: Codable, Equatable, Identifiable, Sendable {
     }
 
     public var id: UUID
-    /// The bank's normalized name (`charles schwab`), as the account index keys it.
+    /// The bank's normalized name (`halden brookes`), as the account index keys it.
     public var institution: String
-    /// The bank's folder name, for display (`Charles Schwab`).
+    /// The bank's folder name, for display (`Halden Brookes`).
     public var institutionName: String
     /// The last four digits the statements print.
     public var ending: String

@@ -17,17 +17,17 @@ import Testing
 
     @Test("An empty query keeps every folder")
     func emptyQueryKeepsEverything() {
-        #expect(RenameBacklogSearch.matches("", plan("Home/Utilities/PG&E/2021")))
-        #expect(RenameBacklogSearch.matches("   ", plan("Home/Utilities/PG&E/2021")))
+        #expect(RenameBacklogSearch.matches("", plan("Home/Utilities/PV&E/2021")))
+        #expect(RenameBacklogSearch.matches("   ", plan("Home/Utilities/PV&E/2021")))
     }
 
     @Test("A folder is findable by any part of its path")
     func matchesFolderPath() {
-        let p = plan("Home/Utilities/PG&E/2021")
-        #expect(RenameBacklogSearch.matches("PG&E", p))
-        #expect(RenameBacklogSearch.matches("pg&e", p))      // case-insensitive
+        let p = plan("Home/Utilities/PV&E/2021")
+        #expect(RenameBacklogSearch.matches("PV&E", p))
+        #expect(RenameBacklogSearch.matches("pv&e", p))      // case-insensitive
         #expect(RenameBacklogSearch.matches("2021", p))
-        #expect(!RenameBacklogSearch.matches("Vodafone", p))
+        #expect(!RenameBacklogSearch.matches("Tellafone", p))
     }
 
     @Test("A folder is findable by a name inside it, before or after the rename")
@@ -39,7 +39,7 @@ import Testing
         #expect(RenameBacklogSearch.matches("custbill", p))
         #expect(RenameBacklogSearch.matches("07. Jul", p))            // the proposed name
         #expect(RenameBacklogSearch.matches("Interest", p))           // and a file left alone
-        #expect(!RenameBacklogSearch.matches("Vodafone", p))
+        #expect(!RenameBacklogSearch.matches("Tellafone", p))
     }
 
     // MARK: The folded to-fix rows are in the same list
@@ -62,7 +62,7 @@ import Testing
         #expect(RenameBacklogSearch.matches("q1:report", r))     // case-insensitive
         #expect(RenameBacklogSearch.matches("Q1-report", r))     // the name it would become
         #expect(RenameBacklogSearch.matches("Statements", r))    // where it lives
-        #expect(!RenameBacklogSearch.matches("Vodafone", r))
+        #expect(!RenameBacklogSearch.matches("Tellafone", r))
     }
 
     /// The `reason` is not matched, by decision: the plan half doesn't match its steps' reasons

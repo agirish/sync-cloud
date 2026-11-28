@@ -27,7 +27,7 @@ import Testing
     @Test func abbreviationsWithOrWithoutTheirLastDotAndBilingualMonths() {
         #expect(PrintedPage(["D.O.B 01-02-1990"]).date(["DOB", "D.O.B.", "D.O.B"], order: .dayFirst) == VaultFixtures.day(1990, 2, 1))
         #expect(PrintedPage.dates(in: "14 FEB /FÉV 2023", order: nil).map(\.date) == [VaultFixtures.day(2023, 2, 14)])
-        #expect(PrintedPage.dates(in: "June 12 2026", order: nil).map(\.date) == [VaultFixtures.day(2026, 6, 12)])
+        #expect(PrintedPage.dates(in: "June 18 2026", order: nil).map(\.date) == [VaultFixtures.day(2026, 6, 18)])
     }
 
     @Test func anotherFieldsWordCountsOnlyRightBeforeTheLabel() {

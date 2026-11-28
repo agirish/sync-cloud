@@ -47,7 +47,7 @@ import Sync
     /// and the highlighted column agree.
     @Test func testTheStackResolvesBackToTheFolderItOpenedOn() {
         let root = "/p"
-        for folder in ["/p", "/p/Health", "/p/Health/Medical/Kaiser/Son"] {
+        for folder in ["/p", "/p/Health", "/p/Health/Medical/Corvane/Son"] {
             let path = DestinationPicker.browsePath(for: folder, under: root)
             #expect(path.currentDirectory(treeRoot: root) == folder, "round trip failed for \(folder)")
         }

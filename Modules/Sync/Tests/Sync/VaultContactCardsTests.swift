@@ -99,9 +99,9 @@ import Testing
     @Test func aSearchMatchesStreetCityZIPPhoneDigitsAndEmailOnEveryTab() async throws {
         let rig = try Rig(); defer { rig.cleanUp() }
         let model = await Self.model(rig)
-        model.query = "palo alto"
+        model.query = "alto verde"
         #expect(model.contactItems.map(\.value) == [Self.alma.oneLine], "a past address, found from Current")
-        model.query = "95132"
+        model.query = "95991"
         #expect(model.contactItems.map(\.value) == [Self.larkspur.oneLine])
         model.query = "555-0142"
         #expect(model.contactItems.map(\.value) == ["(408) 555-0142"], "a phone's digits, however typed")
@@ -142,7 +142,7 @@ import Testing
     @Test func correctingASharedAddressPutsItRightForEveryoneThere() async throws {
         let rig = try Rig(); defer { rig.cleanUp() }
         let model = await Self.model(rig)
-        let fixed = VaultAddress(street: "2841 Larkspur Lane", unit: "Apt 2", city: "San Jose", state: "CA", zip: "95133")
+        let fixed = VaultAddress(street: "2841 Larkspur Lane", unit: "Apt 2", city: "San Marel", state: "CA", zip: "95133")
         #expect(model.setAddress(fixed, for: "erik", alsoFor: ["anna"], replacing: Self.larkspur.key))
         let homes = try #require(Self.card(model, .addresses)).items
         #expect(homes.map(\.value) == [fixed.oneLine] && homes.first?.people == ["erik", "anna"], "\(homes.map(\.value))")

@@ -3,7 +3,7 @@ import Foundation
 
 /// The balance chain: a statement whose page 1 names no account folder's number opens at the
 /// balance its account's last statement closed at (`Previous Balance` = last month's `New Balance`).
-/// That places an Apple Card statement, which prints no number, and a card reissued under a new
+/// That places an Pippin Card statement, which prints no number, and a card reissued under a new
 /// number, whose folder still carries the old one.
 ///
 /// Measured on his filed bank and card statements before it was written: on 457 pairs of
@@ -35,7 +35,7 @@ enum BalanceChain {
     private static let openingLabel = try! NSRegularExpression(pattern:
         #"\b(?:previous|prior|beginning|opening|starting)(?:\s+(?:monthly|total|statement|account))?\s+balance\b"#,
         options: [.caseInsensitive])
-    // `New Balance`, `Ending balance`, `Closing Balance`, Apple Card's `Total Balance`; the opening
+    // `New Balance`, `Ending balance`, `Closing Balance`, Pippin Card's `Total Balance`; the opening
     // labels that end the same way (`Previous Total Balance`) are dropped below.
     private static let closingLabel = try! NSRegularExpression(pattern:
         #"\b(?:new|ending|closing|total)\s+balance(?:\s+total)?\b"#, options: [.caseInsensitive])
@@ -43,7 +43,7 @@ enum BalanceChain {
         #"\b(?:previous|prior|beginning|opening|starting)\s+(?:monthly\s+|statement\s+)?$"#, options: [.caseInsensitive])
     /// The amount after a label on its line: past a date (`as of 01/27/26:`, `on March 1, 2025`) to a
     /// dollar sign, or straight after the label's own punctuation and dot leaders of any length, with
-    /// or without a dollar sign (Bank of America's `Previous Balance . . . . . . . . $1,234.56`).
+    /// or without a dollar sign (Bank of Westmark's `Previous Balance . . . . . . . . $1,234.56`).
     private static let amountAfter = try! NSRegularExpression(pattern:
         #"^(?:[^\n$]{0,40}?\$\s*-?\s*|[\s:.…_]*\$?\s*-?\s*)(\d{1,3}(?:,\d{3})*|\d+)\.(\d{2})\b"#)
     /// A line that is only an amount: the value of a label that ended the line before.

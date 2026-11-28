@@ -29,9 +29,9 @@ import EventsTestSupport
         return bucket
     }
 
-    /// `PGE/2025` holding January to March, numbered.
+    /// `PVE/2025` holding January to March, numbered.
     private func pgeTree(_ root: URL) throws -> URL {
-        try writeBucket(root, "PGE/2025", [("01", "Jan"), ("02", "Feb"), ("03", "Mar")])
+        try writeBucket(root, "PVE/2025", [("01", "Jan"), ("02", "Feb"), ("03", "Mar")])
     }
 
     private func names(in dir: URL) throws -> [String] {
@@ -73,15 +73,15 @@ import EventsTestSupport
     @Test func theFilingScanFindsFoldersThatDriftedFromTheirConvention() async throws {
         let root = try makeCanonicalTempRoot(prefix: "RenamePass")
         defer { try? FileManager.default.removeItem(at: root) }
-        let bucket = try writeBucket(root, "Utilities/PGE/2021", [("1", "Mar"), ("2", "Apr"), ("10", "Dec")])
+        let bucket = try writeBucket(root, "Utilities/PVE/2021", [("1", "Mar"), ("2", "Apr"), ("10", "Dec")])
         try writeBytes(root.appendingPathComponent("Inbox/.keep"), bytes: 8)
 
         let manager = FileSyncManager()
-        manager.filingFolderProfile = profile(root: root.path, rel: "Utilities/PGE/2021", year: "2021")
+        manager.filingFolderProfile = profile(root: root.path, rel: "Utilities/PVE/2021", year: "2021")
         await manager.findFilingSuggestions(folder: root.appendingPathComponent("Inbox"),
                                             providerRoot: root)
 
-        let plan = try #require(manager.renamePlans.first { $0.relativePath == "Utilities/PGE/2021" })
+        let plan = try #require(manager.renamePlans.first { $0.relativePath == "Utilities/PVE/2021" })
         #expect(plan.steps.count == 2)          // the two one-digit ordinals; `10.` was already fine
         #expect(plan.tidied == 2)
         #expect(Set(plan.steps.map(\.proposedName)) == ["01. Mar 2021.pdf", "02. Apr 2021.pdf"])
@@ -91,11 +91,11 @@ import EventsTestSupport
     @Test func aFolderAlreadyKeepingItsConventionIsNotReported() async throws {
         let root = try makeCanonicalTempRoot(prefix: "RenamePass")
         defer { try? FileManager.default.removeItem(at: root) }
-        let bucket = try writeBucket(root, "Utilities/PGE/2021", [("01", "Mar"), ("02", "Apr")])
+        let bucket = try writeBucket(root, "Utilities/PVE/2021", [("01", "Mar"), ("02", "Apr")])
         try writeBytes(root.appendingPathComponent("Inbox/.keep"), bytes: 8)
 
         let manager = FileSyncManager()
-        manager.filingFolderProfile = profile(root: root.path, rel: "Utilities/PGE/2021", year: "2021")
+        manager.filingFolderProfile = profile(root: root.path, rel: "Utilities/PVE/2021", year: "2021")
         await manager.findFilingSuggestions(folder: root.appendingPathComponent("Inbox"),
                                             providerRoot: root)
         #expect(manager.renamePlans.isEmpty)
@@ -238,11 +238,11 @@ import EventsTestSupport
     @Test func clearingTheFilingScanClearsTheBacklogItProduced() async throws {
         let root = try makeCanonicalTempRoot(prefix: "RenamePass")
         defer { try? FileManager.default.removeItem(at: root) }
-        let bucket = try writeBucket(root, "Utilities/PGE/2021", [("1", "Mar"), ("2", "Apr"), ("3", "May")])
+        let bucket = try writeBucket(root, "Utilities/PVE/2021", [("1", "Mar"), ("2", "Apr"), ("3", "May")])
         try writeBytes(root.appendingPathComponent("Inbox/.keep"), bytes: 8)
 
         let manager = FileSyncManager()
-        manager.filingFolderProfile = profile(root: root.path, rel: "Utilities/PGE/2021", year: "2021")
+        manager.filingFolderProfile = profile(root: root.path, rel: "Utilities/PVE/2021", year: "2021")
         await manager.findFilingSuggestions(folder: root.appendingPathComponent("Inbox"),
                                             providerRoot: root)
         #expect(!manager.renamePlans.isEmpty)
@@ -498,19 +498,19 @@ import EventsTestSupport
         let root = try makeCanonicalTempRoot(prefix: "RenamePass")
         defer { try? FileManager.default.removeItem(at: root) }
         let bucket = try pgeTree(root)
-        try writeBytes(root.appendingPathComponent("Inbox/PGE DetailedBillApr2025.pdf"), bytes: 8)
+        try writeBytes(root.appendingPathComponent("Inbox/PVE DetailedBillApr2025.pdf"), bytes: 8)
 
         let manager = FileSyncManager()
-        manager.filingFolderProfile = profile(root: root.path, rel: "PGE/2025", year: "2025")
+        manager.filingFolderProfile = profile(root: root.path, rel: "PVE/2025", year: "2025")
         await manager.findFilingSuggestions(folder: root.appendingPathComponent("Inbox"),
                                             providerRoot: root)
 
-        let bill = try #require(manager.filingSuggestions.first { $0.fileName.hasPrefix("PGE") })
+        let bill = try #require(manager.filingSuggestions.first { $0.fileName.hasPrefix("PVE") })
         let home = try #require(bill.candidates.first { $0.path == bucket.path })
         #expect(home.proposedName == "04. Apr 2025.pdf")
-        // Every candidate is asked, not just the best, and the `PGE/` container, which numbers
+        // Every candidate is asked, not just the best, and the `PVE/` container, which numbers
         // nothing, proposes no rename: the name belongs to the destination, not the file.
-        let container = try #require(bill.candidates.first { $0.path == root.appendingPathComponent("PGE").path })
+        let container = try #require(bill.candidates.first { $0.path == root.appendingPathComponent("PVE").path })
         #expect(container.proposedName == nil)
     }
 
@@ -523,7 +523,7 @@ import EventsTestSupport
         try writeBytes(loose, bytes: 8)
 
         let manager = FileSyncManager()
-        manager.filingFolderProfile = profile(root: root.path, rel: "PGE/2025", year: "2025")
+        manager.filingFolderProfile = profile(root: root.path, rel: "PVE/2025", year: "2025")
         let suggestion = FilingSuggestion(
             filePath: loose.path, fileName: loose.lastPathComponent, size: 8, modificationDate: nil,
             candidates: [FilingDestination(path: bucket.path, confidence: .high, reasons: [],
@@ -546,7 +546,7 @@ import EventsTestSupport
         try writeBytes(loose, bytes: 8)
 
         let manager = FileSyncManager()
-        manager.filingFolderProfile = profile(root: root.path, rel: "PGE/2025", year: "2025")
+        manager.filingFolderProfile = profile(root: root.path, rel: "PVE/2025", year: "2025")
         // A destination with no proposal, as every candidate minted outside the scan has. The user
         // was shown only the move, so the move is all they get.
         let suggestion = FilingSuggestion(
@@ -567,11 +567,11 @@ import EventsTestSupport
     @Test func aFolderTheWalkCouldNotListProposesNoName() async throws {
         let root = try makeCanonicalTempRoot(prefix: "RenamePass")
         defer { try? FileManager.default.removeItem(at: root) }
-        let bucket = root.appendingPathComponent("PGE/2025")
+        let bucket = root.appendingPathComponent("PVE/2025")
         try FileManager.default.createDirectory(at: bucket, withIntermediateDirectories: true)
 
         let manager = FileSyncManager()
-        manager.filingFolderProfile = profile(root: root.path, rel: "PGE/2025", year: "2025")
+        manager.filingFolderProfile = profile(root: root.path, rel: "PVE/2025", year: "2025")
         let suggestion = FilingSuggestion(
             filePath: root.appendingPathComponent("Inbox/DetailedBillApr2025.pdf").path,
             fileName: "DetailedBillApr2025.pdf", size: 8, modificationDate: nil,
@@ -582,7 +582,7 @@ import EventsTestSupport
         // The walk reports a permission-denied or depth-capped folder as `children: []` with
         // `isUnexplored`. Read as empty, it would propose slot 01 for a folder that may hold twelve
         // months.
-        let unexplored = [FileNode(id: root.appendingPathComponent("PGE").path, name: "PGE",
+        let unexplored = [FileNode(id: root.appendingPathComponent("PVE").path, name: "PVE",
                                    isDirectory: true,
                                    children: [FileNode(id: bucket.path, name: "2025",
                                                        isDirectory: true, children: [],
@@ -593,7 +593,7 @@ import EventsTestSupport
         #expect(named.first?.best?.proposedName == nil)
 
         // Control: the same folder walked properly and genuinely empty does propose.
-        let listed = [FileNode(id: root.appendingPathComponent("PGE").path, name: "PGE",
+        let listed = [FileNode(id: root.appendingPathComponent("PVE").path, name: "PVE",
                                isDirectory: true,
                                children: [FileNode(id: bucket.path, name: "2025",
                                                    isDirectory: true, children: [])])]

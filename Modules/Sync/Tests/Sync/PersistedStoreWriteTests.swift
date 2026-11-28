@@ -20,7 +20,7 @@ import Foundation
     @MainActor
     @Test func aFailedEncodeLeavesThePreviouslySavedStoreIntact() throws {
         let defaults = ScratchDefaults("PersistedStoreWrite")
-        let good = [FilingRule(tokens: ["tesla"], destinationPath: "/root/Documents/Vehicles")]
+        let good = [FilingRule(tokens: ["toyota"], destinationPath: "/root/Documents/Vehicles")]
         FileSyncManager.writePersistedStore(good, to: defaults, key: key, describing: "test store")
         let saved = try #require(defaults.data(forKey: key), "the good save must land first")
 
@@ -80,7 +80,7 @@ import Foundation
     @Test func theFilingRejectionSetterRoundTripsUnderItsOwnKey() throws {
         let manager = FileSyncManager()
         manager.filingRuleDefaults = ScratchDefaults("PersistedStoreWriteRejections")
-        let rejections = [FilingRejection(tokens: ["tesla"], path: "/root/Wrong"),
+        let rejections = [FilingRejection(tokens: ["toyota"], path: "/root/Wrong"),
                           FilingRejection(tokens: ["acme"], path: "/root/AlsoWrong")]
 
         manager.filingRejections = rejections
@@ -96,8 +96,8 @@ import Foundation
     @Test func theTwoFilingStoresCoexistInOneDefaults() throws {
         let manager = FileSyncManager()
         manager.filingRuleDefaults = ScratchDefaults("PersistedStoreWriteBoth")
-        let words = [FilingWordRejection(word: "tesla", path: "/root/Vehicles")]
-        let rejections = [FilingRejection(tokens: ["tesla"], path: "/root/Wrong")]
+        let words = [FilingWordRejection(word: "toyota", path: "/root/Vehicles")]
+        let rejections = [FilingRejection(tokens: ["toyota"], path: "/root/Wrong")]
 
         manager.filingWordRejections = words
         manager.filingRejections = rejections

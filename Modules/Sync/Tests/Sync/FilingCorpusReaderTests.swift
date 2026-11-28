@@ -4,7 +4,7 @@ import Testing
 
 /// The reader stamp on corpus entries: a PDF an older reader recorded blank is read once more,
 /// because since 113e76fb1 the app reads a garbled text layer with OCR, and a stamp that never
-/// moves would otherwise keep it blank for good (all 50 live PG&E statements on his tree).
+/// moves would otherwise keep it blank for good (all 50 live PV&E statements on his tree).
 @Suite struct FilingCorpusReaderTests {
 
     static let salt = "reader-salt"
@@ -36,7 +36,7 @@ import Testing
         let existing = Self.corpus([
             "F/soup.pdf": Self.doc(reader: Self.legacy),
             "F/scan-read-today.pdf": Self.doc(reader: Self.current),
-            "F/read.pdf": Self.doc(["kaiser"], reader: Self.legacy),
+            "F/read.pdf": Self.doc(["corvane"], reader: Self.legacy),
             "F/photo.jpg": Self.doc(reader: Self.legacy),
             "F/memo.docx": Self.doc(reader: Self.legacy),
             "F/notes.txt": Self.doc(reader: Self.legacy),
@@ -63,18 +63,18 @@ import Testing
         // The older statement puts Home inside the surveyed region.
         let older = FilingSurvey.Stamp(size: 9, modified: 9)
         let before = Self.corpus(["Inbox/bill.pdf": Self.doc(reader: Self.legacy),
-                                  "Home/PG&E/older.pdf": Self.doc(["pge"], reader: Self.legacy, size: 9, modified: 9)])
-        let tree = FilingSurvey.Tree(folders: ["Home": 1], documents: ["Home/PG&E/bill.pdf": Self.stamp,
-                                                                      "Home/PG&E/older.pdf": older])
-        #expect(FilingSurvey.relocations(tree: tree, corpus: before) == ["Home/PG&E/bill.pdf": "Inbox/bill.pdf"])
-        #expect(FilingSurvey.documentsToRead(tree: tree, corpus: before) == ["Home/PG&E/bill.pdf"])
+                                  "Home/PV&E/older.pdf": Self.doc(["pve"], reader: Self.legacy, size: 9, modified: 9)])
+        let tree = FilingSurvey.Tree(folders: ["Home": 1], documents: ["Home/PV&E/bill.pdf": Self.stamp,
+                                                                      "Home/PV&E/older.pdf": older])
+        #expect(FilingSurvey.relocations(tree: tree, corpus: before) == ["Home/PV&E/bill.pdf": "Inbox/bill.pdf"])
+        #expect(FilingSurvey.documentsToRead(tree: tree, corpus: before) == ["Home/PV&E/bill.pdf"])
     }
 
     /// The other side of that: a moved document today's reader stamped still travels unread.
     @Test func aMovedDocumentFromTodaysReaderStillTravelsUnread() {
         let older = FilingSurvey.Stamp(size: 9, modified: 9)
         let before = Self.corpus(["Inbox/scan.pdf": Self.doc(reader: Self.current),
-                                  "Home/older.pdf": Self.doc(["pge"], reader: Self.legacy, size: 9, modified: 9)])
+                                  "Home/older.pdf": Self.doc(["pve"], reader: Self.legacy, size: 9, modified: 9)])
         let tree = FilingSurvey.Tree(folders: ["Home": 1], documents: ["Home/scan.pdf": Self.stamp,
                                                                       "Home/older.pdf": older])
         #expect(FilingSurvey.relocations(tree: tree, corpus: before) == ["Home/scan.pdf": "Inbox/scan.pdf"])
@@ -106,17 +106,17 @@ import Testing
     @MainActor @Test func aFolderWhoseStatementsWereFrozenBlankLearnsThem() async throws {
         let (manager, docs, profiles, reads, root) = try FilingResurveyTests.makeTree()
         defer { try? FileManager.default.removeItem(at: root) }
-        // A third folder, so a word only PG&E's statements hold is rare enough to keep (`minimumIDF`).
-        try FilingResurveyTests.write(docs.appendingPathComponent("Home/Xfinity/2026/march.pdf"),
-                                      FilingResurveyTests.page("Xfinity Comcast internet service"))
+        // A third folder, so a word only PV&E's statements hold is rare enough to keep (`minimumIDF`).
+        try FilingResurveyTests.write(docs.appendingPathComponent("Home/Wavely/2026/march.pdf"),
+                                      FilingResurveyTests.page("Wavely Wavecast internet service"))
         _ = await manager.resurveyFilingMemory(root: docs)
 
-        // Freeze the PG&E statements the way the corpus holds them: blank, no reader stamp.
+        // Freeze the PV&E statements the way the corpus holds them: blank, no reader stamp.
         guard case .loaded(let learned) = FilingSurveyStore.corpusRead(id: "t", in: profiles) else {
             Issue.record("fixture: the first survey wrote no corpus"); return
         }
         var frozen = learned
-        let statements = frozen.documents.keys.filter { $0.hasPrefix("Home/PG&E/") }.sorted()
+        let statements = frozen.documents.keys.filter { $0.hasPrefix("Home/PV&E/") }.sorted()
         try #require(statements.count == 2, "fixture: both statements must be in the corpus")
         for path in statements {
             let d = frozen.documents[path]!
@@ -126,7 +126,7 @@ import Testing
         try JSONEncoder().encode(frozen)
             .write(to: FilingSurveyStore.corpusURL(id: "t", in: profiles), options: .atomic)
         let before = FilingSurvey.buildMemory(corpus: frozen, folderModified: [:], profileId: "t")
-        #expect(before.folders["Home/PG&E/2024"] == nil, "fixture: the frozen folder must have learned nothing")
+        #expect(before.folders["Home/PV&E/2024"] == nil, "fixture: the frozen folder must have learned nothing")
         reads.reset()
 
         let report = await manager.resurveyFilingMemory(root: docs)
@@ -134,7 +134,7 @@ import Testing
         #expect(reads.paths.map { $0.replacingOccurrences(of: docs.path + "/", with: "") }.sorted()
                 == statements, "exactly the frozen statements are read again")
         #expect(report.documentsRead == 2)
-        let entry = try #require(manager.filingMemory?.folders["Home/PG&E/2024"])
+        let entry = try #require(manager.filingMemory?.folders["Home/PV&E/2024"])
         #expect(entry.anchors.contains { $0.token == "pacific" }, "the folder learned its statements")
 
         reads.reset()

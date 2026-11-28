@@ -117,16 +117,16 @@ private extension LockedBox where Value == (tier: FilingClassifierTier?, snippet
         let root = try makeCanonicalTempRoot(prefix: "FilingTest")
         defer { try? FileManager.default.removeItem(at: root) }
         try writeBytes(root.appendingPathComponent("Documents/Vehicles/.keep"), bytes: 1)   // existing Vehicles folder
-        try writeBytes(root.appendingPathComponent("Downloads/Tesla Auto Policy.pdf"))
+        try writeBytes(root.appendingPathComponent("Downloads/Ford Auto Policy.pdf"))
         try writeBytes(root.appendingPathComponent("Downloads/zxqw9.bin"))
 
         let manager = FileSyncManager()
         await manager.findFilingSuggestions(folder: root.appendingPathComponent("Downloads"), providerRoot: root)
 
         #expect(manager.hasSuggestedFiling)
-        let tesla = manager.filingSuggestions.first { $0.fileName.hasPrefix("Tesla") }
-        #expect(tesla?.best?.path.hasSuffix("Documents/Vehicles/Tesla/Insurance") == true)
-        #expect(tesla?.best?.newSegments == ["Tesla", "Insurance"])
+        let ford = manager.filingSuggestions.first { $0.fileName.hasPrefix("Ford") }
+        #expect(ford?.best?.path.hasSuffix("Documents/Vehicles/Ford/Insurance") == true)
+        #expect(ford?.best?.newSegments == ["Ford", "Insurance"])
         let junk = manager.filingSuggestions.first { $0.fileName == "zxqw9.bin" }
         #expect(junk?.hasConfidentHome == false)
     }
@@ -136,19 +136,19 @@ private extension LockedBox where Value == (tier: FilingClassifierTier?, snippet
         let root = try makeCanonicalTempRoot(prefix: "FilingTest")
         defer { try? FileManager.default.removeItem(at: root) }
         try writeBytes(root.appendingPathComponent("Documents/Vehicles/.keep"), bytes: 1)
-        let srcPath = root.appendingPathComponent("Downloads/Tesla Policy.pdf")
+        let srcPath = root.appendingPathComponent("Downloads/Ford Policy.pdf")
         try writeBytes(srcPath)
 
         let manager = FileSyncManager()
-        let suggestion = FilingSuggestion(filePath: srcPath.path, fileName: "Tesla Policy.pdf",
+        let suggestion = FilingSuggestion(filePath: srcPath.path, fileName: "Ford Policy.pdf",
                                           size: 5000, modificationDate: nil, candidates: [])
-        let dest = FilingDestination(path: root.appendingPathComponent("Documents/Vehicles/Tesla/Insurance").path,
-                                     confidence: .medium, reasons: [], newSegments: ["Tesla", "Insurance"])
+        let dest = FilingDestination(path: root.appendingPathComponent("Documents/Vehicles/Ford/Insurance").path,
+                                     confidence: .medium, reasons: [], newSegments: ["Ford", "Insurance"])
         manager.filingSuggestions = [suggestion]
 
         let ok = await manager.applyFilingSuggestion(suggestion, to: dest)
 
-        let movedPath = root.appendingPathComponent("Documents/Vehicles/Tesla/Insurance/Tesla Policy.pdf").path
+        let movedPath = root.appendingPathComponent("Documents/Vehicles/Ford/Insurance/Ford Policy.pdf").path
         #expect(ok == .moved)
         #expect(FileManager.default.fileExists(atPath: movedPath))          // moved, new folders created
         #expect(!FileManager.default.fileExists(atPath: srcPath.path))      // gone from Downloads
@@ -160,8 +160,8 @@ private extension LockedBox where Value == (tier: FilingClassifierTier?, snippet
     @Test func applyRecommendedFilesConfidentOnlyLeavesTheRest() async throws {
         let root = try makeCanonicalTempRoot(prefix: "FilingTest")
         defer { try? FileManager.default.removeItem(at: root) }
-        try writeBytes(root.appendingPathComponent("Documents/Tesla Policy/.keep"), bytes: 1)   // High: two words
-        try writeBytes(root.appendingPathComponent("Downloads/Tesla Policy.pdf"))
+        try writeBytes(root.appendingPathComponent("Documents/Ford Policy/.keep"), bytes: 1)   // High: two words
+        try writeBytes(root.appendingPathComponent("Downloads/Ford Policy.pdf"))
         let junkPath = root.appendingPathComponent("Downloads/zxqw9.bin")
         try writeBytes(junkPath)
 
@@ -317,11 +317,11 @@ private extension LockedBox where Value == (tier: FilingClassifierTier?, snippet
         let root = try makeCanonicalTempRoot(prefix: "FilingTest")
         defer { try? FileManager.default.removeItem(at: root) }
         // Two words in common with each folder, so both are High and batched.
-        try writeBytes(root.appendingPathComponent("Documents/Tesla Policy/.keep"), bytes: 1)
+        try writeBytes(root.appendingPathComponent("Documents/Ford Policy/.keep"), bytes: 1)
         try writeBytes(root.appendingPathComponent("Documents/Toyota Registration/.keep"), bytes: 1)
-        let tesla = root.appendingPathComponent("Downloads/Tesla Policy.pdf")
+        let ford = root.appendingPathComponent("Downloads/Ford Policy.pdf")
         let toyota = root.appendingPathComponent("Downloads/Toyota Registration.pdf")
-        try writeBytes(tesla); try writeBytes(toyota)
+        try writeBytes(ford); try writeBytes(toyota)
 
         let manager = FileSyncManager()
         let undo = UndoManager()
@@ -330,14 +330,14 @@ private extension LockedBox where Value == (tier: FilingClassifierTier?, snippet
         #expect(manager.filingSuggestions.filter { $0.isBatchEligible }.count == 2)
 
         await manager.applyRecommendedFiling(manager.batchEligibleFilingSuggestions)
-        #expect(!FileManager.default.fileExists(atPath: tesla.path))
+        #expect(!FileManager.default.fileExists(atPath: ford.path))
         #expect(!FileManager.default.fileExists(atPath: toyota.path))
 
         // One ⌘Z reverts the whole batch.
         #expect(undo.canUndo)
         undo.undo()
         await waitUntil("both files restored") {
-            FileManager.default.fileExists(atPath: tesla.path) && FileManager.default.fileExists(atPath: toyota.path)
+            FileManager.default.fileExists(atPath: ford.path) && FileManager.default.fileExists(atPath: toyota.path)
         }
     }
 
@@ -350,12 +350,12 @@ private extension LockedBox where Value == (tier: FilingClassifierTier?, snippet
         try writeBytes(srcPath)
 
         let manager = FileSyncManager()
-        manager.filingContentExtractor = { $0.hasSuffix("scan0012.pdf") ? ["tesla", "policy", "geico"] : [] }
+        manager.filingContentExtractor = { $0.hasSuffix("scan0012.pdf") ? ["ford", "policy", "corvex"] : [] }
         await manager.findFilingSuggestions(folder: root.appendingPathComponent("Downloads"), providerRoot: root)
 
         let scan = manager.filingSuggestions.first { $0.fileName == "scan0012.pdf" }
         #expect(scan?.hasConfidentHome == true)     // content gave it a home
-        #expect(scan?.best?.path.hasSuffix("Documents/Vehicles/Tesla/Insurance") == true)
+        #expect(scan?.best?.path.hasSuffix("Documents/Vehicles/Ford/Insurance") == true)
         #expect(scan?.best?.reasons.first?.contains("read from the file") == true)
         #expect(scan?.isBatchEligible == false)     // but content-derived → not batch-eligible
 
@@ -374,7 +374,7 @@ private extension LockedBox where Value == (tier: FilingClassifierTier?, snippet
         manager.filingContentDefaults = ScratchDefaults("FilingToggle")
         manager.filingContentDefaults.set(false, forKey: FileSyncManager.readContentsDefaultsKey)
         // An extractor that WOULD give a home — proving it isn't consulted when the toggle is off.
-        manager.filingContentExtractor = { _ in ["tesla", "policy"] }
+        manager.filingContentExtractor = { _ in ["ford", "policy"] }
 
         await manager.findFilingSuggestions(folder: root.appendingPathComponent("Downloads"), providerRoot: root)
 
@@ -437,28 +437,28 @@ private extension LockedBox where Value == (tier: FilingClassifierTier?, snippet
     @Test func applyingWithRememberPersistsAReusableRule() async throws {
         let root = try makeCanonicalTempRoot(prefix: "FilingTest")
         defer { try? FileManager.default.removeItem(at: root) }
-        try writeBytes(root.appendingPathComponent("Archive/Tesla/.keep"), bytes: 1)
-        let srcPath = root.appendingPathComponent("Downloads/Tesla Policy.pdf")
+        try writeBytes(root.appendingPathComponent("Archive/Ford/.keep"), bytes: 1)
+        let srcPath = root.appendingPathComponent("Downloads/Ford Policy.pdf")
         try writeBytes(srcPath)
 
         let manager = manager(withScratchRules: "FilingRules")
 
-        let s = FilingSuggestion(filePath: srcPath.path, fileName: "Tesla Policy.pdf", size: 5000,
+        let s = FilingSuggestion(filePath: srcPath.path, fileName: "Ford Policy.pdf", size: 5000,
                                  modificationDate: nil, candidates: [])
         manager.filingSuggestions = [s]
-        let dest = FilingDestination(path: root.appendingPathComponent("Archive/Tesla").path,
+        let dest = FilingDestination(path: root.appendingPathComponent("Archive/Ford").path,
                                      confidence: .high, reasons: [], newSegments: [])
         _ = await manager.applyFilingSuggestion(s, to: dest, remember: true)
 
         #expect(manager.automationRules.count == 1)
-        #expect(manager.automationRules.first?.conditions == [.mentionsAll(["tesla"])])
+        #expect(manager.automationRules.first?.conditions == [.mentionsAll(["ford"])])
 
-        // A fresh scan files another Tesla file into the remembered folder, high-confidence and
+        // A fresh scan files another Ford file into the remembered folder, high-confidence and
         // batch-eligible.
-        try writeBytes(root.appendingPathComponent("Downloads/tesla renewal 2025.pdf"))
+        try writeBytes(root.appendingPathComponent("Downloads/ford renewal 2025.pdf"))
         await manager.findFilingSuggestions(folder: root.appendingPathComponent("Downloads"), providerRoot: root)
-        let renewal = manager.filingSuggestions.first { $0.fileName.hasPrefix("tesla renewal") }
-        #expect(renewal?.best?.path == root.appendingPathComponent("Archive/Tesla").path)
+        let renewal = manager.filingSuggestions.first { $0.fileName.hasPrefix("ford renewal") }
+        #expect(renewal?.best?.path == root.appendingPathComponent("Archive/Ford").path)
         #expect(renewal?.best?.remembered == true)
         #expect(renewal?.isBatchEligible == true)
     }
@@ -469,10 +469,10 @@ private extension LockedBox where Value == (tier: FilingClassifierTier?, snippet
 
         // A learned rule stores the ABSOLUTE folder it filed into, so it can never batch-file into
         // another provider.
-        let rule = manager.rememberAutomationRule(fileName: "Tesla Policy.pdf",
-                                                  destinationPath: "/p/Vehicles/Tesla")
-        #expect(rule?.conditions == [.mentionsAll(["tesla"])])
-        #expect(rule?.destinationTemplate == "/p/Vehicles/Tesla")
+        let rule = manager.rememberAutomationRule(fileName: "Ford Policy.pdf",
+                                                  destinationPath: "/p/Vehicles/Ford")
+        #expect(rule?.conditions == [.mentionsAll(["ford"])])
+        #expect(rule?.destinationTemplate == "/p/Vehicles/Ford")
         #expect(rule?.enabled == true)
         #expect(manager.automationRules.count == 1)
 
@@ -484,9 +484,9 @@ private extension LockedBox where Value == (tier: FilingClassifierTier?, snippet
         // without touching an unrelated rule.
         manager.upsertAutomationRule(AutomationRule(name: "Other", conditions: [.kindIs(.pdf)],
                                                     destinationTemplate: "Docs"))
-        let retaught = manager.rememberAutomationRule(fileName: "Tesla Card.pdf",
-                                                      destinationPath: "/p/Cars/Tesla")
-        #expect(retaught?.destinationTemplate == "/p/Cars/Tesla")
+        let retaught = manager.rememberAutomationRule(fileName: "Ford Card.pdf",
+                                                      destinationPath: "/p/Cars/Ford")
+        #expect(retaught?.destinationTemplate == "/p/Cars/Ford")
         #expect(manager.automationRules.count == 2)
         #expect(manager.automationRules.contains { $0.name == "Other" })
     }
@@ -498,8 +498,8 @@ private extension LockedBox where Value == (tier: FilingClassifierTier?, snippet
         let log = LogCapture()
         let manager = manager(withScratchRules: "SetRuleNoOp")
 
-        let rule = AutomationRule(name: "Tesla", conditions: [.mentionsAll(["tesla"])],
-                                  destinationTemplate: "Cars/Tesla")
+        let rule = AutomationRule(name: "Ford", conditions: [.mentionsAll(["ford"])],
+                                  destinationTemplate: "Cars/Ford")
         manager.upsertAutomationRule(rule)
 
         // Counted in a capture opened when the test began, so a count can only grow: counted in the
@@ -507,7 +507,7 @@ private extension LockedBox where Value == (tier: FilingClassifierTier?, snippet
         func logCount(_ message: String) async -> Int {
             await log.entries.filter { $0.message == message }.count
         }
-        let disabledLine = "Automation rule disabled: “Tesla”"
+        let disabledLine = "Automation rule disabled: “Ford”"
         let baseline = await logCount(disabledLine)
 
         manager.setAutomationRule(id: rule.id, enabled: false)
@@ -526,14 +526,14 @@ private extension LockedBox where Value == (tier: FilingClassifierTier?, snippet
     @Test func automationsAreScopedToTheProviderTheyPointInto() async throws {
         let root = try makeCanonicalTempRoot(prefix: "FilingTest")
         defer { try? FileManager.default.removeItem(at: root) }
-        try writeBytes(root.appendingPathComponent("Downloads/tesla thing.pdf"))
+        try writeBytes(root.appendingPathComponent("Downloads/ford thing.pdf"))
 
         let manager = manager(withScratchRules: "AutoScope")
-        manager.upsertAutomationRule(AutomationRule(name: "Tesla", conditions: [.mentionsAll(["tesla"])],
+        manager.upsertAutomationRule(AutomationRule(name: "Ford", conditions: [.mentionsAll(["ford"])],
                                                     destinationTemplate: "/SomeOtherProvider/Cars"))
 
         await manager.findFilingSuggestions(folder: root.appendingPathComponent("Downloads"), providerRoot: root)
-        let s = manager.filingSuggestions.first { $0.fileName == "tesla thing.pdf" }
+        let s = manager.filingSuggestions.first { $0.fileName == "ford thing.pdf" }
         #expect(!(s?.candidates.contains { $0.remembered } ?? false))
     }
 
@@ -598,7 +598,7 @@ private extension LockedBox where Value == (tier: FilingClassifierTier?, snippet
         let root = try makeCanonicalTempRoot(prefix: "FilingTest")
         defer { try? FileManager.default.removeItem(at: root) }
         try writeBytes(root.appendingPathComponent("Inbox/scan0001.pdf"))
-        try writeBytes(root.appendingPathComponent("Inbox/tesla-note.pdf"))
+        try writeBytes(root.appendingPathComponent("Inbox/ford-note.pdf"))
 
         let manager = manager(withScratchRules: "SnippetParity")
         manager.upsertAutomationRule(AutomationRule(name: "Lease", conditions: [.mentionsAll(["lease"])],
@@ -625,11 +625,11 @@ private extension LockedBox where Value == (tier: FilingClassifierTier?, snippet
     @Test func rejectionsPersistMatchAndClear() {
         let manager = manager(withScratchRules: "FilingRej")   // rejections share filingRuleDefaults
 
-        #expect(manager.rememberFilingRejection(fileName: "Tesla Policy.pdf", destinationPath: "/p/Archive/Old"))
+        #expect(manager.rememberFilingRejection(fileName: "Ford Policy.pdf", destinationPath: "/p/Archive/Old"))
         #expect(manager.filingRejections.count == 1)
         // A same-signature file inherits the rejection; an unrelated one doesn't.
-        #expect(FileSyncManager.rejectedPaths(forFileNamed: "Tesla Policy 2025.pdf", in: manager.filingRejections).contains("/p/Archive/Old"))
-        #expect(FileSyncManager.rejectedPaths(forFileNamed: "Geico Bill.pdf", in: manager.filingRejections).isEmpty)
+        #expect(FileSyncManager.rejectedPaths(forFileNamed: "Ford Policy 2025.pdf", in: manager.filingRejections).contains("/p/Archive/Old"))
+        #expect(FileSyncManager.rejectedPaths(forFileNamed: "Corvex Bill.pdf", in: manager.filingRejections).isEmpty)
         // A nameless file can't seed a rejection.
         #expect(manager.rememberFilingRejection(fileName: "IMG_0007.pdf", destinationPath: "/p/x") == false)
 
@@ -1141,7 +1141,7 @@ private extension LockedBox where Value == (tier: FilingClassifierTier?, snippet
         let root = try makeCanonicalTempRoot(prefix: "FilingTest")
         defer { try? FileManager.default.removeItem(at: root) }
         try writeBytes(root.appendingPathComponent("Documents/Vehicles/.keep"), bytes: 1)
-        try writeBytes(root.appendingPathComponent("Downloads/Tesla Policy.pdf"))
+        try writeBytes(root.appendingPathComponent("Downloads/Ford Policy.pdf"))
         let downloads = root.appendingPathComponent("Downloads")
         let rootB = try makeCanonicalTempRoot(prefix: "FilingTest")
         defer { try? FileManager.default.removeItem(at: rootB) }

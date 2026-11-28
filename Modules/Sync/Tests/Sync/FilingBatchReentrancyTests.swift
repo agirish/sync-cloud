@@ -24,12 +24,12 @@ import Foundation
         let root = try makeCanonicalTempRoot(prefix: "FilingBatchReentrancy-\(name)")
         try writeBytes(root.appendingPathComponent("Documents/Vehicles/.keep"), bytes: 1)
         var suggestions: [FilingSuggestion] = []
-        for file in ["Tesla Policy.pdf", "Tesla Registration.pdf"] {
+        for file in ["Toyota Policy.pdf", "Toyota Registration.pdf"] {
             let src = root.appendingPathComponent("Downloads/\(file)")
             try writeBytes(src, bytes: 4096)
             let dest = FilingDestination(
-                path: root.appendingPathComponent("Documents/Vehicles/Tesla").path,
-                confidence: .high, reasons: ["name"], newSegments: ["Tesla"])
+                path: root.appendingPathComponent("Documents/Vehicles/Toyota").path,
+                confidence: .high, reasons: ["name"], newSegments: ["Toyota"])
             suggestions.append(FilingSuggestion(filePath: src.path, fileName: file, size: 4096,
                                                 modificationDate: nil, candidates: [dest],
                                                 providerRoot: root.path))
@@ -41,7 +41,7 @@ import Foundation
 
     private func filed(_ root: URL, _ name: String) -> Bool {
         FileManager.default.fileExists(
-            atPath: root.appendingPathComponent("Documents/Vehicles/Tesla/\(name)").path)
+            atPath: root.appendingPathComponent("Documents/Vehicles/Toyota/\(name)").path)
     }
 
     /// A second "File all" while the first is still running must be refused, not re-run.
@@ -93,8 +93,8 @@ import Foundation
         _ = await park.value
         #expect(!gateTimedOut.value, "the parked operation timed out, so nothing was held open")
 
-        #expect(filed(root, "Tesla Policy.pdf"))
-        #expect(filed(root, "Tesla Registration.pdf"))
+        #expect(filed(root, "Toyota Policy.pdf"))
+        #expect(filed(root, "Toyota Registration.pdf"))
         let reported = m.currentError.map(String.init(describing:)) ?? "none"
         #expect(m.currentError == nil,
                 "a file that was filed was reported as left in place: \(reported)")
@@ -133,9 +133,9 @@ import Foundation
 
         // …and the session is not disabled: a real batch still files.
         await m.applyRecommendedFiling(suggestions)
-        #expect(filed(root, "Tesla Policy.pdf"),
+        #expect(filed(root, "Toyota Policy.pdf"),
                 "the next batch was refused by a latch the no-move exit never released")
-        #expect(filed(root, "Tesla Registration.pdf"))
+        #expect(filed(root, "Toyota Registration.pdf"))
         #expect(!m.isFilingBatchRunning, "the latch outlived the batch that took it")
         #expect(m.banner?.severity == .success)
         #expect(m.currentError == nil)
@@ -161,7 +161,7 @@ import Foundation
 
         // Proof the two refusals above did not simply disarm the batch: it still files.
         await m.applyRecommendedFiling(suggestions)
-        #expect(filed(root, "Tesla Policy.pdf"))
-        #expect(filed(root, "Tesla Registration.pdf"))
+        #expect(filed(root, "Toyota Policy.pdf"))
+        #expect(filed(root, "Toyota Registration.pdf"))
     }
 }

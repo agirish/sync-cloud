@@ -772,7 +772,7 @@ extension PDFFixtures {
         #expect(sizes.contains("→") && !sizes.contains("No setting reached"), "\(sizes)")
     }
 
-    // MARK: Fidelity
+    // MARK: Fairmont
 
     /// The form warning is pdf-utils' per tool: Compress flattens, Extract and Reorder orphan, Rotate
     /// and Delete lose nothing; asked only of a file that has a form. Declining writes nothing.

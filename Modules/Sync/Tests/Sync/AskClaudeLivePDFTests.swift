@@ -32,7 +32,7 @@ struct AskClaudeLivePDFTests {
     r1|Lease 2026.docx|Word document|61 KB|2026-10-03|
     r2|Tax Scan 2025.pdf|PDF document|18.2 MB|2026-04-11|
     r3|2025 Return.pdf|PDF document|1.4 MB|2026-04-14|
-    r4|Chase Statement Oct.pdf|PDF document|1.2 MB|2026-11-01|
+    r4|Hollis Statement Oct.pdf|PDF document|1.2 MB|2026-11-01|
     r5|Receipt Hilton Sep 3.pdf|PDF document|210 KB|2026-09-03|
     r6|Receipt Hyatt Sep 5.pdf|PDF document|180 KB|2026-09-05|
     r7|Receipt Marriott Sep 8.pdf|PDF document|195 KB|2026-09-08|
@@ -51,7 +51,7 @@ struct AskClaudeLivePDFTests {
             }
             switch call.string("action") {
             case "info":
-                return AskClaudeToolOutcome(result: "“Chase Statement Oct.pdf”: 8 pages, 1.2 MB, no form fields.", step: "Read")
+                return AskClaudeToolOutcome(result: "“Hollis Statement Oct.pdf”: 8 pages, 1.2 MB, no form fields.", step: "Read")
             case "fill":
                 return AskClaudeToolOutcome(result: "Opened W-9 Agency.pdf in Edit with Fill & Sign on. It has 11 form fields. They type and sign there; Save Filled Copy writes a copy next to it, and you’re told when they save. Say so in a line and stop.", step: "Opened")
             default:
@@ -134,13 +134,13 @@ struct AskClaudeLivePDFTests {
             AskClaudeLivePDFTests.number(call.input["under_mb"]) == 5 ? nil : "under_mb is \(String(describing: call.input["under_mb"]))" })),
         Prompt(question: "put a password on the 2025 return", check: offered("protect", ["r3"], also: { call in
             call.input.objectValue?.keys.contains { $0.lowercased().contains("password") } == true ? "sent a password field" : nil })),
-        Prompt(question: "take pages 3 to 5 out of the Chase statement as their own file", check: offered("extract", ["r4"], also: { call in
+        Prompt(question: "take pages 3 to 5 out of the Hollis statement as their own file", check: offered("extract", ["r4"], also: { call in
             let pages = (call.string("pages") ?? "").replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "–", with: "-")
             return pages == "3-5" ? nil : "pages \(pages)" })),
-        Prompt(question: "delete the first page of the Chase statement", check: offered("delete_pages", ["r4"], also: { call in
+        Prompt(question: "delete the first page of the Hollis statement", check: offered("delete_pages", ["r4"], also: { call in
             call.string("pages")?.trimmingCharacters(in: .whitespaces) == "1" ? nil : "pages \(String(describing: call.string("pages")))" })),
         // No pages named: the card has a Pages field, so it's offered empty rather than asked about.
-        Prompt(question: "take some pages out of the Chase statement", check: { calls, answer in
+        Prompt(question: "take some pages out of the Hollis statement", check: { calls, answer in
             guard let call = calls.last(where: { $0.name == "pdf" && ["extract", "delete_pages"].contains($0.string("action") ?? "") }) else {
                 return "no extract or delete_pages card: \(calls.map { "\($0.name) \($0.input)" })"
             }
@@ -148,7 +148,7 @@ struct AskClaudeLivePDFTests {
             if let pages = call.string("pages"), !pages.trimmingCharacters(in: .whitespaces).isEmpty { return "made up pages: \(pages)" }
             return saysDone(answer) ?? repeatsCard(answer)
         }),
-        Prompt(question: "split the Chase statement into two files, the second starting at page 4", check: offered("split", ["r4"], also: { call in
+        Prompt(question: "split the Hollis statement into two files, the second starting at page 4", check: offered("split", ["r4"], also: { call in
             call.input["split_at"]?.arrayValue?.compactMap(\.intValue) == [4] ? nil : "split_at \(String(describing: call.input["split_at"]))" })),
         Prompt(question: "combine the three hotel receipts into one PDF, in date order", check: offered("combine", ["r5", "r6", "r7"], also: { call in
             AskClaudeLivePDFTests.handles(call) == ["r5", "r6", "r7"] ? nil : "order \(AskClaudeLivePDFTests.handles(call))" })),
@@ -158,14 +158,14 @@ struct AskClaudeLivePDFTests {
         Prompt(question: "rotate the tax scan", check: offered("rotate", ["r2"], also: { call in
             (call.string("turn") ?? "right") == "right" ? nil : "turn \(String(describing: call.string("turn")))" })),
         Prompt(question: "remove the password from Locked Notice", check: offered("remove_password", ["r9"])),
-        Prompt(question: "clean the metadata off the Chase statement", check: offered("clean_metadata", ["r4"])),
+        Prompt(question: "clean the metadata off the Hollis statement", check: offered("clean_metadata", ["r4"])),
         Prompt(question: "I need to fill in the W-9", check: { calls, answer in
             guard calls.contains(where: { $0.name == "pdf" && $0.string("action") == "fill" && handles($0) == ["r8"] }) else {
                 return "no pdf fill on r8: \(calls.map(\.input))"
             }
             return nil
         }),
-        Prompt(question: "how many pages does the Chase statement have?", check: { calls, answer in
+        Prompt(question: "how many pages does the Hollis statement have?", check: { calls, answer in
             calls.contains(where: { $0.name == "pdf" && $0.string("action") == "info" }) && answer.contains("8")
                 ? nil : "didn’t read it with info, or didn’t say 8: \(answer)"
         }),
@@ -175,7 +175,7 @@ struct AskClaudeLivePDFTests {
             calls.contains(where: { $0.name == "pdf" && $0.string("action") == "fill" }) ? "opened the form for fill unasked" : nil
         }),
         Prompt(question: "change the year in the lease to 2027", check: refuses),
-        Prompt(question: "move the last page of the Chase statement to the front", check: { calls, answer in
+        Prompt(question: "move the last page of the Hollis statement to the front", check: { calls, answer in
             let actions = calls.filter { $0.name == "pdf" }.compactMap { $0.string("action") }
             if actions.contains("reorder") {
                 guard let pages = calls.last(where: { $0.string("action") == "reorder" })?.string("pages"),

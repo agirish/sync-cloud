@@ -1038,7 +1038,7 @@ public class FileSyncManager: ObservableObject {
     /// 500-file inbox, so it is offered (``readScan(for:)``) instead.
     public internal(set) var filingUnreadableScans: Set<String> = []
     /// Page 1 of each file the scan read, bounded to ``FilingRouter/contentSampleChars``. Kept so
-    /// the rule offered after a filing move has the router's evidence: `Scan 2026-03-02.pdf` says
+    /// the rule offered after a filing move has the router's evidence: `Scan 2026-03-04.pdf` says
     /// nothing in its name, and re-reading the PDF at click time would make the offer expensive.
     /// Bounded because 400 characters is the sample the memory's weights were measured under, and
     /// full excerpts for 500 files is megabytes held for one click.

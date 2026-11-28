@@ -142,11 +142,11 @@ import Foundation
 
     @Test func echoNameCatchesAChildRestatingItsParent() {
         let hits = Self.findings([
-            ("Utilities/PG&E", 0, 1),
-            ("Utilities/PG&E/PGE", 3, 0),
+            ("Utilities/PV&E", 0, 1),
+            ("Utilities/PV&E/PVE", 3, 0),
         ], .echoName)
-        #expect(hits.map(\.subject) == ["Utilities/PG&E/PGE"])
-        #expect(hits.first?.detail == .echoName(counterpart: "Utilities/PG&E",
+        #expect(hits.map(\.subject) == ["Utilities/PV&E/PVE"])
+        #expect(hits.first?.detail == .echoName(counterpart: "Utilities/PV&E",
                                                 relation: .parentChild))
     }
 
@@ -217,14 +217,14 @@ import Foundation
 
     @Test func looseAboveSeriesFiresOnFilesParkedAboveAYearRun() {
         let hits = Self.findings([
-            ("Fidelity/Statements", 5, 4),
-            ("Fidelity/Statements/2019", 3, 0), ("Fidelity/Statements/2020", 3, 0),
-            ("Fidelity/Statements/2021", 3, 0), ("Fidelity/Statements/2022", 3, 0),
+            ("Fairmont/Statements", 5, 4),
+            ("Fairmont/Statements/2019", 3, 0), ("Fairmont/Statements/2020", 3, 0),
+            ("Fairmont/Statements/2021", 3, 0), ("Fairmont/Statements/2022", 3, 0),
         ], .looseAboveSeries)
-        #expect(hits.map(\.subject) == ["Fidelity/Statements"])
+        #expect(hits.map(\.subject) == ["Fairmont/Statements"])
         #expect(hits.first?.detail == .looseAboveSeries(looseFiles: 5, seriesFolders: 4))
         // family == subject is what groups this with a shape finding about the same folder.
-        #expect(hits.first?.family == "Fidelity/Statements")
+        #expect(hits.first?.family == "Fairmont/Statements")
     }
 
     @Test func looseAboveSeriesHasAFloorOnBothNumbers() {
@@ -243,11 +243,11 @@ import Foundation
     @Test func looseBesideContainerPointsALeafAtTheContainerItRestates() {
         let hits = Self.findings([
             ("Home", 0, 2),
-            ("Home/ATT", 0, 3),
-            ("Home/ATT Bill", 2, 0),
+            ("Home/ABT", 0, 3),
+            ("Home/ABT Bill", 2, 0),
         ], .looseBesideContainer)
-        #expect(hits.map(\.subject) == ["Home/ATT Bill"])
-        #expect(hits.first?.detail == .looseBesideContainer(container: "Home/ATT"))
+        #expect(hits.map(\.subject) == ["Home/ABT Bill"])
+        #expect(hits.first?.detail == .looseBesideContainer(container: "Home/ABT"))
     }
 
     @Test func looseBesideContainerNeedsALeafAContainerAndLetters() {
@@ -257,7 +257,7 @@ import Foundation
         ], .looseBesideContainer).isEmpty)
         // The "container" is a flat pile: moving accounts into it is the finding backwards.
         #expect(Self.findings([
-            ("A", 0, 2), ("A/HDFC", 14, 0), ("A/HDFC Savings", 2, 3),
+            ("A", 0, 2), ("A/HKMC", 14, 0), ("A/HKMC Savings", 2, 3),
         ], .looseBesideContainer).isEmpty)
         // Version numbers tokenise into subsets of each other; all-digit names are skipped.
         #expect(Self.findings([
@@ -330,7 +330,7 @@ import Foundation
             Set(findings.filter { $0.kind == kind }.map(\.subject))
         }
         #expect(subjects(.looseBesideContainer)
-            == ["School/US/Son/City Pre-K", "Work/EMP/Products/Nova PE"])
+            == ["School/US/Son/Maple Pre-K", "Work/EMP/Products/Nova PE"])
         #expect(subjects(.shadowAxis).contains("Finance/US/Income Tax/IRS Docs - 2023"))
         #expect(subjects(.backlog).contains("Health/Dental/2025"))
         #expect(subjects(.backlog).contains("Work/EMP/Compensation/Benefits/2026"))

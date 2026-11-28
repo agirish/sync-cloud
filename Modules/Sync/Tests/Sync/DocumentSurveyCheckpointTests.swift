@@ -19,7 +19,7 @@ import Testing
             plan: ["a.pdf", "b.pdf", "c.pdf", "d.pdf"],
             nextIndex: nextIndex,
             read: ["a.pdf": FilingCorpusDocument(size: 10, modified: 20,
-                                                 anchors: ["chase", "statement"], idHashes: ["ff00"]),
+                                                 anchors: ["hollis", "statement"], idHashes: ["ff00"]),
                    "b.pdf": FilingCorpusDocument(size: 30, modified: 40, anchors: [], idHashes: [])],
             startedAt: Date(timeIntervalSince1970: 1_700_000_000),
             updatedAt: Date(timeIntervalSince1970: 1_700_003_600))
@@ -90,7 +90,7 @@ import Testing
 
         let corpus = FilingCorpus(profileId: "t", salt: "abcd",
                                   documents: ["x.pdf": FilingCorpusDocument(
-                                      size: 1, modified: 2, anchors: ["kaiser"], idHashes: [])])
+                                      size: 1, modified: 2, anchors: ["corvane"], idHashes: [])])
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         try encoder.encode(corpus).write(to: FilingSurveyStore.corpusURL(id: "t", in: dir))
@@ -99,7 +99,7 @@ import Testing
             Issue.record("a corpus this build wrote no longer reads back — the kind guard is a ban")
             return
         }
-        #expect(back.documents["x.pdf"]?.anchors == ["kaiser"])
+        #expect(back.documents["x.pdf"]?.anchors == ["corvane"])
     }
 
     /// A corpus with no `kind` (the offline builder's output, and older corpora on disk) still
@@ -108,14 +108,14 @@ import Testing
         let dir = try makeDir()
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        try Data(#"{"profileId":"t","salt":"abcd","documents":{"x.pdf":{"s":1,"m":2,"a":["kaiser"]}}}"#.utf8)
+        try Data(#"{"profileId":"t","salt":"abcd","documents":{"x.pdf":{"s":1,"m":2,"a":["corvane"]}}}"#.utf8)
             .write(to: FilingSurveyStore.corpusURL(id: "t", in: dir))
 
         guard case .loaded(let back) = FilingSurveyStore.corpusRead(id: "t", in: dir) else {
             Issue.record("a corpus with no `kind` no longer loads — every corpus on disk today has none")
             return
         }
-        #expect(back.documents["x.pdf"]?.anchors == ["kaiser"])
+        #expect(back.documents["x.pdf"]?.anchors == ["corvane"])
     }
 
     // MARK: - Round trip
@@ -247,12 +247,12 @@ import Testing
 
         let corpus = FilingCorpus(profileId: "t", salt: "abcd",
                                   documents: ["x.pdf": FilingCorpusDocument(
-                                      size: 1, modified: 2, anchors: ["kaiser"], idHashes: [])])
+                                      size: 1, modified: 2, anchors: ["corvane"], idHashes: [])])
         try JSONEncoder().encode(corpus).write(to: FilingSurveyStore.corpusURL(id: "t", in: dir))
         try DocumentSurveyCheckpointStore.write(sample(), id: "t", in: dir)
 
         try DocumentSurveyCheckpointStore.discard(id: "t", in: dir)
 
-        #expect(FilingSurveyStore.corpus(id: "t", in: dir)?.documents["x.pdf"]?.anchors == ["kaiser"])
+        #expect(FilingSurveyStore.corpus(id: "t", in: dir)?.documents["x.pdf"]?.anchors == ["corvane"])
     }
 }

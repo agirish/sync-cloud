@@ -120,12 +120,12 @@ import Testing
     @Test func aKindLessonIsLookedForInEveryFolderOfItsKindOfPaper() {
         var facts = VaultReadFacts(category: .utilities, sources: [
             VaultSource(path: "/d/Home/Water/2026/a.pdf", role: "Account paper", rank: 30),
-            VaultSource(path: "/d/Home/Utilities/EBMUD/2025/a.pdf", role: "Account paper", rank: 30),
+            VaultSource(path: "/d/Home/Utilities/LVMUD/2025/a.pdf", role: "Account paper", rank: 30),
             VaultSource(path: "/d/Money/Bank/statement.pdf", role: "Names it", rank: 10),
         ])
         facts.spokenBy = "/d/Home/Water/2026/a.pdf"
-        #expect(VaultModel.lessonPaths(facts, app: nil) == ["/d/Home/Water/2026/a.pdf", "/d/Home/Utilities/EBMUD/2025/a.pdf"])
-        #expect(VaultModel.lessonPaths(facts, app: "/d/Home/Utilities/EBMUD/2025/a.pdf").first == "/d/Home/Utilities/EBMUD/2025/a.pdf")
+        #expect(VaultModel.lessonPaths(facts, app: nil) == ["/d/Home/Water/2026/a.pdf", "/d/Home/Utilities/LVMUD/2025/a.pdf"])
+        #expect(VaultModel.lessonPaths(facts, app: "/d/Home/Utilities/LVMUD/2025/a.pdf").first == "/d/Home/Utilities/LVMUD/2025/a.pdf")
     }
 
     // MARK: The model

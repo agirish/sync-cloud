@@ -147,17 +147,17 @@ import Testing
         defer { try? FileManager.default.removeItem(at: root) }
         // A second loose file with a word distinctive enough to key a rule on: a rule on
         // "mystery-0"'s one salient token would also steer any file sharing it.
-        try writeBytes(root.appendingPathComponent("Downloads/tesla-invoice.pdf"))
+        try writeBytes(root.appendingPathComponent("Downloads/toyota-invoice.pdf"))
         let asked = Asked()
         let m = manager(asked)
         m.filingRuleDefaults = ScratchDefaults("refineRemembered")
         m.upsertAutomationRule(AutomationRule(
-            name: "Tesla", matchMode: .all,
-            conditions: [.mentionsAll(["tesla"])],
+            name: "Toyota", matchMode: .all,
+            conditions: [.mentionsAll(["toyota"])],
             destinationTemplate: root.appendingPathComponent("Documents/Family").path))
         _ = await scan(m, root: root)
 
-        let steered = try #require(m.filingSuggestions.first { $0.fileName == "tesla-invoice.pdf" })
+        let steered = try #require(m.filingSuggestions.first { $0.fileName == "toyota-invoice.pdf" })
         #expect(steered.best?.remembered == true)
 
         let eligible = m.filingSuggestionsEligibleForRefine(m.filingSuggestions)
@@ -167,7 +167,7 @@ import Testing
         #expect(summary.asked == 1)
         #expect(asked.refines == [["mystery-0.pdf"]])
         // The steered file still points where the rule said.
-        let after = try #require(m.filingSuggestions.first { $0.fileName == "tesla-invoice.pdf" })
+        let after = try #require(m.filingSuggestions.first { $0.fileName == "toyota-invoice.pdf" })
         #expect(after.best?.path.hasSuffix("Documents/Family") == true)
         // The one that was sent moved, so "not sent" isn't just "nothing happened".
         let refined = try #require(m.filingSuggestions.first { $0.fileName == "mystery-0.pdf" })

@@ -143,7 +143,7 @@ import Testing
         let typed = try await Self.twoDates(); defer { typed.cleanUp() }
         #expect(typed.model.setPhone("4085550142", label: "Mobile", for: "anna"))
         #expect(typed.model.setEmail("anna@example.com", label: "Personal", for: "anna"))
-        #expect(typed.model.setAddress(VaultAddress(street: "2841 Larkspur Lane", city: "San Jose", state: "CA", zip: "95132"), for: "anna"))
+        #expect(typed.model.setAddress(VaultAddress(street: "2841 Larkspur Lane", city: "San Marel", state: "CA", zip: "95132"), for: "anna"))
         let after = try VaultPanelRenderTests.render(typed.model, defaults: typed.defaults, name: "people-contacts-typed")
         #expect(differingPixels(before, after) > 1500, "the three values replace the three Add… lines")
     }

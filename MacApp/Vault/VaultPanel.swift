@@ -3606,7 +3606,7 @@ struct VaultCard: View {
         }
     }
 
-    /// "Corrected one character of what Aetna card.pdf reads." with Undo, under the ID just fixed.
+    /// "Corrected one character of what Vestra card.pdf reads." with Undo, under the ID just fixed.
     @ViewBuilder
     private func correctionNote(for row: VaultModel.Row) -> some View {
         if let corrected = model.lastCorrection, corrected.id == row.id, editing == nil {
@@ -3872,7 +3872,7 @@ struct VaultCard: View {
         .onChange(of: shown) { _, now in if !now { mergingFrom = nil } }
     }
 
-    /// "This is Henrik’s Aetna · Member ID, already in the Vault. It can’t be added as Sigrid’s
+    /// "This is Henrik’s Vestra · Member ID, already in the Vault. It can’t be added as Sigrid’s
     /// too.": an ID the editor will not add again. `whose` is the saved one's person, `other`
     /// the editor's when that is someone else.
     static func alreadySavedLine(title: String, whose: String?, as other: String?) -> String {

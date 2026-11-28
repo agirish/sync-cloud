@@ -1943,7 +1943,7 @@ private final class ModelTransport: AskClaudeTransport, @unchecked Sendable {
     @Test func aReceiptSaysWhenTheScreenStayedHere() async {
         let d = defaults()
         let chat = makeChat(ModelTransport([.init(), .init()]), defaults: d)
-        chat.ask("How is the weather in San Ramon", screen: screen, withholdScreen: { true }, tools: NoTools())
+        chat.ask("How is the weather in San Avelo", screen: screen, withholdScreen: { true }, tools: NoTools())
         await waitUntilIdle(chat)
         await ask(chat, "What’s in this folder?")
         let receipts = self.receipts(chat)
@@ -3307,18 +3307,18 @@ private final class OffersADownload: AskClaudeToolRunning {
     /// was made, until the file's folder shares (decision IW).
     @Test func aScansNewNameIsOnTheCardAndHeldFromClaude() async throws {
         let answer = FilingHelpAnswer(outcome: .suggested([suggestion("Taxes/2025", .high), suggestion("Bank", .medium)]), surveyedAt: nil)
-        let named = AskClaudeNaming.Named(outcome: .named(.init(year: 2025, from: "Ally", what: "1099-INT")),
-                                          facts: .init(year: 2025, from: "Ally", what: "1099-INT"),
-                                          names: [Self.root + "/Documents/Taxes/2025": .init(name: "2025 Ally 1099-INT.pdf", basis: .like("2024 Ally 1099-INT.pdf"))])
+        let named = AskClaudeNaming.Named(outcome: .named(.init(year: 2025, from: "Allway", what: "1099-INT")),
+                                          facts: .init(year: 2025, from: "Allway", what: "1099-INT"),
+                                          names: [Self.root + "/Documents/Taxes/2025": .init(name: "2025 Allway 1099-INT.pdf", basis: .like("2024 Allway 1099-INT.pdf"))])
         let held = await ask(runner(answer, named: named))
         let card = try #require(held.filing)
-        #expect(card.folders.map { $0.newName } == ["2025 Ally 1099-INT.pdf", nil])
-        #expect(card.folders[0].nameBasis == "Named like 2024 Ally 1099-INT.pdf" && card.nameFacts?.from == "Ally")
+        #expect(card.folders.map { $0.newName } == ["2025 Allway 1099-INT.pdf", nil])
+        #expect(card.folders[0].nameBasis == "Named like 2024 Allway 1099-INT.pdf" && card.nameFacts?.from == "Allway")
         #expect(card.names == AskClaudeHeldNames(shared: false))
-        #expect(!held.result.contains("Ally") && held.result.contains("The name isn’t sent to you"))
+        #expect(!held.result.contains("Allway") && held.result.contains("The name isn’t sent to you"))
         let shared = await ask(runner(answer, sharesRoot: true, named: named))
         #expect(shared.filing?.names == AskClaudeHeldNames(shared: true, sharedBy: "Downloads"))
-        #expect(shared.result.contains("renamed there to 2025 Ally 1099-INT.pdf"))
+        #expect(shared.result.contains("renamed there to 2025 Allway 1099-INT.pdf"))
         // A file Apple Intelligence couldn't read keeps its name, and the card says why.
         let locked = await ask(runner(answer, named: .init(outcome: .locked)))
         #expect(locked.filing?.nameKept == "Locked with a password, so Apple Intelligence can’t read it" && locked.filing?.names == nil)
@@ -3442,7 +3442,7 @@ private final class OffersADownload: AskClaudeToolRunning {
                              "Downloads/W-2 2025.pdf": "w2", "Downloads/Statement.pdf": "statement",
                              "Downloads/scan0042.pdf": "scan", "Downloads/JAL Itinerary/plan.pdf": "plan",
                              "Downloads/Installer.dmg": "dmg", "Downloads/unknown.bin": "?",
-                             "Documents/Travel/Trips/Ticket.pdf": "older ticket", "Documents/Bank/Chase/Sep.pdf": "statement"] {
+                             "Documents/Travel/Trips/Ticket.pdf": "older ticket", "Documents/Bank/Hollis/Sep.pdf": "statement"] {
             let full = dir + "/" + path
             try FileManager.default.createDirectory(atPath: (full as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
             try Data(text.utf8).write(to: URL(fileURLWithPath: full))
@@ -3465,7 +3465,7 @@ private final class OffersADownload: AskClaudeToolRunning {
         let dir = self.dir
         let homes: [String: [FilingHelpAnswer.Suggestion]] = [
             "JAL Ticket.pdf": [s("Travel/Trips", .high, token: token ? "Japan Airlines" : nil)], "Ticket.pdf": [s("Travel/Trips", .high)],
-            "W-2 2025.pdf": [s("Taxes/2025", .medium), s("Work", .medium)], "Statement.pdf": [s("Bank/Chase", .high)],
+            "W-2 2025.pdf": [s("Taxes/2025", .medium), s("Work", .medium)], "Statement.pdf": [s("Bank/Hollis", .high)],
             "scan0042.pdf": [s("Health", .low), s("Insurance", .low)], "plan.pdf": [s("Travel/Trips", .high)],
         ].merging(extra) { _, new in new }
         let manager = FileSyncManager.scratch()
@@ -3498,15 +3498,15 @@ private final class OffersADownload: AskClaudeToolRunning {
             ctx.nameFile = { path, folders, _ in
                 guard (path as NSString).lastPathComponent == "scan0042.pdf" else { return nil }
                 #expect(folders == [dir + "/Documents/Health", dir + "/Documents/Insurance"])
-                return .init(outcome: .named(.init(year: 2025, from: "Kaiser", what: "EOB")), facts: .init(year: 2025, from: "Kaiser", what: "EOB"),
-                             names: [dir + "/Documents/Health": .init(name: "2025 Kaiser EOB.pdf", basis: .plain)])
+                return .init(outcome: .named(.init(year: 2025, from: "Corvane", what: "EOB")), facts: .init(year: 2025, from: "Corvane", what: "EOB"),
+                             names: [dir + "/Documents/Health": .init(name: "2025 Corvane EOB.pdf", basis: .plain)])
             }
         }))
         let plan = try #require(out.plan)
         let scan = try #require(plan.rows.first { $0.name == "scan0042.pdf" })
-        #expect(scan.newName == "2025 Kaiser EOB.pdf" && scan.nameBasis == "Named by year, who it’s from and what it is")
+        #expect(scan.newName == "2025 Corvane EOB.pdf" && scan.nameBasis == "Named by year, who it’s from and what it is")
         #expect(plan.namedRows.count == 1 && plan.names == AskClaudeHeldNames(shared: false))
-        #expect(out.result.contains("1 with a new name made on their Mac") && !out.result.contains("Kaiser"))
+        #expect(out.result.contains("1 with a new name made on their Mac") && !out.result.contains("Corvane"))
         #expect(plan.rowsHeld == true, "Apply and Undo tell Claude counts")
     }
 
@@ -3520,9 +3520,9 @@ private final class OffersADownload: AskClaudeToolRunning {
                 ctx.shared = sharing
                 ctx.nameFile = { path, folders, _ in
                     guard (path as NSString).lastPathComponent == "scan0042.pdf" else { return nil }
-                    let facts = ContentName.Facts(year: 2025, from: "Kaiser", what: "EOB")
+                    let facts = ContentName.Facts(year: 2025, from: "Corvane", what: "EOB")
                     return .init(outcome: .named(facts), facts: facts,
-                                 names: [dir + "/Documents/Health": .init(name: "2025 Kaiser EOB Corrected.pdf", basis: .like("2024 Kaiser EOB Corrected.pdf"))])
+                                 names: [dir + "/Documents/Health": .init(name: "2025 Corvane EOB Corrected.pdf", basis: .like("2024 Corvane EOB Corrected.pdf"))])
                 }
             }))
             return (out, try #require(out.plan))
@@ -3533,14 +3533,14 @@ private final class OffersADownload: AskClaudeToolRunning {
         #expect(!held.result.contains("Corrected") && held.result.contains("1 new name copy the style"), "\(held.result)")
         let (sent, sentPlan) = try await run(sharing: [dir + "/Downloads", dir + "/Documents"])
         #expect(sentPlan.rows.first { $0.name == "scan0042.pdf" }?.nameHeld == nil)
-        #expect(sent.result.contains("renamed to 2025 Kaiser EOB Corrected.pdf"))
+        #expect(sent.result.contains("renamed to 2025 Corvane EOB Corrected.pdf"))
 
         // Filing help's card, the same.
         let folder = AskClaudeFilingCard.Folder(label: "Home › Documents › Health", path: dir + "/Documents/Health", confidence: "High",
                                                 reason: "Fits", fromFile: false)
         let card = AskClaudeFilingCard(fileName: "scan0042.pdf", filePath: dir + "/Downloads/scan0042.pdf", kind: .suggestions, folders: [folder])
-        let named = AskClaudeNaming.Named(outcome: .named(.init(year: 2025, from: "Kaiser", what: "EOB")),
-                                          names: [dir + "/Documents/Health": .init(name: "2025 Kaiser EOB Corrected.pdf", basis: .like("2024 Kaiser EOB Corrected.pdf"))])
+        let named = AskClaudeNaming.Named(outcome: .named(.init(year: 2025, from: "Corvane", what: "EOB")),
+                                          names: [dir + "/Documents/Health": .init(name: "2025 Corvane EOB Corrected.pdf", basis: .like("2024 Corvane EOB Corrected.pdf"))])
         let filed = AskClaudeBrowseTools.named(card, named, sharedBy: "Downloads", folderShares: { _ in false })
         #expect(filed.folders[0].nameHeld == true && filed.names?.shared == false)
         #expect(!AskClaudeFiling.result(filed, sharesFreely: true).contains("Corrected"))
@@ -3556,7 +3556,7 @@ private final class OffersADownload: AskClaudeToolRunning {
             ctx.nameFile = { path, folders, taken in
                 let name = (path as NSString).lastPathComponent
                 seen.taken[name] = taken
-                let facts = ContentName.Facts(year: 2025, from: "Ally", what: "Statement")
+                let facts = ContentName.Facts(year: 2025, from: "Allway", what: "Statement")
                 return .init(outcome: .named(facts), facts: facts, names: [folders[0]: .init(name: "New \(name)", basis: .plain)])
             }
         }))
@@ -3610,7 +3610,7 @@ private final class OffersADownload: AskClaudeToolRunning {
         #expect(row("W-2 2025.pdf")?.ticked == false && row("W-2 2025.pdf")?.choices.count == 2)
         #expect(row("scan0042.pdf")?.group == .needsPick)
         let statement = try #require(row("Statement.pdf"))
-        #expect(statement.change == .trash(path: dir + "/Downloads/Statement.pdf", copyOf: dir + "/Documents/Bank/Chase/Sep.pdf")
+        #expect(statement.change == .trash(path: dir + "/Downloads/Statement.pdf", copyOf: dir + "/Documents/Bank/Hollis/Sep.pdf")
                 && statement.alreadyFiled && !statement.ticked)
         let emptied = try #require(plan.rows.first { if case .trashIfEmptied = $0.change { true } else { false } })
         #expect(emptied.change == .trashIfEmptied(folders: [dir + "/Downloads/JAL Itinerary"]) && !emptied.ticked)
@@ -3859,7 +3859,7 @@ private final class OffersADownload: AskClaudeToolRunning {
         let dir = self.dir
         for i in 0..<12 { try Data("x\(i)".utf8).write(to: URL(fileURLWithPath: dir + "/Downloads/bill \(i).pdf")) }
         var handles = AskClaudeHandles()
-        let out = await select((0..<12).map { "bill \($0).pdf" }, [:], runner(fallback: s("Bank/Chase", .high)), handles: &handles)
+        let out = await select((0..<12).map { "bill \($0).pdf" }, [:], runner(fallback: s("Bank/Hollis", .high)), handles: &handles)
         let plan = try #require(out.plan)
         #expect(plan.rows.filter(AskClaudePlan.isFile).count == 10 && plan.remaining?.count == 2)
         #expect(plan.nextLabel == "Next 2" && plan.nextAsk == "File these" && plan.more == "2 more selected")
@@ -3909,11 +3909,11 @@ private final class OffersADownload: AskClaudeToolRunning {
         var handles = AskClaudeHandles()
         let out = await select(["W-2 2025.pdf", "Statement.pdf"], [:],
                                runner(extra: ["W-2 2025.pdf": [s("Taxes/2025", .low), s("Work", .low, token: "Acme")],
-                                              "Statement.pdf": [s("Bank/Chase", .high, token: "Chase")]]), handles: &handles)
+                                              "Statement.pdf": [s("Bank/Hollis", .high, token: "Hollis")]]), handles: &handles)
         let plan = try #require(out.plan)
         #expect(plan.rows.allSatisfy { !AskClaudePlan.isFile($0) || $0.folderHeld == true } && plan.rowsHeld == true)
-        #expect(plan.rows.contains { $0.alreadyFiled }, "Statement.pdf's bytes are already in Bank › Chase")
-        #expect(!out.result.contains("Work") && !out.result.contains("Taxes") && !out.result.contains("Chase") && !out.result.contains("Sep.pdf"),
+        #expect(plan.rows.contains { $0.alreadyFiled }, "Statement.pdf's bytes are already in Bank › Hollis")
+        #expect(!out.result.contains("Work") && !out.result.contains("Taxes") && !out.result.contains("Hollis") && !out.result.contains("Sep.pdf"),
                 "\(out.result)")
     }
 

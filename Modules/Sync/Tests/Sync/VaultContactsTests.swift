@@ -14,16 +14,16 @@ import Testing
     static let water = root + "/Home/Utilities/Bay Water/2026/bill.pdf"
     static let water28 = root + "/Home/Utilities/Bay Water/2028/bill.pdf"
 
-    static let alma = VaultAddress(street: "410 Alma St", unit: "Apt 6", city: "Palo Alto", state: "CA", zip: "94301")
-    static let larkspur = VaultAddress(street: "2841 Larkspur Ln", city: "San Jose", state: "CA", zip: "95132")
-    static let brookside = VaultAddress(street: "88 Brookside Ct", city: "Fremont", state: "CA", zip: "94538")
+    static let alma = VaultAddress(street: "410 Alma St", unit: "Apt 6", city: "Alto Verde", state: "CA", zip: "94991")
+    static let larkspur = VaultAddress(street: "2841 Larkspur Ln", city: "San Marel", state: "CA", zip: "95991")
+    static let brookside = VaultAddress(street: "88 Brookside Ct", city: "Brookmont", state: "CA", zip: "94997")
 
     /// Anna's license (issued 2021, good to 2030) printing Alma Street, and a 2026 water bill,
     /// nobody's in particular, mailed to Larkspur Lane.
     static let barcode = [
         "@", "ANSI 636014090002DL00410278ZC03190024DLDAQD1234567", "DCSERIKSSON", "DACANNA",
-        "DBD05162021", "DBB08121974", "DBA05162030", "DAG410 ALMA ST", "DAHAPT 6", "DAIPALO ALTO", "DAJCA",
-        "DAK94301", "DCGUSA",
+        "DBD05162021", "DBB08121974", "DBA05162030", "DAG410 ALMA ST", "DAHAPT 6", "DAIALTO VERDE", "DAJCA",
+        "DAK94991", "DCGUSA",
     ]
     static func bill(_ street: String, _ city: String) -> [String] {
         ["Account Number: 58210 44719 00", "ANNA ERIKSSON", street, city, "Amount Due $41.10"]
@@ -34,7 +34,7 @@ import Testing
         let model = rig.model()
         model.people = people
         await model.opened()
-        var pages = [license: barcode, water: bill("2841 LARKSPUR LN", "SAN JOSE CA 95132")]
+        var pages = [license: barcode, water: bill("2841 LARKSPUR LN", "SAN MAREL CA 95991")]
         pages.merge(extra) { $1 }
         await model.readDocuments(with: VaultAccountModelTests.PlannedDocuments(pages: pages))
         // Erik's only ID is typed: he has a section, and no paper of his prints an address.
@@ -67,7 +67,7 @@ import Testing
         let model = await Self.model(rig)
         #expect(try Self.section(model, "anna").licenseDiffers?.address == Self.alma)
         // A license printing where they live now is not.
-        let fresh = Self.barcode.map { $0.hasPrefix("DAG") ? "DAG2841 LARKSPUR LN" : $0.hasPrefix("DAI") ? "DAISAN JOSE" : $0.hasPrefix("DAK") ? "DAK95132" : $0 }
+        let fresh = Self.barcode.map { $0.hasPrefix("DAG") ? "DAG2841 LARKSPUR LN" : $0.hasPrefix("DAI") ? "DAISAN MAREL" : $0.hasPrefix("DAK") ? "DAK95991" : $0 }
             .filter { !$0.hasPrefix("DAH") }
         let rig2 = try Rig(); defer { rig2.cleanUp() }
         let model2 = await Self.model(rig2, extra: [Self.license: fresh])
@@ -99,7 +99,7 @@ import Testing
         #expect(anna.pastAddresses.map(\.address) == [Self.larkspur, Self.alma])
         // A 2028 bill mailed elsewhere is newer still: it leads, and the typed one is past.
         let rig2 = try Rig(); defer { rig2.cleanUp() }
-        let later = await Self.model(rig2, extra: [Self.water28: Self.bill("12 N 1ST ST", "SAN JOSE CA 95112")])
+        let later = await Self.model(rig2, extra: [Self.water28: Self.bill("12 N 1ST ST", "SAN MAREL CA 95992")])
         later.setAddress(Self.brookside, for: "anna")
         anna = try Self.section(later, "anna")
         #expect(anna.home?.address.street == "12 N 1st St", "\(anna.addresses.map(\.address))")
@@ -112,14 +112,14 @@ import Testing
         #expect(model.setAddress(Self.brookside, for: "anna", alsoFor: ["erik"]))
         #expect(try Self.section(model, "erik").home?.address == Self.brookside, "Same for: Erik")
         // Edit… on the license's address: what was read is set aside, the corrected one typed.
-        let fixed = VaultAddress(street: "410 Alma Street", unit: "Apt 8", city: "Palo Alto", state: "CA", zip: "94306")
+        let fixed = VaultAddress(street: "410 Alma Street", unit: "Apt 8", city: "Alto Verde", state: "CA", zip: "94306")
         #expect(model.setAddress(fixed, for: "anna", replacing: Self.alma.key))
         let keys = try Self.section(model, "anna").addresses.map(\.address.key)
         #expect(!keys.contains(Self.alma.key) && keys.contains(fixed.key))
         #expect(model.contacts["anna"]?.notTheirs == [Self.alma.key])
         // An incomplete address is refused.
-        #expect(!model.setAddress(VaultAddress(street: "Larkspur", city: "San Jose", state: "CA", zip: "95132"), for: "anna"))
-        #expect(!model.setAddress(VaultAddress(street: "1 Main St", city: "San Jose", state: "ZZ", zip: "95132"), for: "anna"))
+        #expect(!model.setAddress(VaultAddress(street: "Larkspur", city: "San Marel", state: "CA", zip: "95991"), for: "anna"))
+        #expect(!model.setAddress(VaultAddress(street: "1 Main St", city: "San Marel", state: "ZZ", zip: "95991"), for: "anna"))
     }
 
     @Test func phonesAndEmailsAreTypedEditedAndRemovedAndShowAtOnce() async throws {
@@ -251,7 +251,7 @@ import Testing
 
 extension VaultContactsTests {
     /// The household's water bill, mailed to Anna, printing her cell phone and the utility's own.
-    static let billWithPhones = ["Account Number: 58210 44719 00", "ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN JOSE CA 95132",
+    static let billWithPhones = ["Account Number: 58210 44719 00", "ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN MAREL CA 95991",
                                  "Cell: (408) 555-0142", "Customer Service: (408) 555-0199"]
 
     @Test func aPhoneReadUnderTheirNameIsTheirsWhoeverOwnsThePaper() async throws {

@@ -157,9 +157,9 @@ import Testing
 
     /// A home the router read out of the document, exactly as `FileSyncManager.route` builds one.
     private func routed(_ path: String, to folder: String) -> FilingSuggestion {
-        let dest = FilingDestination(path: folder, confidence: .medium, reasons: ["Matched “chennai”"],
+        let dest = FilingDestination(path: folder, confidence: .medium, reasons: ["Matched “kotharam”"],
                                      newSegments: [], fromContent: true, remembered: false,
-                                     fromAI: false, evidenceToken: "Chennai", neighborMatches: 0)
+                                     fromAI: false, evidenceToken: "Kotharam", neighborMatches: 0)
         return FilingSuggestion(filePath: path, fileName: (path as NSString).lastPathComponent,
                                 size: 10, modificationDate: nil, candidates: [dest],
                                 providerRoot: "/root")
@@ -212,7 +212,7 @@ import Testing
     ///
     /// - A folder is never the file itself: a model answering with the full path including the file
     ///   would create a folder called `DetailedBillApr2025.pdf` and put the file in it.
-    /// - The narrow half: `tesla.pdf` → `Vehicles/Tesla` is a good new folder named for the vendor;
+    /// - The narrow half: `toyota.pdf` → `Vehicles/Toyota` is a good new folder named for the vendor;
     ///   matching the file's stem rather than its whole name would delete it.
     /// - A segment carrying an extension is a file. Asked where `Son - eOCI.pdf` goes, a model can
     ///   answer with the peer document already filed there; trimming it lands on the folder.
@@ -223,7 +223,7 @@ import Testing
     @Test(arguments: [
         ("DetailedBillApr2025.pdf", "Finance/US/Accounts/DetailedBillApr2025.pdf", true, false,
          "Finance/US/Accounts", ["Finance", "US", "Accounts"]),
-        ("tesla.pdf", "Documents/Vehicles/Tesla", true, false, "Documents/Vehicles/Tesla", nil),
+        ("toyota.pdf", "Documents/Vehicles/Toyota", true, false, "Documents/Vehicles/Toyota", nil),
         ("Son - eOCI.pdf", "Documents/Visa/eOCI.pdf", false, false, "Documents/Visa", []),
         ("notes.txt", "Documents/Backup.old", false, true, "Documents/Backup.old", nil),
         ("Son - eOCI.pdf", "Documents/Visa/Something", false, false, "Documents/Visa", []),

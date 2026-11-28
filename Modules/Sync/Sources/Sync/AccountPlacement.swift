@@ -209,7 +209,7 @@ public enum AccountPlacement {
     }
 
     /// The bank keeps statements by year somewhere outside an archive: a `Statements` folder of its
-    /// own (`Fidelity/Statements/2026`) or an account's.
+    /// own (`Fairmont/Statements/2026`) or an account's.
     static func filesStatementsByYear(_ bank: FileNode) -> Bool {
         func visit(_ n: FileNode, depth: Int) -> Bool {
             guard depth < 4, n.isDirectory, !AccountIndex.isArchiveName(n.name) else { return false }

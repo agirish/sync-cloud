@@ -192,7 +192,7 @@ enum ContentSignalExtractor {
     /// **A garbled text layer is read again with OCR** when `ocr` allows (``ocrFirstPageSync(_:)``):
     /// a font with a broken `ToUnicode` map draws a readable page and extracts as punctuation, so
     /// every reader downstream (the account match, the router, Claude) sees nothing to go on. All
-    /// 50 live PG&E statements on his tree read that way, and no content signal pointed at their
+    /// 50 live PV&E statements on his tree read that way, and no content signal pointed at their
     /// folder. Spent, not offered as Read Scan is: 154 of his 10,052 PDFs with text are garbled
     /// (`FilingSurvey.isGarbled`), against the half of an inbox that is scans. Page 1 only, and
     /// kept only when it reads better; otherwise the layer stands, as before.

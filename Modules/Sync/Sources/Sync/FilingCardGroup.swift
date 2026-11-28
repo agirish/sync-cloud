@@ -1,9 +1,9 @@
 import Foundation
 
-/// One card for every statement going to the same account folder: "10 Schwab statements →
+/// One card for every statement going to the same account folder: "10 Brookes statements →
 /// Traditional IRA 9312", filed with one click and undone with one ⌘Z (design §5.1). Files matched
 /// to an account by the number their page prints group; so, as a second pass, do Claude's
-/// suggestions sending files to the same folder for the same reason ("Fidelity statement · 6
+/// suggestions sending files to the same folder for the same reason ("Fairmont statement · 6
 /// files"), which carry no account. Everything else stays a card of its own, and so does a file
 /// that is the only one for its folder.
 public struct FilingCardGroup: Identifiable, Sendable, Equatable {
@@ -19,7 +19,7 @@ public struct FilingCardGroup: Identifiable, Sendable, Equatable {
     }
     /// nil for a group of Claude's suggestions: what they share is the folder and the reason.
     public let account: FilingAccount?
-    /// Claude's reason the members share ("Fidelity statement"), for a group without an account.
+    /// Claude's reason the members share ("Fairmont statement"), for a group without an account.
     public var reason: String? {
         account == nil ? destination.reasons.first?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
     }
@@ -74,7 +74,7 @@ public enum FilingCardGrouping {
     /// `suggestions` as cards, keeping their order: files matched to the same account and going to
     /// the same folder at the same confidence become one group card where the first of them stood.
     /// A second pass groups Claude's suggestions, which carry no account, by folder, confidence and
-    /// reason: "AT&T bill" six times into one folder is one decision, not six. `pulledOut` are files
+    /// reason: "AB&T bill" six times into one folder is one decision, not six. `pulledOut` are files
     /// the user took out of a group; they stay cards of their own.
     public static func items(_ suggestions: [FilingSuggestion], pulledOut: Set<String> = []) -> [FilingCardItem] {
         func key(_ s: FilingSuggestion) -> String? {
@@ -88,7 +88,7 @@ public enum FilingCardGrouping {
                 return "ai\u{0}" + best.path + "\u{0}" + best.confidence.rawValue + "\u{0}" + reason
             }
             // The same own number too: a card says "account ••X on page 1 of all N".
-            // And the same kind: a 1099 doesn't join "3 Schwab statements".
+            // And the same kind: a 1099 doesn't join "3 Brookes statements".
             return account.root + "\u{0}" + best.path + "\u{0}" + best.confidence.rawValue + "\u{0}" + account.ending
                 + "\u{0}" + account.kind.rawValue
         }

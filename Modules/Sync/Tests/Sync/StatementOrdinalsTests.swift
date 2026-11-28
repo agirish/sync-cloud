@@ -2,15 +2,15 @@ import Foundation
 import Testing
 @testable import Sync
 
-/// His statement numbering (2026-11-15) for `Finance/US` and `Vehicles/Tesla/Lease Statements`:
+/// His statement numbering (2026-11-15) for `Finance/US` and `Vehicles/Toyota/Lease Statements`:
 /// position by date, `1.` … `11.` below twelve statements and `01.` … `12.` from twelve on, ranges
 /// by their end month, a CSV sharing its PDF's number, `0.` outside the count. Names are his,
 /// copied from the tree as he renamed it.
 @Suite struct StatementOrdinalsTests {
 
     /// A governed year folder.
-    static let folder = "/T/Finance/US/Credit Accounts/American Express/Credit 1009/2025"
-    static let rel = "Finance/US/Credit Accounts/American Express/Credit 1009/2025"
+    static let folder = "/T/Finance/US/Credit Accounts/Ardent Express/Credit 1009/2025"
+    static let rel = "Finance/US/Credit Accounts/Ardent Express/Credit 1009/2025"
 
     private func files(_ names: [String], in folder: String = folder) -> [FolderFile] {
         names.map { FolderFile(path: folder + "/" + $0, name: $0) }
@@ -40,20 +40,20 @@ import Testing
 
     @Test func theRuleGovernsOnlyTheFoldersHeRenamedToIt() {
         #expect(StatementOrdinals.governs("Finance/US"))
-        #expect(StatementOrdinals.governs("Finance/US/Bank Accounts/Chase/Checking 0896/2026"))
+        #expect(StatementOrdinals.governs("Finance/US/Bank Accounts/Hollis/Checking 0896/2026"))
         #expect(StatementOrdinals.governs("finance/us/Credit Accounts"), "his volume ignores case")
         #expect(StatementOrdinals.governs("Vehicles/Tesla/Lease Statements/2026"))
         #expect(!StatementOrdinals.governs("Finance/USA/2026"), "a component, not a prefix of letters")
-        #expect(!StatementOrdinals.governs("Finance/IN/HDFC/2014"))
-        #expect(!StatementOrdinals.governs("Vehicles/Tesla/Insurance"))
-        #expect(!StatementOrdinals.governs("Home/Utilities/PG&E/2025"))
+        #expect(!StatementOrdinals.governs("Finance/IN/HKMC/2014"))
+        #expect(!StatementOrdinals.governs("Vehicles/Toyota/Insurance"))
+        #expect(!StatementOrdinals.governs("Home/Utilities/PV&E/2025"))
     }
 
     @Test func aFolderOutsideTheRuleKeepsItsOwnNumbering() {
-        // PG&E pads by cadence and numbers by month: the same names in a governed folder would be
+        // PV&E pads by cadence and numbers by month: the same names in a governed folder would be
         // renumbered 1, 2, 3.
         let names = ["01. Jan 2025.pdf", "06. Jun 2025.pdf", "10. Oct 2025.pdf"]
-        #expect(renames(names, rel: "Home/Utilities/PG&E/2025").isEmpty)
+        #expect(renames(names, rel: "Home/Utilities/PV&E/2025").isEmpty)
         #expect(renames(names) == ["01. Jan 2025.pdf": "1. Jan 2025.pdf", "06. Jun 2025.pdf": "2. Jun 2025.pdf",
                                    "10. Oct 2025.pdf": "3. Oct 2025.pdf"])
     }
@@ -83,7 +83,7 @@ import Testing
     // MARK: The rule over a folder as it stands
 
     @Test func aSparseFolderCountsItsStatementsNotItsMonths() {
-        // Amex with January, June and October.
+        // Ardex with January, June and October.
         #expect(renames(["1. Jan 2025.pdf", "2. Jun 2025.pdf", "3. Oct 2025.pdf"]).isEmpty)
         #expect(renames(["1. Jan 2025.pdf", "6. Jun 2025.pdf", "10. Oct 2025.pdf"])
                 == ["6. Jun 2025.pdf": "2. Jun 2025.pdf", "10. Oct 2025.pdf": "3. Oct 2025.pdf"])
@@ -109,7 +109,7 @@ import Testing
     }
 
     @Test func aRangeSortsByItsEndMonth() {
-        // Schwab Checking 7259's 2021, as he renamed it.
+        // Brookes Checking 7259's 2021, as he renamed it.
         #expect(renames(["1. Jan 2021.pdf", "2. Feb 2021.pdf", "3. Mar 2021.pdf", "4. Apr-Jun 2021.PDF",
                          "5. Jul-Sep 2021.PDF", "6. Oct 2021.PDF", "7. Nov-Dec 2021.PDF"]).isEmpty)
         // A range the rename missed (`May - Jun`) is placed by June, after April and before July.
@@ -120,7 +120,7 @@ import Testing
     }
 
     @Test func aCSVSharesItsPDFsNumber() {
-        // Apple Card's 2022: a PDF and its CSV export each month.
+        // Pippin Card's 2022: a PDF and its CSV export each month.
         #expect(renames(["1. Jan 2022.pdf", "1. Jan 2022.csv", "2. Feb 2022.pdf", "2. Feb 2022.csv",
                          "3. Mar 2022.pdf"]).isEmpty)
         // A CSV numbered apart from its PDF takes the PDF's number, and counts as nothing more.
@@ -170,7 +170,7 @@ import Testing
         #expect(r["10. Nov 2019.pdf"] == "11. Nov 2019.pdf")
         #expect(r["11. Dec 2019.pdf"] == "12. Dec 2019.pdf")
         #expect(r["1. Jan 2019.pdf"] == "01. Jan 2019.pdf")
-        // Citi 9601's 2019: a month written out, and a collision with it.
+        // Marlo 9601's 2019: a month written out, and a collision with it.
         #expect(renames(["0. Summary 2019.pdf", "1. Aug 2019.pdf", "1. July 2019.pdf", "2. Sep 2019.PDF"])
                 == ["1. July 2019.pdf": "1. Jul 2019.pdf", "1. Aug 2019.pdf": "2. Aug 2019.pdf",
                     "2. Sep 2019.PDF": "3. Sep 2019.PDF"])
@@ -210,7 +210,7 @@ import Testing
     }
 
     @Test func aSecondStatementOfAMonthGoesAfterTheFirst() {
-        // Chase 4708's 2016 holds two July statements, `1.` and `2.`. June arriving shifts both,
+        // Hollis 4708's 2016 holds two July statements, `1.` and `2.`. June arriving shifts both,
         // through each other's names, so the renames come in an order that never collides.
         guard let l = FileSyncManager.incomingLanding(
             for: "s.pdf", as: "06. Jun 2016.pdf", into: Self.folder, relativePath: Self.rel,
@@ -254,10 +254,10 @@ import Testing
         #expect(FileSyncManager.named(new, fileName: "s.pdf", rootPath: root, folderFiles: nil, profile: nil)
                     .proposedName == "1. Oct 2025.PDF")
         // Outside the rule, the account's name stands as it was.
-        let pge = FilingDestination(path: "/T/Home/PGE/2025", confidence: .high, reasons: [], newSegments: [],
+        let pve = FilingDestination(path: "/T/Home/PVE/2025", confidence: .high, reasons: [], newSegments: [],
                                     proposedName: "03. Mar 2025.pdf", nameOrigin: .template)
-        #expect(FileSyncManager.named(pge, fileName: "s.pdf", rootPath: root,
-                                      folderFiles: files(["01. Jan 2025.pdf"], in: "/T/Home/PGE/2025"), profile: nil) == pge)
+        #expect(FileSyncManager.named(pve, fileName: "s.pdf", rootPath: root,
+                                      folderFiles: files(["01. Jan 2025.pdf"], in: "/T/Home/PVE/2025"), profile: nil) == pve)
         // A typed name is never touched.
         let typed = template.naming("Mine.pdf", origin: .typed)
         #expect(FileSyncManager.named(typed, fileName: "s.pdf", rootPath: root,

@@ -14,7 +14,7 @@ public enum ContentName {
         public var month: Int?
         /// For a payslip, the period ending (his rule, 5 Aug), never the check date.
         public var day: Int?
-        /// Who it's from: "Ally", "PG&E".
+        /// Who it's from: "Allway", "PV&E".
         public var from: String
         /// What it is: "1099-INT", "Statement".
         public var what: String
@@ -197,9 +197,9 @@ public enum ContentName {
     }
 
     /// A name in the shape of the folder's closest sibling: the one naming the same sender and
-    /// kind has only its date changed ("2024 Ally 1099-INT" → "2025 Ally 1099-INT"); failing that,
+    /// kind has only its date changed ("2024 Allway 1099-INT" → "2025 Allway 1099-INT"); failing that,
     /// one naming the same kind, then the same sender, lends where its date goes and what sits
-    /// between ("2024 - Chase 1099-INT" → "2025 - Ally 1099-INT").
+    /// between ("2024 - Hollis 1099-INT" → "2025 - Allway 1099-INT").
     static func likeSiblings(_ facts: Facts, ext: String, folderFiles: [FolderFile]) -> Proposal? {
         let from = folded(facts.from), what = folded(facts.what)
         var best: (score: Int, file: FolderFile, stem: String)?
@@ -232,7 +232,7 @@ public enum ContentName {
         return Proposal(name: finished(stem, ext: ext), basis: .like(best.file.name))
     }
 
-    /// " - " from " - Chase 1099-INT", " " from " Chase".
+    /// " - " from " - Hollis 1099-INT", " " from " Hollis".
     static func separator(leading text: String) -> String {
         let run = text.prefix { $0 == " " || $0 == "-" || $0 == "_" || $0 == "–" || $0 == "," }
         return run.isEmpty ? " " : String(run)
@@ -245,7 +245,7 @@ public enum ContentName {
 
     // MARK: Plain names and tidying
 
-    /// "2025-10 Ally Statement", or "2025 Ally 1099-INT" when the page gave no month.
+    /// "2025-10 Allway Statement", or "2025 Allway 1099-INT" when the page gave no month.
     static func plainStem(_ facts: Facts) -> String {
         let date = facts.month.map { String(format: "%04d-%02d", facts.year, $0) } ?? String(facts.year)
         let what = facts.what.isEmpty || folded(facts.from).contains(folded(facts.what)) ? "" : facts.what

@@ -73,16 +73,16 @@ import Testing
         let dir = try scratch()
         defer { try? FileManager.default.removeItem(atPath: dir) }
         try write(dir + "/Downloads/Statement.pdf", "statement-september")
-        try write(dir + "/Bank/Chase Sep.pdf", "statement-september")
+        try write(dir + "/Bank/Hollis Sep.pdf", "statement-september")
         try write(dir + "/Bank/Statement.pdf", "statement-august!!!")
         let size = "statement-september".utf8.count
         #expect(AskClaudeLooseFiles.sameFile(as: dir + "/Downloads/Statement.pdf", in: dir + "/Bank", size: size,
-                                             isCloudOnly: { _ in false }) == dir + "/Bank/Chase Sep.pdf")
+                                             isCloudOnly: { _ in false }) == dir + "/Bank/Hollis Sep.pdf")
         try write(dir + "/Other/x.pdf", "statement-septembeR")
         #expect(AskClaudeLooseFiles.sameFile(as: dir + "/Downloads/Statement.pdf", in: dir + "/Other", size: size,
                                              isCloudOnly: { _ in false }) == nil, "same size, other bytes")
         #expect(AskClaudeLooseFiles.sameFile(as: dir + "/Downloads/Statement.pdf", in: dir + "/Bank", size: size,
-                                             isCloudOnly: { $0.hasSuffix("Chase Sep.pdf") }) == nil, "a cloud-only file is never read")
+                                             isCloudOnly: { $0.hasSuffix("Hollis Sep.pdf") }) == nil, "a cloud-only file is never read")
     }
 
     /// The file itself under another spelling (iCloud's Documents is a link to ~/Documents) is

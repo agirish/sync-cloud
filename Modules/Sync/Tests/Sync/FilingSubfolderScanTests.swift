@@ -14,9 +14,9 @@ import EventsTestSupport
         let root = try makeCanonicalTempRoot(prefix: prefix)
         try writeBytes(root.appendingPathComponent("Documents/Finance/Statements/.keep"), bytes: 1)
         let inbox = root.appendingPathComponent("TODO")
-        try writeBytes(inbox.appendingPathComponent("Finance/Schwab/IRA 9312/2026/01. Jan 2026.pdf"), bytes: 64)
-        try writeBytes(inbox.appendingPathComponent("Finance/Schwab/IRA 9312/2026/02. Feb 2026.pdf"), bytes: 64)
-        try writeBytes(inbox.appendingPathComponent("Finance/Chase/Credit 3679/2026/01. Jan 2026.pdf"), bytes: 64)
+        try writeBytes(inbox.appendingPathComponent("Finance/Brookes/IRA 9312/2026/01. Jan 2026.pdf"), bytes: 64)
+        try writeBytes(inbox.appendingPathComponent("Finance/Brookes/IRA 9312/2026/02. Feb 2026.pdf"), bytes: 64)
+        try writeBytes(inbox.appendingPathComponent("Finance/Hollis/Credit 3679/2026/01. Jan 2026.pdf"), bytes: 64)
         // A package is one item, never a pile of files to file.
         try writeBytes(inbox.appendingPathComponent("Tools/Helper.app/Contents/Info.plist"), bytes: 64)
         // Finder leaves one in every folder it opens; it is not a loose file.
@@ -46,7 +46,7 @@ import EventsTestSupport
         #expect(q.files == 3, "the app package is not counted as files, got \(q.files)")
         #expect(q.folders == 2, "two year folders hold the files, got \(q.folders)")
         #expect(!q.atLeast && q.total == 4)
-        #expect(q.commonPath == ["Finance"] && q.largestGroups == ["Schwab", "Chase"] && q.otherGroups == 0,
+        #expect(q.commonPath == ["Finance"] && q.largestGroups == ["Brookes", "Hollis"] && q.otherGroups == 0,
                 "the largest bank first: \(q.commonPath) \(q.largestGroups)")
     }
 
@@ -64,11 +64,11 @@ import EventsTestSupport
         #expect(names == ["01. Jan 2026.pdf", "01. Jan 2026.pdf", "02. Feb 2026.pdf"],
                 "every statement below is a loose file, the package's contents are not: \(names)")
         #expect(m.filingScanReadSubfolders && !m.filingAlwaysScansSubfolders)
-        #expect(OrganizeScopeFilter.looseFileScanCovers(subject: inbox.path + "/Finance/Schwab", scannedFolder: inbox.path,
+        #expect(OrganizeScopeFilter.looseFileScanCovers(subject: inbox.path + "/Finance/Brookes", scannedFolder: inbox.path,
                                                         readSubfolders: true), "a scope below is covered")
-        let schwab = try #require(m.filingSuggestions.first { $0.filePath.contains("IRA 9312") })
-        #expect(FileSyncManager.sourceHint(forFile: schwab.filePath, scannedFolder: m.filingScanFolder)
-                == "Finance/Schwab/IRA 9312/2026")
+        let brookes = try #require(m.filingSuggestions.first { $0.filePath.contains("IRA 9312") })
+        #expect(FileSyncManager.sourceHint(forFile: brookes.filePath, scannedFolder: m.filingScanFolder)
+                == "Finance/Brookes/IRA 9312/2026")
 
         // Every new scan the user starts asks again; an automatic one keeps the answer.
         await userScan(m, inbox, into: documents)
@@ -199,15 +199,15 @@ import EventsTestSupport
     }
 
     @Test func theGroupsNameTheLargestFoldersBelowTheCommonPath() {
-        let parents = Array(repeating: "Finance/Schwab/IRA/2026", count: 3)
-            + Array(repeating: "Finance/Chase/Credit/2026", count: 2)
-            + ["Finance/Amex/Gold/2025", "Finance/Ally/2026", "Finance/Bank of America/2026", "Finance"]
+        let parents = Array(repeating: "Finance/Brookes/IRA/2026", count: 3)
+            + Array(repeating: "Finance/Hollis/Credit/2026", count: 2)
+            + ["Finance/Ardex/Gold/2025", "Finance/Allway/2026", "Finance/Bank of Westmark/2026", "Finance"]
         let g = FilingSubfolderQuestion.groups(parents)
         #expect(g.common == ["Finance"])
-        #expect(g.largest == ["Schwab", "Chase", "Ally"], "by count, then by name: \(g.largest)")
-        #expect(g.others == 2, "Amex and Bank of America; the file in Finance itself names no group")
-        let one = FilingSubfolderQuestion.groups(["Finance/Chase/2026", "Finance/Chase/2026"])
-        #expect(one.common == ["Finance", "Chase", "2026"] && one.largest.isEmpty && one.others == 0)
+        #expect(g.largest == ["Brookes", "Hollis", "Allway"], "by count, then by name: \(g.largest)")
+        #expect(g.others == 2, "Ardex and Bank of Westmark; the file in Finance itself names no group")
+        let one = FilingSubfolderQuestion.groups(["Finance/Hollis/2026", "Finance/Hollis/2026"])
+        #expect(one.common == ["Finance", "Hollis", "2026"] && one.largest.isEmpty && one.others == 0)
         let apart = FilingSubfolderQuestion.groups(["Finance/2026", "Medical/2026"])
         #expect(apart.common.isEmpty && apart.largest == ["Finance", "Medical"])
     }
@@ -221,17 +221,17 @@ import EventsTestSupport
                                fileCount: 1, subfolderCount: 1, axes: [:])
         }
         let profile = FolderProfile(profileId: "p", root: "/home/Documents", folders: [
-            "Finance/US/Investments/Charles Schwab": entry("Finance/US/Investments/Charles Schwab", .destination),
+            "Finance/US/Investments/Halden Brookes": entry("Finance/US/Investments/Halden Brookes", .destination),
             "Inbox Here": entry("Inbox Here", .inbox),
-            "Credit/Chase/TODO": entry("Credit/Chase/TODO", .destination, accepts: false),
-            "Credit/Chase/Closed": entry("Credit/Chase/Closed", .destination, accepts: false),
+            "Credit/Hollis/TODO": entry("Credit/Hollis/TODO", .destination, accepts: false),
+            "Credit/Hollis/Closed": entry("Credit/Hollis/Closed", .destination, accepts: false),
         ], personTokens: [])
         let eligible = { FileSyncManager.subfolderOfferEligible(folder: $0, profile: profile) }
-        #expect(!eligible("/home/Documents/Finance/US/Investments/Charles Schwab"), "a filed account folder")
+        #expect(!eligible("/home/Documents/Finance/US/Investments/Halden Brookes"), "a filed account folder")
         #expect(!eligible("/home/Documents"), "the survey root itself")
         #expect(eligible("/home/Documents/Inbox Here"), "the profile's inbox role")
-        #expect(!eligible("/home/Documents/Credit/Chase/Closed"), "refusing new files is not an inbox")
-        #expect(eligible("/home/Documents/Credit/Chase/TODO"), "the inbox name test")
+        #expect(!eligible("/home/Documents/Credit/Hollis/Closed"), "refusing new files is not an inbox")
+        #expect(eligible("/home/Documents/Credit/Hollis/TODO"), "the inbox name test")
         #expect(!eligible("/home"), "a folder holding the survey would make every filed file loose")
         #expect(!FileSyncManager.subfolderOfferEligible(folder: "/home/Docs", profile: nil, fileInto: "/home/Docs/Finance"),
                 "nor one holding File Into")

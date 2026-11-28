@@ -23,7 +23,7 @@ extension VaultReading {
     }
 
     static let accountKinds: [AccountKind] = [
-        // A plan's number for its member: Delta Dental's enrollee, Kaiser's health record number.
+        // A plan's number for its member: Delta Dental's enrollee, Corvane's health record number.
         AccountKind(name: "Member ID", labels: ["member id", "member number", "member no", "member #",
                                                 "subscriber id", "subscriber number", "subscriber no", "enrollee id",
                                                 "patient id", "health record number", "health record no",
@@ -125,7 +125,7 @@ extension VaultReading {
     }
 
     /// A VIN beside its label, even with more printed after it on the line ("1HGCM82633A004352
-    /// 2019 HONDA" on a registration): its first seventeen letters and digits, when they check.
+    /// 2019 SUBARU" on a registration): its first seventeen letters and digits, when they check.
     static func vin(_ printed: String) -> String? {
         let letters = normalized(printed)
         guard letters.count >= 17 else { return nil }
@@ -264,7 +264,7 @@ extension VaultReading {
 
     /// Who issued the account, as the household's folders name it: the last folder below the
     /// area that is neither a year (or a year's folder, "2023 - Lindqvist"), a kind of paper, nor one
-    /// of the household's people ("EBMUD" in `Home/Utilities/EBMUD/2024`, "Twin Willow" in
+    /// of the household's people ("LVMUD" in `Home/Utilities/LVMUD/2024`, "Twin Willow" in
     /// `School/US/Twin Willow/Liv`, "Medical" in `Health/Medical/Sigrid/ID Cards`). With none,
     /// the folder just below the area ("Insurance" in `Home/Insurance/Policy`); nil when the paper
     /// sits in the area itself.

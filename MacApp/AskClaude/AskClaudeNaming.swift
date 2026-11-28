@@ -175,7 +175,7 @@ enum AskClaudeNaming {
         let month: Int
         @Guide(description: "That date’s day, 1 to 31, only for a payslip or a dated one-off such as a receipt. 0 otherwise.")
         let day: Int
-        @Guide(description: "Who issued it, as people say it: Ally, PG&E, Kaiser, City of Oakland. Never a full legal name or an address. Empty if unclear.")
+        @Guide(description: "Who issued it, as people say it: Allway, PV&E, Corvane, City of Fairhaven. Never a full legal name or an address. Empty if unclear.")
         let from: String
         @Guide(description: "What kind of document it is, in one to four words: 1099-INT, Statement, Bill, Lease, Earnings Statement. Empty if unclear.")
         let what: String

@@ -505,7 +505,7 @@ import Testing
     @Test func aShortMaskIsNotAnAccountNumber() {
         for masked in ["XX1234", "X-1234", "X12345", "xx-12345"] {
             #expect(VaultReading.accountNumber(masked) == nil, "\(masked)")
-            #expect(VaultAccountReadingTests.read(["Account Number: " + masked], at: "Home/Utilities/PG&E/2025/bill.pdf")
+            #expect(VaultAccountReadingTests.read(["Account Number: " + masked], at: "Home/Utilities/PV&E/2025/bill.pdf")
                 .isEmpty, "\(masked)")
         }
         // A prefix of letters is not a mask.

@@ -64,7 +64,7 @@ public struct StructureFinding: Equatable, Identifiable, Sendable {
     /// Which of two folders echoes the other: one kind's two sub-rules, so the card can say which
     /// shape it found (ROADMAP v5 §5.2).
     public enum EchoRelation: Equatable, Sendable {
-        /// A child restating its parent's name — `PG&E/PGE`.
+        /// A child restating its parent's name — `PV&E/PVE`.
         case parentChild
         /// Two siblings spelling one name differently — `Form W-2` beside `Form W2`.
         case sibling
@@ -160,7 +160,7 @@ public struct StructureFinding: Equatable, Identifiable, Sendable {
 /// - Axis values are not structure (``vocabulary(of:in:)``). Children named for a year, a
 ///   person, a jurisdiction or an inbox are dropped before siblings are compared: they recur and
 ///   differ legitimately. What survives is the role vocabulary, the part meant to agree. Left in,
-///   they would flag `Chase/Archive` (accounts ran for different years).
+///   they would flag `Hollis/Archive` (accounts ran for different years).
 /// - Difference is not divergence (``AgreementRule``). A family diverges only when two or more
 ///   groups of siblings each vouch for a different shape; one odd sibling out is drift. Without
 ///   this gate `Travel/Trips/United States` would score high, since Arizona holds Phoenix and
@@ -170,7 +170,7 @@ public struct StructureFinding: Equatable, Identifiable, Sendable {
 /// with three vouched schemes out of seventeen siblings, and the controls above quiet.
 ///
 /// Duplicated taxonomy is not detected here: same child names are usually a sign of health
-/// (Vanguard's two IRAs, Chase accounts foldered by year), and the real case needs content overlap.
+/// (Quillmark's two IRAs, Hollis accounts foldered by year), and the real case needs content overlap.
 /// ``StructureDuplicatedTaxonomy`` reads that from the duplicate scan (ROADMAP v5 §5.9).
 public enum StructureDivergence {
 

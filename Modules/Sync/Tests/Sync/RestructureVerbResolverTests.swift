@@ -77,8 +77,8 @@ import Testing
             in: [taxonomy], verb: .plan) == nil)
 
         let echo = StructureFinding(
-            kind: .echoName, family: "Home/PG&E", subject: "Home/PG&E/PGE",
-            detail: .echoName(counterpart: "Home/PG&E", relation: .parentChild))
+            kind: .echoName, family: "Home/PV&E", subject: "Home/PV&E/PVE",
+            detail: .echoName(counterpart: "Home/PV&E", relation: .parentChild))
         #expect(RestructureVerbResolver.offers(.plan, echo))
     }
 

@@ -78,10 +78,10 @@ import Testing
     }
 
     @Test func aFoldersLessonMovesAnAccountAndKeepsWhatItWasReadAs() throws {
-        let path = "/Vehicles/Tesla/2026/Receipt.pdf"
+        let path = "/Vehicles/Toyota/2026/Receipt.pdf"
         let folder = VaultKinds.lessonFolder(of: Self.root + path)
         let source = Self.source(finds: [Self.find("1234 5678 9012", .utilities, at: path),
-                                         Self.find("X1234567", .passport, holder: "Anna Maria Eriksson", at: "/Vehicles/Tesla/2026/scan.pdf")],
+                                         Self.find("X1234567", .passport, holder: "Anna Maria Eriksson", at: "/Vehicles/Toyota/2026/scan.pdf")],
                                  lessons: [folder: .builtIn(.loans)])
         let account = try Self.row(source, "1234 5678 9012")
         #expect(account.card == .builtIn(.loans))

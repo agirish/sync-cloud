@@ -30,10 +30,10 @@ import EventsTestSupport
     static func makeTree() throws -> (FileSyncManager, URL, URL, Reads, URL) {
         let root = try makeCanonicalTempRoot(prefix: "Resurvey")
         let docs = root.appendingPathComponent("Documents")
-        try write(docs.appendingPathComponent("Home/PG&E/2024/jan.pdf"), page("Pacific Gas and Electric"))
-        try write(docs.appendingPathComponent("Home/PG&E/2024/feb.pdf"), page("Pacific Gas and Electric"))
-        try write(docs.appendingPathComponent("Health/Kaiser/eob-1.pdf"), page("Kaiser Permanente cardiology"))
-        try write(docs.appendingPathComponent("Health/Kaiser/eob-2.pdf"), page("Kaiser Permanente cardiology"))
+        try write(docs.appendingPathComponent("Home/PV&E/2024/jan.pdf"), page("Pacific Valley Electric"))
+        try write(docs.appendingPathComponent("Home/PV&E/2024/feb.pdf"), page("Pacific Valley Electric"))
+        try write(docs.appendingPathComponent("Health/Corvane/eob-1.pdf"), page("Corvane Health cardiology"))
+        try write(docs.appendingPathComponent("Health/Corvane/eob-2.pdf"), page("Corvane Health cardiology"))
 
         let profiles = root.appendingPathComponent("profiles")
         let reads = Reads()
@@ -103,8 +103,8 @@ import EventsTestSupport
         try corrupt.write(to: corpusURL)
 
         // A new document appears, so the pass has something to read and every reason to write.
-        try Self.write(docs.appendingPathComponent("Home/PG&E/2024/mar.pdf"),
-                       Self.page("Pacific Gas and Electric"))
+        try Self.write(docs.appendingPathComponent("Home/PV&E/2024/mar.pdf"),
+                       Self.page("Pacific Valley Electric"))
         let report = await manager.resurveyFilingMemory(root: docs)
 
         #expect(report.changed == false, "the survey ran on a corpus it could not read")
@@ -141,8 +141,8 @@ import EventsTestSupport
         #expect((try? Data(contentsOf: corpusURL)) == nil, "fixture: the corpus was still readable")
 
         // A new document appears, so the pass has something to read and every reason to write.
-        try Self.write(docs.appendingPathComponent("Home/PG&E/2024/mar.pdf"),
-                       Self.page("Pacific Gas and Electric"))
+        try Self.write(docs.appendingPathComponent("Home/PV&E/2024/mar.pdf"),
+                       Self.page("Pacific Valley Electric"))
         let report = await manager.resurveyFilingMemory(root: docs)
 
         #expect(report.changed == false, "the survey ran on a corpus it could not open")
@@ -176,8 +176,8 @@ import EventsTestSupport
         try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: memoryURL.path)
         #expect((try? Data(contentsOf: memoryURL)) == nil, "fixture: the memory was still readable")
 
-        try Self.write(docs.appendingPathComponent("Home/PG&E/2024/mar.pdf"),
-                       Self.page("Pacific Gas and Electric"))
+        try Self.write(docs.appendingPathComponent("Home/PV&E/2024/mar.pdf"),
+                       Self.page("Pacific Valley Electric"))
         let report = await manager.resurveyFilingMemory(root: docs)
 
         #expect(report.changed == false, "the survey ran over a memory it could not read")
@@ -227,7 +227,7 @@ import EventsTestSupport
         let (manager, docs, profiles, _, root) = try Self.makeTree()
         defer { try? FileManager.default.removeItem(at: root) }
         _ = await manager.resurveyFilingMemory(root: docs)
-        try Self.write(docs.appendingPathComponent("Health/Kaiser/eob-3.pdf"), Self.page("Kaiser Permanente cardiology"))
+        try Self.write(docs.appendingPathComponent("Health/Corvane/eob-3.pdf"), Self.page("Corvane Health cardiology"))
 
         let hops = OSAllocatedUnfairLock<[Bool]>(initialState: [])
         let availability = OSAllocatedUnfairLock<[Bool]>(initialState: [])
@@ -258,9 +258,9 @@ import EventsTestSupport
         let fingerprint = manager.filingArtifactFingerprint
 
         // The user creates a folder in Finder and drops a bill into it.
-        try Self.write(docs.appendingPathComponent("Home/Xfinity/2026/march.pdf"),
-                       Self.page("Xfinity Comcast internet service"))
-        #expect(try #require(manager.filingMemory).folders["Home/Xfinity/2026"] == nil)
+        try Self.write(docs.appendingPathComponent("Home/Wavely/2026/march.pdf"),
+                       Self.page("Wavely Wavecast internet service"))
+        #expect(try #require(manager.filingMemory).folders["Home/Wavely/2026"] == nil)
         let report = await manager.resurveyFilingMemory(root: docs)
         #expect(report.changed)
         #expect(report.documentsRead == 1)
@@ -268,17 +268,17 @@ import EventsTestSupport
         #expect(manager.filingArtifactFingerprint?.isEmpty == false)
 
         let memory = try #require(manager.filingMemory)
-        let anchors = memory.folders["Home/Xfinity/2026"]?.anchors.map(\.token) ?? []
-        #expect(anchors.contains("xfinity"))
+        let anchors = memory.folders["Home/Wavely/2026"]?.anchors.map(\.token) ?? []
+        #expect(anchors.contains("wavely"))
 
         // The router, the consumer that matters, puts it first for the next one.
-        let index = FilingRouter.makeIndex(destinations: ["Home/PG&E/2024", "Health/Kaiser",
-                                                          "Home/Xfinity/2026"],
+        let index = FilingRouter.makeIndex(destinations: ["Home/PV&E/2024", "Health/Corvane",
+                                                          "Home/Wavely/2026"],
                                            profile: manager.filingFolderProfile, memory: memory)
         let ranking = FilingRouter.rank(fileName: "statement.pdf",
-                                        contentSnippet: Self.page("Xfinity Comcast internet service"),
+                                        contentSnippet: Self.page("Wavely Wavecast internet service"),
                                         index: index)
-        #expect(ranking.candidates.first?.relativePath == "Home/Xfinity/2026")
+        #expect(ranking.candidates.first?.relativePath == "Home/Wavely/2026")
     }
 
     // MARK: - What the survey says in the log
@@ -328,8 +328,8 @@ import EventsTestSupport
         _ = await manager.resurveyFilingMemory(root: docs)
         reads.reset()
 
-        try Self.write(docs.appendingPathComponent("Health/Kaiser/eob-3.pdf"),
-                       Self.page("Kaiser Permanente radiology"))
+        try Self.write(docs.appendingPathComponent("Health/Corvane/eob-3.pdf"),
+                       Self.page("Corvane Health radiology"))
         let report = await manager.resurveyFilingMemory(root: docs)
         #expect(report.documentsRead == 1)
         #expect(reads.paths.map { ($0 as NSString).lastPathComponent } == ["eob-3.pdf"])
@@ -342,8 +342,8 @@ import EventsTestSupport
         _ = await manager.resurveyFilingMemory(root: docs)
         reads.reset()
 
-        let from = docs.appendingPathComponent("Health/Kaiser/eob-1.pdf")
-        let to = docs.appendingPathComponent("Health/Kaiser/2024/eob-1.pdf")
+        let from = docs.appendingPathComponent("Health/Corvane/eob-1.pdf")
+        let to = docs.appendingPathComponent("Health/Corvane/2024/eob-1.pdf")
         try FileManager.default.createDirectory(at: to.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
         try FileManager.default.moveItem(at: from, to: to)
@@ -351,8 +351,8 @@ import EventsTestSupport
         let report = await manager.resurveyFilingMemory(root: docs)
         #expect(reads.paths.isEmpty)
         #expect(report.documentsRelocated == 1)
-        #expect(manager.filingMemory?.folders["Health/Kaiser/2024"]?.docs == 1)
-        #expect(manager.filingMemory?.folders["Health/Kaiser"]?.docs == 1)
+        #expect(manager.filingMemory?.folders["Health/Corvane/2024"]?.docs == 1)
+        #expect(manager.filingMemory?.folders["Health/Corvane"]?.docs == 1)
     }
 
     // MARK: - Not disturbing what it did not change
@@ -407,7 +407,7 @@ import EventsTestSupport
     @Test func anUnreadableDocumentIsNotReopenedOnEverySurvey() async throws {
         let (manager, docs, _, reads, root) = try Self.makeTree()
         defer { try? FileManager.default.removeItem(at: root) }
-        try Self.write(docs.appendingPathComponent("Health/Kaiser/scan.pdf"), "') ! ) ) ! A A @ A")
+        try Self.write(docs.appendingPathComponent("Health/Corvane/scan.pdf"), "') ! ) ) ! A A @ A")
         _ = await manager.resurveyFilingMemory(root: docs)
         #expect(reads.paths.contains { $0.hasSuffix("scan.pdf") })
 
@@ -423,7 +423,7 @@ import EventsTestSupport
     @Test func aDocumentThatYieldsNothingIsStillStamped() async throws {
         let (manager, docs, profiles, reads, root) = try Self.makeTree()
         defer { try? FileManager.default.removeItem(at: root) }
-        try Self.write(docs.appendingPathComponent("Health/Kaiser/imageonly.pdf"), "")
+        try Self.write(docs.appendingPathComponent("Health/Corvane/imageonly.pdf"), "")
         manager.filingSnippetExtractor = { path in
             reads.note(path)
             return path.hasSuffix("imageonly.pdf") ? nil : (try? String(contentsOfFile: path, encoding: .utf8))
@@ -445,8 +445,8 @@ import EventsTestSupport
     @Test func anUndownloadedDocumentIsSkippedRatherThanStampedBlank() async throws {
         let (manager, docs, _, reads, root) = try Self.makeTree()
         defer { try? FileManager.default.removeItem(at: root) }
-        try Self.write(docs.appendingPathComponent("Health/Kaiser/offloaded.pdf"),
-                       Self.page("Kaiser Permanente dermatology"))
+        try Self.write(docs.appendingPathComponent("Health/Corvane/offloaded.pdf"),
+                       Self.page("Corvane Health dermatology"))
         manager.filingDocumentIsAvailable = { !$0.hasSuffix("offloaded.pdf") }
 
         let first = await manager.resurveyFilingMemory(root: docs)
@@ -468,8 +468,8 @@ import EventsTestSupport
     @Test func aDocumentEvictedWhileTheSurveyReadsIsNotStampedBlank() async throws {
         let (manager, docs, profiles, reads, root) = try Self.makeTree()
         defer { try? FileManager.default.removeItem(at: root) }
-        try Self.write(docs.appendingPathComponent("Health/Kaiser/offloaded.pdf"),
-                       Self.page("Kaiser Permanente dermatology"))
+        try Self.write(docs.appendingPathComponent("Health/Corvane/offloaded.pdf"),
+                       Self.page("Corvane Health dermatology"))
 
         // Available when the batch is chosen, gone by the time its empty result is stamped.
         let asked = Reads()
@@ -582,8 +582,8 @@ import EventsTestSupport
         let corpusURL = profiles.appendingPathComponent("t/filing-corpus.json")
         let corpusBefore = try Data(contentsOf: corpusURL)
 
-        try Self.write(docs.appendingPathComponent("Home/PG&E/2024/mar.pdf"),
-                       Self.page("Pacific Gas and Electric"))
+        try Self.write(docs.appendingPathComponent("Home/PV&E/2024/mar.pdf"),
+                       Self.page("Pacific Valley Electric"))
         manager.restructureLandingInProgress = true
         defer { manager.restructureLandingInProgress = false }
         let report = await manager.resurveyFilingMemory(root: docs)
@@ -610,10 +610,10 @@ import EventsTestSupport
         #expect(learned.count == 4, "fixture: the profile's own folder has been surveyed")
 
         let elsewhere = docs.deletingLastPathComponent().appendingPathComponent("Elsewhere")
-        try Self.write(elsewhere.appendingPathComponent("Health/Kaiser/eob-1.pdf"), Self.page("Aetna dental claim"))
-        try Self.write(elsewhere.appendingPathComponent("Finance/Chase/statement.pdf"), Self.page("Chase checking"))
-        let added = docs.appendingPathComponent("Home/PG&E/2024/mar.pdf")
-        try Self.write(added, Self.page("Pacific Gas and Electric"))
+        try Self.write(elsewhere.appendingPathComponent("Health/Corvane/eob-1.pdf"), Self.page("Vestra dental claim"))
+        try Self.write(elsewhere.appendingPathComponent("Finance/Hollis/statement.pdf"), Self.page("Hollis checking"))
+        let added = docs.appendingPathComponent("Home/PV&E/2024/mar.pdf")
+        try Self.write(added, Self.page("Pacific Valley Electric"))
         reads.reset()
 
         let walk = handingOverItsWalk
@@ -624,7 +624,7 @@ import EventsTestSupport
                 "opened documents from the folder the pane shows: \(reads.paths)")
         #expect(reads.paths == [added.path], "the profile's own new document was not read")
         let corpus = try #require(FilingSurveyStore.corpus(id: "t", in: profiles))
-        #expect(Set(corpus.documents.keys) == learned.union(["Home/PG&E/2024/mar.pdf"]),
+        #expect(Set(corpus.documents.keys) == learned.union(["Home/PV&E/2024/mar.pdf"]),
                 "the corpus no longer describes the profile's folder")
         #expect(report.documentsDropped == 0)
         let memory = try Data(contentsOf: profiles.appendingPathComponent("t/filing-memory.json"))
@@ -644,14 +644,14 @@ import EventsTestSupport
         manager.filingFolderProfile = FolderProfile(profileId: "t", root: spelled, folders: [:],
                                                     personTokens: [])
         _ = await manager.resurveyFilingMemory(root: docs)
-        try Self.write(docs.appendingPathComponent("Home/PG&E/2024/mar.pdf"),
-                       Self.page("Pacific Gas and Electric"))
+        try Self.write(docs.appendingPathComponent("Home/PV&E/2024/mar.pdf"),
+                       Self.page("Pacific Valley Electric"))
         reads.reset()
 
         let report = await manager.resurveyFilingMemory(root: docs)
 
         #expect(report.documentsRead == 1)
-        #expect(reads.paths.count == 1 && reads.paths[0].hasSuffix("/Documents/Home/PG&E/2024/mar.pdf"))
+        #expect(reads.paths.count == 1 && reads.paths[0].hasSuffix("/Documents/Home/PV&E/2024/mar.pdf"))
         let corpus = try #require(FilingSurveyStore.corpus(id: "t", in: profiles))
         #expect(corpus.documents.count == 5)
     }
@@ -663,8 +663,8 @@ import EventsTestSupport
         let (manager, docs, _, reads, root) = try Self.makeTree()
         defer { try? FileManager.default.removeItem(at: root) }
         _ = await manager.resurveyFilingMemory(root: docs)
-        try Self.write(docs.appendingPathComponent("Home/PG&E/2024/mar.pdf"),
-                       Self.page("Pacific Gas and Electric"))
+        try Self.write(docs.appendingPathComponent("Home/PV&E/2024/mar.pdf"),
+                       Self.page("Pacific Valley Electric"))
         let walk = await FileSyncManager.buildTree(url: docs, sortOption: .name)
         manager.wholeTreeProbeBudget = 1
         var asked: LargeWalkPreflight?
@@ -675,7 +675,7 @@ import EventsTestSupport
 
         #expect(asked == nil, "the pass walked for itself instead of using the walk it was handed")
         #expect(report.documentsRead == 1)
-        #expect(reads.paths == [docs.appendingPathComponent("Home/PG&E/2024/mar.pdf").path])
+        #expect(reads.paths == [docs.appendingPathComponent("Home/PV&E/2024/mar.pdf").path])
     }
 
     /// A profile folder that has emptied is not taken at its word: readable and empty, it passes
@@ -723,8 +723,8 @@ import EventsTestSupport
                                                                from: Data(profileJSON.utf8))
         #expect(manager.filingFolderProfile?.root == readsAs,
                 "premise: every other reader of `root` still sees what it always did")
-        try Self.write(docs.appendingPathComponent("Home/PG&E/2024/mar.pdf"),
-                       Self.page("Pacific Gas and Electric"))
+        try Self.write(docs.appendingPathComponent("Home/PV&E/2024/mar.pdf"),
+                       Self.page("Pacific Valley Electric"))
         manager.wholeTreeProbeBudget = 1
         var asked: LargeWalkPreflight?
         manager.largeWalkConfirmer = { asked = $0; return false }

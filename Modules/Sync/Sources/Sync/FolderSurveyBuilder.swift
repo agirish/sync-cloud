@@ -36,7 +36,7 @@ public enum FolderSurveyBuilder {
     ///   - registry: the household, for the person axis and the `person-bucket` role. With nil, both
     ///     are absent rather than guessed.
     ///   - jurisdictionValues: the declared jurisdiction vocabulary (`US`, `IN`, …), since nothing in
-    ///     a name says `Singapore` is one and `Chase` isn't. Matched as a whole component,
+    ///     a name says `Singapore` is one and `Hollis` isn't. Matched as a whole component,
     ///     case-sensitively. Empty means the axis is never recorded.
     public static func build(tree: [FileNode], root: String, profileId: String,
                              registry: PersonRegistry?,
@@ -248,7 +248,7 @@ public enum FolderSurveyBuilder {
     ///
     /// **Not ``FilingRouter/tokenize``, and must not be unified with it**: through that tokenizer
     /// anchor agreement falls from near-total to about a third
-    /// (`theRoutersTokenizerWouldBeMuchWorseHere` measures it). It shatters `PG&E` and
+    /// (`theRoutersTokenizerWouldBeMuchWorseHere` measures it). It shatters `PV&E` and
     /// `parents-in-law`, keeps two-letter noise, and stops words folder names turn on. That one must
     /// match the memory builder byte for byte; this one lists what a folder is about.
     static func anchorWords(_ text: String) -> [String] {

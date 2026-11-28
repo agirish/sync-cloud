@@ -7,7 +7,7 @@ import Testing
 /// survives Learn Its Folders Again.
 @Suite @MainActor struct SourceDocumentReadingTests {
 
-    nonisolated private static let text = "chase bank statement account summary for the period ending march"
+    nonisolated private static let text = "hollis bank statement account summary for the period ending march"
 
     /// Thread-safe list of paths a closure saw.
     typealias Seen = LockedBox<[String]>

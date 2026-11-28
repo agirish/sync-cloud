@@ -6,7 +6,7 @@ import Testing
 @Suite struct FilingRuleTests {
 
     @Test func newRuleDefaultsToEnabled() {
-        let rule = FilingRule(tokens: ["tesla"], destinationPath: "/p/Vehicles/Tesla")
+        let rule = FilingRule(tokens: ["toyota"], destinationPath: "/p/Vehicles/Toyota")
         #expect(rule.enabled)
     }
 
@@ -19,8 +19,8 @@ import Testing
 
     // The stable id must not shift when a rule is disabled: forget and replace match on id.
     @Test func idIsIndependentOfEnabled() {
-        let on = FilingRule(tokens: ["tesla"], destinationPath: "/p/T", enabled: true)
-        let off = FilingRule(tokens: ["tesla"], destinationPath: "/p/T", enabled: false)
+        let on = FilingRule(tokens: ["toyota"], destinationPath: "/p/T", enabled: true)
+        let off = FilingRule(tokens: ["toyota"], destinationPath: "/p/T", enabled: false)
         #expect(on.id == off.id)
     }
 }

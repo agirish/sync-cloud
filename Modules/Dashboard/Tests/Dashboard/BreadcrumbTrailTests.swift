@@ -87,7 +87,7 @@ import Testing
         #expect(BreadcrumbTrail.compactItems(for: []).isEmpty)
         let one = BreadcrumbTrail.crumbs(forRelativePath: "Documents")
         #expect(BreadcrumbTrail.compactItems(for: one) == [.crumb(one[0])])
-        let deep = BreadcrumbTrail.crumbs(forRelativePath: "Documents/Finance/Chase/2020")
+        let deep = BreadcrumbTrail.crumbs(forRelativePath: "Documents/Finance/Hollis/2020")
         #expect(BreadcrumbTrail.compactItems(for: deep) == [.collapsed(Array(deep.prefix(3))), .crumb(deep[3])])
     }
 }

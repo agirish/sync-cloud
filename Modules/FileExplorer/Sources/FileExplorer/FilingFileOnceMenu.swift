@@ -45,7 +45,7 @@ enum FilingCopiesText {
         return name.contains(c.account.ending) ? name : name + " ••" + c.account.ending
     }
 
-    /// "Fidelity ••5442", "Fidelity", "statements", "everything", for a preference's row.
+    /// "Fairmont ••5442", "Fairmont", "statements", "everything", for a preference's row.
     static func label(_ scope: FilingPreference.Scope, copies: [FilingCopy]) -> String {
         // The bank as its folder spells it, else its name in title case: never the lower-case key.
         func bank(_ institution: String) -> String {

@@ -120,8 +120,8 @@ enum FilingSubfolderText {
         "Scan \(possessive(q.folderName)) subfolders\(q.looseFiles > 0 ? " too" : "")?"
     }
 
-    /// "1 file sits in TODO itself. 256 more are in 42 subfolders: Finance › Charles Schwab, Chase,
-    /// Bank of America and 6 more."
+    /// "1 file sits in TODO itself. 256 more are in 42 subfolders: Finance › Halden Brookes, Hollis,
+    /// Bank of Westmark and 6 more."
     static func message(_ q: FilingSubfolderQuestion) -> String {
         let name = q.folderName
         let here: String
@@ -140,7 +140,7 @@ enum FilingSubfolderText {
         return "\(here) \(below)\(whereabouts)."
     }
 
-    /// "Finance › Charles Schwab, Chase, Bank of America and 6 more", nil with nothing to name.
+    /// "Finance › Halden Brookes, Hollis, Bank of Westmark and 6 more", nil with nothing to name.
     static func groups(_ q: FilingSubfolderQuestion) -> String? {
         var names = q.largestGroups
         if q.otherGroups > 0 { names.append("\(q.otherGroups.formatted()) more") }

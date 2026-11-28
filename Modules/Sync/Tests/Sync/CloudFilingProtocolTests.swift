@@ -10,7 +10,7 @@ import Testing
     }
 
     @Test func requestBodyForcesTheStructuredToolAndCachesTheTaxonomy() throws {
-        let files = [file("/root/Downloads/Tesla Policy.pdf", snippet: "GEICO auto insurance"),
+        let files = [file("/root/Downloads/Toyota Policy.pdf", snippet: "CORVEX auto insurance"),
                      file("/root/Downloads/IMG_0007.pdf", snippet: "Pediatric visit summary for Son")]
         let body = CloudFilingProtocol.requestBody(model: "claude-haiku-4-5",
                                                    taxonomyFolders: ["Documents", "Documents/Vehicles"], files: files)
@@ -26,8 +26,8 @@ import Testing
         // read and leave the model guessing from the filename.
         let messages = try #require(body["messages"] as? [[String: Any]])
         let userText = try #require(messages.first?["content"] as? String)
-        #expect(userText.contains("Tesla Policy.pdf"))
-        #expect(userText.contains("GEICO auto insurance"))
+        #expect(userText.contains("Toyota Policy.pdf"))
+        #expect(userText.contains("CORVEX auto insurance"))
         #expect(userText.contains("Pediatric visit summary for Son"))
         #expect(JSONSerialization.isValidJSONObject(body))
     }
@@ -36,8 +36,8 @@ import Testing
     /// in step.
     @Test func theEstimatePricesEveryExcerptTheBodyActuallySends() throws {
         let folders = ["Documents", "Documents/Vehicles"]
-        let named = [file("/root/Downloads/Tesla Policy.pdf", snippet: String(repeating: "x", count: 800))]
-        let bare = [file("/root/Downloads/Tesla Policy.pdf")]
+        let named = [file("/root/Downloads/Toyota Policy.pdf", snippet: String(repeating: "x", count: 800))]
+        let bare = [file("/root/Downloads/Toyota Policy.pdf")]
         let withExcerpt = CloudFilingProtocol.estimateTokens(taxonomyFolders: folders, files: named).input
         let without = CloudFilingProtocol.estimateTokens(taxonomyFolders: folders, files: bare).input
         #expect(withExcerpt > without)
@@ -47,7 +47,7 @@ import Testing
     }
 
     @Test func requestBodyListsAvoidFoldersForReasks() throws {
-        let files = [FilingCandidateFile(filePath: "/r/a/tesla.pdf", fileName: "tesla.pdf", ext: "pdf",
+        let files = [FilingCandidateFile(filePath: "/r/a/toyota.pdf", fileName: "toyota.pdf", ext: "pdf",
                                          year: nil, contentSnippet: nil,
                                          excludedRelativePaths: ["Archive/Old", "Misc"])]
         let body = CloudFilingProtocol.requestBody(taxonomyFolders: ["Documents"], files: files)
@@ -56,7 +56,7 @@ import Testing
     }
 
     @Test func placementsMapIndicesBackToFilePaths() throws {
-        let files = [file("/root/a/Geico.pdf"), file("/root/a/scan.pdf"), file("/root/a/junk.bin", ext: "bin")]
+        let files = [file("/root/a/Corvex.pdf"), file("/root/a/scan.pdf"), file("/root/a/junk.bin", ext: "bin")]
         let placements: [[String: Any]] = [
             ["index": 0, "folder": "Finance/Insurance", "confidence": 92, "reason": "Auto insurance policy"],
             ["index": 1, "folder": "none", "confidence": 10, "reason": "Unclear"],
@@ -65,10 +65,10 @@ import Testing
 
         let verdicts = CloudFilingProtocol.verdicts(fromPlacements: placements, files: files)
         #expect(verdicts.count == 1)                                   // "none" and blank are dropped
-        let geico = try #require(verdicts["/root/a/Geico.pdf"])
-        #expect(geico.relativePath == "Finance/Insurance")
-        #expect(geico.confidence == .high)                             // 92 → high
-        #expect(geico.reason == "Auto insurance policy")
+        let corvex = try #require(verdicts["/root/a/Corvex.pdf"])
+        #expect(corvex.relativePath == "Finance/Insurance")
+        #expect(corvex.confidence == .high)                             // 92 → high
+        #expect(corvex.reason == "Auto insurance policy")
     }
 
     @Test func placementsIgnoreOutOfRangeIndices() {
@@ -117,7 +117,7 @@ import Testing
 
     @Test func preCallEstimatedCostIsPositiveForKnownModelAndNilForUnknown() throws {
         let taxonomy = ["Documents", "Finance/Insurance"]
-        let files = [file("/r/a.pdf", snippet: "GEICO auto insurance policy"),
+        let files = [file("/r/a.pdf", snippet: "CORVEX auto insurance policy"),
                      file("/r/IMG_0007.pdf", snippet: "Pediatric visit summary")]
         let haiku = try #require(CloudFilingProtocol.estimatedCostUSD(
             model: "claude-haiku-4-5", taxonomyFolders: taxonomy, files: files))

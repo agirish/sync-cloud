@@ -271,7 +271,7 @@ struct FolderSurveyGroundTruthTests {
 enum FolderSurveyGroundTruth {
 
     /// The jurisdiction vocabulary, written here rather than read out of the profile. Nothing in a
-    /// folder name says which names are jurisdictions (`Singapore` is one, `Chase` is not), and
+    /// folder name says which names are jurisdictions (`Singapore` is one, `Hollis` is not), and
     /// deriving the list from the entries being graded would make the test circular. This is what
     /// a user would declare for this tree.
     static let declaredJurisdictions: Set<String> = ["US", "IN", "Singapore"]

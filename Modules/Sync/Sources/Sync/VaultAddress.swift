@@ -20,7 +20,7 @@ public struct VaultAddress: Codable, Equatable, Hashable, Sendable {
         self.zip = zip
     }
 
-    /// One line, as forms and Copy take it: "2841 Larkspur Lane, Apt 6, San Jose, CA 95132".
+    /// One line, as forms and Copy take it: "2841 Larkspur Lane, Apt 6, San Marel, CA 95132".
     public var oneLine: String {
         ([street] + [unit].compactMap { $0 } + [city]).joined(separator: ", ") + ", \(state) \(zip)"
     }
@@ -77,7 +77,7 @@ extension VaultReading {
     /// The two-letter codes a city line may end with: the states, DC and Puerto Rico.
     static let postalStates: Set<String> = Set(usStates.values).union(["DC", "PR"])
 
-    /// "SAN JOSE, CA 95132-1234", "San Jose CA 95132": a city, a state and a ZIP, ending the line.
+    /// "SAN MAREL, CA 95132-1234", "San Marel CA 95132": a city, a state and a ZIP, ending the line.
     private static let cityLinePattern = try! NSRegularExpression(
         pattern: #"^\s*([A-Za-z][A-Za-z .'-]*?)\s*,?\s+([A-Za-z]{2})\.?\s+([0-9]{5})(?:\s*-?\s*[0-9]{4})?\s*$"#)
 

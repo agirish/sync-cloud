@@ -96,8 +96,8 @@ import Testing
     // MARK: The floor
 
     @Test func aDocumentThatSaysTooLittleGetsNoFingerprint() {
-        let thin = doc("recorded county of contra costa state of")
-        #expect(ContentFingerprint.tokens(in: "recorded county of contra costa state of").count
+        let thin = doc("recorded county of alder vista state of")
+        #expect(ContentFingerprint.tokens(in: "recorded county of alder vista state of").count
                 == ContentFingerprint.minimumTokens - 1)
         #expect(ContentFingerprint.digest(of: thin) == nil)
     }
@@ -114,8 +114,8 @@ import Testing
     }
 
     @Test func exactlyTheFloorIsEnough() {
-        let atFloor = doc("recorded county of contra costa state of california")
-        #expect(ContentFingerprint.tokens(in: "recorded county of contra costa state of california").count
+        let atFloor = doc("recorded county of alder vista state of california")
+        #expect(ContentFingerprint.tokens(in: "recorded county of alder vista state of california").count
                 == ContentFingerprint.minimumTokens)
         #expect(ContentFingerprint.digest(of: atFloor) != nil)
     }

@@ -130,11 +130,11 @@ import Testing
     /// tree row and the Restructure lens say the same number.
     @Test func aDivergentFamilyQuotesItsFinding() throws {
         let profile = Self.profile(folders: [
-            "Statements/Chase/Cards", "Statements/Chase/Loans",
-            "Statements/Amex/Cards", "Statements/Amex/Loans",
-            "Statements/Citi/Notices", "Statements/Citi/Summaries",
+            "Statements/Hollis/Cards", "Statements/Hollis/Loans",
+            "Statements/Ardex/Cards", "Statements/Ardex/Loans",
+            "Statements/Marlo/Notices", "Statements/Marlo/Summaries",
             "Statements/HSBC/Notices", "Statements/HSBC/Summaries",
-        ], files: ["Statements/Chase/2023/a.pdf"])
+        ], files: ["Statements/Hollis/2023/a.pdf"])
         let finding = try #require(FolderReading.shapeFindings(in: profile)["Statements"])
         #expect(Self.read("Statements", of: profile)
                 == "\(finding.memberCount) folders, \(finding.schemes.count) internal shapes")

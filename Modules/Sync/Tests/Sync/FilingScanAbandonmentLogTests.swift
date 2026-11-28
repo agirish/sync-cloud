@@ -26,7 +26,7 @@ import EventsTestSupport
         let root = try makeCanonicalTempRoot(prefix: "FilingAbandonComplete")
         defer { try? FileManager.default.removeItem(at: root) }
         try writeBytes(root.appendingPathComponent("Documents/Vehicles/.keep"), bytes: 1)
-        try writeBytes(root.appendingPathComponent("CompletesCleanly/Tesla Auto Policy.pdf"), bytes: 32)
+        try writeBytes(root.appendingPathComponent("CompletesCleanly/Toyota Auto Policy.pdf"), bytes: 32)
 
         let manager = FileSyncManager()
         await manager.findFilingSuggestions(folder: root.appendingPathComponent("CompletesCleanly"),
@@ -48,7 +48,7 @@ import EventsTestSupport
         let root = try makeCanonicalTempRoot(prefix: "FilingAbandonCancel")
         defer { try? FileManager.default.removeItem(at: root) }
         try writeBytes(root.appendingPathComponent("Documents/Vehicles/.keep"), bytes: 1)
-        try writeBytes(root.appendingPathComponent("CancelledMidScan/Tesla Auto Policy.pdf"), bytes: 32)
+        try writeBytes(root.appendingPathComponent("CancelledMidScan/Toyota Auto Policy.pdf"), bytes: 32)
 
         let manager = FileSyncManager()
         manager.startFindFilingSuggestions(folder: root.appendingPathComponent("CancelledMidScan"),
@@ -79,7 +79,7 @@ import EventsTestSupport
         defer { try? FileManager.default.removeItem(at: root) }
         try writeBytes(root.appendingPathComponent("Documents/Vehicles/.keep"), bytes: 1)
         let downloads = root.appendingPathComponent("AnnouncedThenCancelled")
-        try writeBytes(downloads.appendingPathComponent("Tesla Auto Policy.pdf"), bytes: 32)
+        try writeBytes(downloads.appendingPathComponent("Toyota Auto Policy.pdf"), bytes: 32)
 
         let manager = FileSyncManager()
         let defaults = ScratchDefaults("filingAbandonAutoRescan")
@@ -109,7 +109,7 @@ import EventsTestSupport
         let log = LogCapture()
         let root = try makeCanonicalTempRoot(prefix: "FilingAbandonGuard")
         defer { try? FileManager.default.removeItem(at: root) }
-        try writeBytes(root.appendingPathComponent("AlreadyRunning/Tesla Auto Policy.pdf"), bytes: 32)
+        try writeBytes(root.appendingPathComponent("AlreadyRunning/Toyota Auto Policy.pdf"), bytes: 32)
 
         let manager = FileSyncManager()
         manager.isSuggestingFiles = true

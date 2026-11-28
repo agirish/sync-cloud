@@ -115,9 +115,9 @@ import Sync
     }
 
     @Test func automationsFreeTextFindsRulesByConditionAndDestination() {
-        let item = rule("DetailedBill", conditions: [.contentContains("t-mobile")],
-                        destination: "Home/Utilities/T-Mobile/2026")
-        #expect(AutomationSearch.parse("t-mobile").matches(item))   // condition AND destination
+        let item = rule("DetailedBill", conditions: [.contentContains("q-mobile")],
+                        destination: "Home/Utilities/Q-Mobile/2026")
+        #expect(AutomationSearch.parse("q-mobile").matches(item))   // condition AND destination
         #expect(AutomationSearch.parse("utilities").matches(item))  // destination only
         #expect(AutomationSearch.parse("detailed").matches(item))   // name only
         #expect(!AutomationSearch.parse("verizon").matches(item))

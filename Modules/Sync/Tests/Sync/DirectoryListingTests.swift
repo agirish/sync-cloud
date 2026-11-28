@@ -379,8 +379,8 @@ import Testing
         let base = try makeCanonicalTempRoot(prefix: "DirListSymlinkDeep")
         defer { try? FileManager.default.removeItem(at: base) }
         let target = base.appendingPathComponent("target")
-        try makeDir(target.appendingPathComponent("Medical/Kaiser"))
-        try Data("x".utf8).write(to: target.appendingPathComponent("Medical/Kaiser/card.pdf"))
+        try makeDir(target.appendingPathComponent("Medical/Corvane"))
+        try Data("x".utf8).write(to: target.appendingPathComponent("Medical/Corvane/card.pdf"))
         let link = base.appendingPathComponent("link")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
 
@@ -390,7 +390,7 @@ import Testing
         let relatives = listing.urls
             .map { $0.path.replacingOccurrences(of: link.path + "/", with: "") }
             .sorted()
-        #expect(relatives == ["Medical", "Medical/Kaiser", "Medical/Kaiser/card.pdf"],
+        #expect(relatives == ["Medical", "Medical/Corvane", "Medical/Corvane/card.pdf"],
                 "recursive entries must be re-spelled under the link, got \(listing.urls.map(\.path))")
     }
 

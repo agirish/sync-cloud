@@ -34,8 +34,8 @@ import Foundation
 
     @Test func thePartitionIsTotalAndSectionsVanishAtZero() {
         let plans = [
-            plan("Finance/IN/SBI/2019", steps: [step(.tidied)]),
-            plan("Finance/IN/SBI/2020", steps: [step(.tidied)]),
+            plan("Finance/IN/SQI/2019", steps: [step(.tidied)]),
+            plan("Finance/IN/SQI/2020", steps: [step(.tidied)]),
             plan("Scans/Daughter", steps: [step(.placed)]),
             plan("Health/Records", steps: [], skips: [RenameSkip(path: "/y", fileName: "y", reason: "r")]),
         ]
@@ -52,14 +52,14 @@ import Foundation
     /// grouping layer; anything else scatters a directory's folders through the section.
     @Test func foldersFollowPathOrderWithSiblingsAdjacent() {
         let plans = [
-            plan("Finance/US/eTrade/2015", steps: [step(.tidied)]),
-            plan("Finance/IN/SBI/2020", steps: [step(.tidied)]),
-            plan("Finance/IN/SBI/2019", steps: [step(.tidied)]),
+            plan("Finance/US/eVest/2015", steps: [step(.tidied)]),
+            plan("Finance/IN/SQI/2020", steps: [step(.tidied)]),
+            plan("Finance/IN/SQI/2019", steps: [step(.tidied)]),
         ]
         let pad = RenameCategories.sections(plans).first { $0.category == .tidy }!
-        #expect(pad.plans.map(\.relativePath) == ["Finance/IN/SBI/2019",
-                                                 "Finance/IN/SBI/2020",
-                                                 "Finance/US/eTrade/2015"])
+        #expect(pad.plans.map(\.relativePath) == ["Finance/IN/SQI/2019",
+                                                 "Finance/IN/SQI/2020",
+                                                 "Finance/US/eVest/2015"])
     }
 
     @Test func theKindCountClaimsOnlyItsOwnKind() {

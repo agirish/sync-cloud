@@ -300,7 +300,7 @@ extension VaultReading {
     }
 
     /// The address whose city line is `index`'s, or that `index` holds whole on one line
-    /// ("Address: 2841 Larkspur Ln, San Jose, CA 95132"), with the street's line and the words
+    /// ("Address: 2841 Larkspur Ln, San Marel, CA 95132"), with the street's line and the words
     /// printed before its house number.
     private static func addressBlock(endingAt index: Int, in lines: [ContactLine])
         -> (address: VaultAddress, street: Int, label: String)? {
@@ -326,7 +326,7 @@ extension VaultReading {
         return (String(line[..<digit]), String(line[digit...]))
     }
 
-    /// "2841 Larkspur Ln, Apt 6, San Jose, CA 95132": a street, perhaps a unit, a city, a state
+    /// "2841 Larkspur Ln, Apt 6, San Marel, CA 95132": a street, perhaps a unit, a city, a state
     /// and a ZIP, parted by commas.
     static func oneLineAddress(_ text: String) -> VaultAddress? {
         let parts = text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -428,7 +428,7 @@ extension VaultReading {
     /// Words that mark an address as one they have left.
     static let pastWords: Set<String> = ["old", "previous", "former", "prior", "past"]
 
-    /// "Old Address: 12 Elm St", "Previous Address: 12 Elm St, Oakland, CA 94607".
+    /// "Old Address: 12 Elm St", "Previous Address: 12 Elm St, Fairhaven, CA 94999".
     private static func isPastAddressLine(_ text: String) -> Bool {
         let (label, rest) = labelSplit(text)
         let words = PersonRegistry.words(label)

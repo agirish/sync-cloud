@@ -30,7 +30,7 @@ import Testing
 
     /// Text that survives `FilingSurvey.isDecodable`: enough ordinary words not to read as glyph
     /// soup, as a short "abc" fixture would.
-    private let readableText = "chase bank statement account summary for the period ending march"
+    private let readableText = "hollis bank statement account summary for the period ending march"
 
     /// A mutable clock and counter the closures can share. `@unchecked Sendable` with a lock, since
     /// the environment's closures are `@Sendable` and the actor calls them from its own isolation.
@@ -115,14 +115,14 @@ import Testing
     @Test func tokensAreDerivedAndSalted() async {
         let recorder = Recorder()
         let paths = plan(1)
-        let page = "chase bank statement for the account ending march with invoice ACCT99182 total due"
+        let page = "hollis bank statement for the account ending march with invoice ACCT99182 total due"
         let run = DocumentSurveyRun(profileId: "p", root: root, salt: "abcd", plan: paths,
                                     stamps: stamps(for: paths),
                                     environment: environment(recorder, text: page))
         let report = await run.run()
 
         let doc = report.read[paths[0]]
-        #expect(doc?.anchors.contains("chase") == true, "ordinary words are kept as themselves")
+        #expect(doc?.anchors.contains("hollis") == true, "ordinary words are kept as themselves")
         #expect(doc?.anchors.contains("acct99182") == false,
                 "a digit-bearing token was kept as a readable anchor")
         #expect(doc?.idHashes.count == 1, "the digit-bearing token was not hashed")
@@ -132,7 +132,7 @@ import Testing
     /// Two runs over the same page under different salts produce different hashes. That is why
     /// `resumes(profileId:rootPath:salt:)` refuses a cross-salt resume.
     @Test func aDifferentSaltProducesDifferentHashes() async {
-        let page = "chase bank statement for the account ending march with invoice ACCT99182 total due"
+        let page = "hollis bank statement for the account ending march with invoice ACCT99182 total due"
         func hashes(salt: String) async -> [String] {
             let paths = plan(1)
             let run = DocumentSurveyRun(profileId: "p", root: root, salt: salt, plan: paths,

@@ -84,7 +84,7 @@ public struct FilingMemoryToken: Sendable, Equatable {
 // MARK: - Decoding the on-disk shape
 
 extension FilingMemoryToken: Decodable {
-    /// Stored as a positional array `["kaiser", 3.9, 0.85]`, because across tens of thousands of
+    /// Stored as a positional array `["corvane", 3.9, 0.85]`, because across tens of thousands of
     /// tokens the key names would be a third of the file. The third element (document share) is
     /// optional: an artifact without it decodes with `nil`, which is why the proposer has a
     /// family-agreement fallback.
@@ -124,7 +124,7 @@ extension FilingMemory: Decodable {
 // MARK: - Writing it back
 
 extension FilingMemoryToken: Encodable {
-    /// The same positional array the reader expects: `["kaiser", 3.9, 0.85]`. **Write the third
+    /// The same positional array the reader expects: `["corvane", 3.9, 0.85]`. **Write the third
     /// element whenever it is known.** It is optional by position, so a file without it still
     /// decodes and silently sends ``AutomationRuleProposer`` back to keying rules on the rarest
     /// word rather than the recurring one.

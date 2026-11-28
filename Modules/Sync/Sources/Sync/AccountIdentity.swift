@@ -105,7 +105,7 @@ public struct DocumentFacts: Sendable, Equatable {
         func add(_ raw: String, at location: Int, labelled: Bool) {
             let masked = raw.contains(where: { "Xx*•".contains($0) })
             let digits = raw.filter(\.isNumber)
-            // A masked ending that reads like a year (`**** 1917`) is still an ending.
+            // A masked ending that reads like a year (`**** 1946`) is still an ending.
             guard digits.count >= 3, masked || !isYear(digits), !seen.contains(digits) else { return }
             // A routing number is printed with its label; an unlabelled nine digits may well be the
             // account's own.
@@ -191,7 +191,7 @@ public struct DocumentFacts: Sendable, Equatable {
 
     /// The numbers to match an account by: the labelled ones when the page has any, since a page
     /// that names its own account number and also a masked one is naming that other account in
-    /// passing (`transfer to DISCOVER BANK SAV account ******4824`).
+    /// passing (`transfer to WAYFARE BANK SAV account ******4824`).
     var matchingNumbers: [OwnNumber] {
         let labelled = ownNumbers.filter(\.labelled)
         return labelled.isEmpty ? ownNumbers : labelled
@@ -230,7 +230,7 @@ public struct DocumentFacts: Sendable, Equatable {
         if namesItselfATaxForm(String(lower.prefix(300))) { return .taxForm }
         let statement = matches(statementWordsRE, lower) || matches(rangeRE, lower) || matches(monthDayRangeRE, lower)
         if statement { return .statement }
-        // A page printing what it opened and closed at (Apple Card names neither a period nor a
+        // A page printing what it opened and closed at (Pippin Card names neither a period nor a
         // closing date: `Dec 1 — Dec 31, 2025`, `Previous Total Balance`, `Total Balance`).
         let balances = BalanceChain.balances(in: lower)
         if !balances.opening.isEmpty, !balances.closing.isEmpty { return .statement }
@@ -415,11 +415,11 @@ public struct AccountIndex: Sendable {
         public let root: String
         /// Endings that identify it: the digit runs of its own name, or endings learned.
         public let identities: [String]
-        /// The institution's normalized name (`charles schwab`), merged across categories.
+        /// The institution's normalized name (`halden brookes`), merged across categories.
         public let institution: String
-        /// The institution folder's own name, for display (`Charles Schwab`, `HDFC Bank`).
+        /// The institution folder's own name, for display (`Halden Brookes`, `HKMC Bank`).
         public var institutionName: String = ""
-        /// Under an archive folder (`…/Charles Schwab/Archive/Roth IRA Automated 2912`).
+        /// Under an archive folder (`…/Halden Brookes/Archive/Roth IRA Automated 2912`).
         public let archived: Bool
     }
 
@@ -494,7 +494,7 @@ public struct AccountIndex: Sendable {
             if !rel.isEmpty, !isInbox(rel) {
                 let digits = accountDigits(inFolderNamed: node.name)
                 // The highest such folder is the account; below it are its years. Unless a folder
-                // below carries account digits of its own (`401k/Fidelity 4847`): then this one is
+                // below carries account digits of its own (`401k/Fairmont 4847`): then this one is
                 // a category, and the accounts are below it.
                 if !digits.isEmpty, StatementFamily.hasRegularFamily(below: node) || isNewAccountFolder(node, siblings: siblings),
                    !Self.hasNamedAccountBelow(node) {
@@ -522,13 +522,13 @@ public struct AccountIndex: Sendable {
         var categoryWords: [String: Set<String>] = [:]
         var flatWords: [String: Set<String>] = [:]
         for (path, digits) in named {
-            // A flat tree names the bank in the account folder itself (`Chase Checking 1234`):
+            // A flat tree names the bank in the account folder itself (`Hollis Checking 1234`):
             // its own words, less the generic ones (`checking`), when no bank folder is above it
             // or the only one is a top-level category (`Finance`).
             let leaf = (path as NSString).lastPathComponent
             let ownWords = words(leaf).filter { !$0.contains(where: \.isNumber) && !generic.contains($0) && !stopWords.contains($0) && $0.count >= 3 }
             let found = institutionFolder(of: path, isArchived: isArchived)
-            // No bank folder above it at all (`Documents/Chase Checking 1234`): its own words.
+            // No bank folder above it at all (`Documents/Hollis Checking 1234`): its own words.
             if !ownWords.isEmpty, found == nil {
                 let name = ownWords.joined(separator: " ")
                 var account = Account(root: path, identities: digits, institution: name, archived: false)
@@ -537,8 +537,8 @@ public struct AccountIndex: Sendable {
                 categoryWords[name, default: []].formUnion(path.split(separator: "/").dropLast().flatMap { words(String($0)) })
                 continue
             }
-            // Only a top-level folder above it (`Finance/Chase Checking 1234`, or a bank at the top,
-            // `Chase/Sapphire Reserve 1234`): which is the bank, the page decides. The folder stays
+            // Only a top-level folder above it (`Finance/Hollis Checking 1234`, or a bank at the top,
+            // `Hollis/Sapphire Reserve 1234`): which is the bank, the page decides. The folder stays
             // the account's bank, and the account folder's own words name it too.
             let leafWords = words(leaf).filter { !$0.contains(where: \.isNumber) }
             if !ownWords.isEmpty, let (top, archived) = found, !top.contains("/"), leafWords.count >= 2 {
@@ -584,7 +584,7 @@ public struct AccountIndex: Sendable {
             let path = parts.joined(separator: "/")
             if isArchiveName(last) || isArchived(path) { archived = true; parts.removeLast(); continue }
             if last.contains(where: \.isNumber) { parts.removeLast(); continue }
-            // Archived anywhere above, too (`HDFC Bank/Archive/HDFC Forex/HDFC Forex 9754`).
+            // Archived anywhere above, too (`HKMC Bank/Archive/HKMC Forex/HKMC Forex 9754`).
             let above = parts.dropLast()
             let archivedAbove = above.contains(where: isArchiveName)
                 || (1...max(1, above.count)).contains { isArchived(above.prefix($0).joined(separator: "/")) }
@@ -810,8 +810,8 @@ extension AccountIndex {
         public let file: String
     }
 
-    /// Folders holding statements but no digits to name an account by (`Credit Accounts/Citi`,
-    /// `Investments/Fidelity/Statements`, `Investments/ScholarShare`): the highest folder with a
+    /// Folders holding statements but no digits to name an account by (`Credit Accounts/Marlo`,
+    /// `Investments/Fairmont/Statements`, `Investments/ScholarPath`): the highest folder with a
     /// regular statement family that neither holds nor sits inside a named account, and isn't an
     /// inbox. For each, the newest two statements of each of its families, at most `perFolder` files
     /// and `limit` in all: what a few filed statements print is what identifies the account.
@@ -879,12 +879,12 @@ extension AccountIndex {
             guard root.hasPrefix(candidate) || candidate.hasPrefix(root), !root.isEmpty else { continue }
             let segments = root.split(separator: "/").map(String.init)
             // The bank its own statements name, when it is one the tree already knows (a
-            // `Home/Mortgage/Statements` of Chase statements is Chase's)...
+            // `Home/Mortgage/Statements` of Hollis statements is Hollis's)...
             var institution: String?
             // A bank the tree knows, named by these pages: by most of them, or by any when it is
             // the only one any of them names (a mortgage page names its servicer once, low down).
             // Read from the header first; when it names none, from the rest of page 1, where a
-            // mortgage statement names its servicer (`JPMorgan Chase Bank`) near the 1,000th
+            // mortgage statement names its servicer (`Hollis Morgan Bank`) near the 1,000th
             // character. Judged on the header alone, that one line fell in or out of range from
             // page to page, and the account was learned as the bank one run and `Mortgage` the next.
             func naming(_ text: (DocumentFacts) -> String) -> (named: [String], known: [String]) {
@@ -898,16 +898,16 @@ extension AccountIndex {
             if named.isEmpty { (named, known) = naming(\.text) }
             if known.count == 1 { institution = known[0] } else if known.isEmpty, named.count == 1 { institution = named[0] }
             // ...else the deepest segment of its path the headers name, skipping words common to
-            // many folder names (`Statements`, a household name): `Citi`, `ScholarShare`. When no
-            // header names one, the rest of page 1: a ScholarShare 529 statement names its plan
+            // many folder names (`Statements`, a household name): `Marlo`, `ScholarPath`. When no
+            // header names one, the rest of page 1: a ScholarPath 529 statement names its plan
             // only in a footnote, while its header's boilerplate says "your investments".
             for read in [\DocumentFacts.header, \DocumentFacts.text] where institution == nil {
                 for (i, seg) in segments.enumerated().reversed() {
                     // Not the top level of a deep path: that is a category (`Investments`). In a
-                    // shallow one (`Citi/Statements`) it is the bank.
+                    // shallow one (`Marlo/Statements`) it is the bank.
                     guard i > 0 || segments.count <= 2, !AccountIndex.isArchiveName(seg), !seg.contains(where: { $0.isNumber }) else { continue }
                     // Nor a folder holding another account: that is a category too, at any depth
-                    // (`Finance/US/Investments` over Schwab's and Fidelity's).
+                    // (`Finance/US/Investments` over Brookes's and Fairmont's).
                     let prefix = segments[...i].joined(separator: "/") + "/"
                     guard !accounts.contains(where: { $0.root.hasPrefix(prefix) }) else { continue }
                     let words = AccountIndex.words(seg).filter {

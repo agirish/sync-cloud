@@ -189,7 +189,7 @@ enum HealthLane {
         return "\(n). \(dayLabel(d)) - \(label)" + (ext.isEmpty ? "" : "." + ext)
     }
 
-    /// `Kaiser EOB - Dec 2 2025`, when the page names the issuer.
+    /// `Corvane EOB - Dec 9 2025`, when the page names the issuer.
     static func insuranceName(_ kind: Kind, issuer: String, date d: DocumentFacts.Period, ext: String) -> String {
         let doc: String
         switch kind {

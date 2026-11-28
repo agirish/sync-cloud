@@ -12,14 +12,14 @@ import Foundation
 
     @Test func theStandingRemovalTrashesEveryTickedPathInOrder() throws {
         let manifest = try #require(RestructureRemoval.manifest(
-            paths: ["Travel/2019", "Finance/IN/SBI NRE/2013-2014"],
+            paths: ["Travel/2019", "Finance/IN/SQI NRE/2013-2014"],
             family: ".", origin: .standing, profileId: "p", createdAt: Self.stamp))
         #expect(manifest.schemaVersion == RestructureManifest.currentSchema)
         #expect(manifest.kind == .deadWeight)
         #expect(manifest.manifestId == "removal-standing-\(Self.stamp)")
         #expect(manifest.actions.map(\.action) == [.removeEmptyDir, .removeEmptyDir])
         #expect(manifest.actions.map(\.src) == ["Travel/2019",
-                                                "Finance/IN/SBI NRE/2013-2014"],
+                                                "Finance/IN/SQI NRE/2013-2014"],
                 "the ticked order is the run order — the engine re-probes each in turn")
         #expect(manifest.actions.allSatisfy { $0.dst == nil })
         #expect(manifest.actions.allSatisfy { $0.evidence?.isEmpty == false },
@@ -89,7 +89,7 @@ import Foundation
         (["Travel/2019"], "Travel"),
         (["Finance/IN/A/2013", "Finance/IN/B/2019"], "Finance/IN"),
         (["Travel/2019", "Travel/2020"], "Travel"),
-        (["Travel/2019", "Finance/IN/SBI NRE/2013-2014"], "."),
+        (["Travel/2019", "Finance/IN/SQI NRE/2013-2014"], "."),
         (["Archive"], "."),
         ([], "."),
         (["Finance/IN/2019", "Finance/INbox/2019"], "Finance"),

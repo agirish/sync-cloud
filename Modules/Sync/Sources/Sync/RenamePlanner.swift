@@ -13,10 +13,10 @@ public enum SlotGranularity: Sendable, Equatable {
 
 /// How a folder numbers its slots.
 public enum OrdinalScheme: String, Sendable, Equatable {
-    /// The ordinal is the file's position among its siblings in date order. `HDFC Credit/2010` runs
+    /// The ordinal is the file's position among its siblings in date order. `HKMC Credit/2010` runs
     /// `01. Apr · 02. Jul · 03. Sep · …`: Jul is the second file, not the seventh month.
     case position
-    /// The ordinal is the calendar month number. `PG&E/2021` runs `03. Mar … 11. Nov`, so March
+    /// The ordinal is the calendar month number. `PV&E/2021` runs `03. Mar … 11. Nov`, so March
     /// keeps slot 3 with slots 1 and 2 standing empty.
     case monthNumber
 }
@@ -180,7 +180,7 @@ public enum RenamePlanner {
         var steps: [RenameStep] = []
         var skips: [RenameSkip] = []
 
-        // Ordinals are assigned per extension: `Apple Card/2022` holds a `.csv` and a `.pdf` for
+        // Ordinals are assigned per extension: `Pippin Card/2022` holds a `.csv` and a `.pdf` for
         // every month, each pair sharing one ordinal. Numbered as one list, all would be
         // renumbered.
         let groups = Dictionary(grouping: all) { ($0.name as NSString).pathExtension.lowercased() }
@@ -269,7 +269,7 @@ public enum RenamePlanner {
     ///
     /// An inbox is the one place a correct rename is wrong. The filing engine routes on the
     /// filename, and the house convention drops exactly those tokens: `ATTBill_1897_Feb2022.pdf`
-    /// carries `attbill`, which sends it to `Home/Utilities/AT&T`, while `02. Feb 2022.pdf` carries
+    /// carries `attbill`, which sends it to `Home/Utilities/AB&T`, while `02. Feb 2022.pdf` carries
     /// only `feb`. Renaming there destroys the evidence the move depends on, and the destination
     /// names it again anyway.
     ///

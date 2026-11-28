@@ -4,7 +4,7 @@ import Foundation
 /// `destinationPath`. `FilingEngine.rule(forFileNamed:contentTokens:filedInto:)` derives one from a
 /// correction, and `rememberAutomationRule` saves it as an automation. Matching is a subset test
 /// over filename and content tokens; rules stay small and distinctive (often one anchor like
-/// "tesla") so they generalize without firing on common words.
+/// "toyota") so they generalize without firing on common words.
 ///
 /// No longer stored: builds 2.1 through 7.0 converted the old `tidyFilingRules` store into
 /// automations at launch.

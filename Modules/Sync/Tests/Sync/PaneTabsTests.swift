@@ -891,8 +891,8 @@ import Events
     /// `combinedRelativePath` as the scope with no stack would flatten the tab at creation, and
     /// save and restore would keep it flat.
     @Test func openingHereKeepsThePanesOwnColumnCut() {
-        let stack = PaneBrowsePath(components: ["Health", "Medical", "Included Health", "Expert Opinions"])
-        let cut = PaneTabOpening.location(of: "Health/Medical/Included Health/Expert Opinions",
+        let stack = PaneBrowsePath(components: ["Health", "Medical", "Brightway Health", "Expert Opinions"])
+        let cut = PaneTabOpening.location(of: "Health/Medical/Brightway Health/Expert Opinions",
                                           openedFromScope: "")
         #expect(cut.scope == "", "the whole location became scope, which draws exactly one column")
         #expect(cut.stack == stack)
@@ -902,8 +902,8 @@ import Events
     /// With the pane's scope not the root: opening here, scope deep and a shallow stack on top,
     /// shows the cut is the pane's, not a fixed one; Open in New Tab on a folder under the pane
     /// keeps the scope and puts the rest in the stack, so the new tab has the ancestor columns.
-    @Test(arguments: [("Health/Medical/Included Health", ["Medical", "Included Health"]),
-                      ("Health/Medical/Included Health/Expert Opinions", ["Medical", "Included Health", "Expert Opinions"])])
+    @Test(arguments: [("Health/Medical/Brightway Health", ["Medical", "Brightway Health"]),
+                      ("Health/Medical/Brightway Health/Expert Opinions", ["Medical", "Brightway Health", "Expert Opinions"])])
     func openingUnderAScopeThatIsNotTheRootKeepsTheScope(target: String, stack: [String]) {
         let cut = PaneTabOpening.location(of: target, openedFromScope: "Health")
         #expect(cut.scope == "Health")

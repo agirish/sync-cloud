@@ -15651,7 +15651,7 @@ above, 2026-11-15: panel=0 on every line).
 ## To File prefers a live folder over its archived twin — prompt rule recorded, twin main only
 
 2026-11-15, for v7.2. On `main`, a To File home picked inside an archive (`Home/Archive/Old House/
-Utilities/PG&E`, statements to 2021) gives way to its live twin outside it (`Home/Utilities/PG&E`,
+Utilities/PV&E`, statements to 2021) gives way to its live twin outside it (`Home/Utilities/PV&E`,
 statements since), unless his own rule or an account's number chose it; the folder list Claude
 picks from carries each archived folder's live twin too. It mends picks of `main`'s
 statement-filing passes, which the lines lack; their cards have no such step and keep whatever
@@ -15679,9 +15679,9 @@ for l in v6.x v5.x v4.x v3.x v2.x; do printf '%-5s accounts=%s cloud=%s on-devic
 
 2026-11-15, for v7.2. On `main`, the account phase of To File reads a statement's bank from the rest
 of page 1 when its header names none, both when learning an account named without digits (a
-ScholarShare 529 had been learned as `Investments`) and when matching one; a number no folder holds
+ScholarPath 529 had been learned as `Investments`) and when matching one; a number no folder holds
 goes to the bank's folder, or the folder there of the person the page names; a company the inbox
-folder and the page both name (GEICO, Homesite) goes where the files named for it are; and the
+folder and the page both name (CORVEX, Hearthside) goes where the files named for it are; and the
 cross-person check no longer refuses an account's home. The account phase is `main`'s alone:
 
 ```sh
@@ -15698,7 +15698,7 @@ for l in v6.x v5.x v4.x v3.x v2.x; do printf '%-5s accounts=%s\n' $l \
 
 2026-11-15, for v7.2. On `main`, To File groups the homes Refine with Claude gives (which carry no
 account) into one card when they share the folder, the confidence and the reason, titled by the
-reason ("AT&T bill · 3 files"). It extends the account group cards, which are `main`'s alone.
+reason ("AB&T bill · 3 files"). It extends the account group cards, which are `main`'s alone.
 
 ```sh
 for l in v6.x v5.x v4.x v3.x v2.x; do printf '%-5s groups=%s\n' $l \
@@ -15714,7 +15714,7 @@ for l in v6.x v5.x v4.x v3.x v2.x; do printf '%-5s groups=%s\n' $l \
 
 2026-11-15, for v7.2. Three landings on `main`:
 - `472716767` pads a month ordinal by the folder's cadence. A monthly folder gets two digits and every width there is fixed; a quarterly or sparser one keeps one digit, with no width-only rename.
-- `a16a5f0df` reads a learned account's bank from the rest of page 1 when the header names none. Chase Mortgage had been learned as `mortgage` in some runs.
+- `a16a5f0df` reads a learned account's bank from the rest of page 1 when the header names none. Hollis Mortgage had been learned as `mortgage` in some runs.
 - `29b6997b7` names every statement To File places `NN. Mon YYYY` (his call), not the bank's or the account's older names. `RenamePlanner` uses the same quarterly test.
 
 The account phase (`AccountIdentity.swift`, `AccountPlacement.swift`) is `main`'s alone. The rename pass is not: `v4.x`–`v6.x` carry `RenamePlanner.swift`, and it pads every one-digit ordinal. So in a quarterly folder (`1. Mar 2026.pdf`, `2. Jun 2026.pdf`) it proposes `01.`, `02.` against his convention.
@@ -15748,7 +15748,7 @@ maintenance line has (measured as above, 2026-11-15: panel=0 on every line).
 
 ## Account folders laid out like his: a statement's own `Statements` folder, new accounts beside named ones, insurance by year — main only
 
-2026-11-15, for v7.2. To File sent Fidelity Roth IRA 5442 statements to that account's `Tax` folder (where his 2022 statements sit) and every Brokerage 1746 statement to the shared `Fidelity/Statements`, one to Kaiser on the word "Envelope"; Homesite bills went to `Home/Insurance` with no year, dated by next year's policy term. Now: statements skip tax folders and take an account's empty `Statements` folder, by year when the bank files by year; a bank with an account folder of its own beside a shared one gets a new folder per account (his call), laid out like that account; Claude no longer moves a statement whose account folder carries its number; a company home takes its year folder; a policy term is never a statement period.
+2026-11-15, for v7.2. To File sent Fairmont Roth IRA 5442 statements to that account's `Tax` folder (where his 2022 statements sit) and every Brokerage 1746 statement to the shared `Fairmont/Statements`, one to Corvane on the word "Envelope"; Hearthside bills went to `Home/Insurance` with no year, dated by next year's policy term. Now: statements skip tax folders and take an account's empty `Statements` folder, by year when the bank files by year; a bank with an account folder of its own beside a shared one gets a new folder per account (his call), laid out like that account; Claude no longer moves a statement whose account folder carries its number; a company home takes its year folder; a policy term is never a statement period.
 
 All of it is in the account phase (`AccountPlacement.swift`, `AccountProposal.swift`, `FileSyncManager+FilingAccounts.swift`), which no maintenance line carries (measured in the statement-names section above: placement=0 identity=0 on every line).
 
@@ -15761,7 +15761,7 @@ All of it is in the account phase (`AccountPlacement.swift`, `AccountProposal.sw
 2026-11-15, for v7.2. On `main`, Filing's page reader (To File's scan, the account phase and its
 statements named without digits, Refine, the survey, Ask Claude's filing help) reads page 1 with OCR when
 a PDF's text layer comes out as punctuation (`FilingSurvey.isGarbled`), and keeps the OCR text when
-it reads better. All 50 live PG&E statements on his tree read that way. Every line reads PDFs
+it reads better. All 50 live PV&E statements on his tree read that way. Every line reads PDFs
 through the same `ContentSignalExtractor` without the check, so a garbled statement gives its
 account, dates and words to nobody there.
 
@@ -15780,7 +15780,7 @@ for l in v6.x v5.x v4.x v3.x v2.x; do printf '%-5s extractor=%s garbled=%s\n' $l
 
 2026-11-15, for v7.2. Corpus entries now carry the reader that produced them
 (`FilingCorpusDocument.reader`), and a survey reads once more a blank PDF from before the reader
-that OCRs a garbled text layer (`FilingSurvey.readsAgain`), so the 50 PG&E statements frozen blank
+that OCRs a garbled text layer (`FilingSurvey.readsAgain`), so the 50 PV&E statements frozen blank
 in his corpus are read and their folders learn them. It follows the section above: a line without
 that OCR has nothing better to read them with. `v6.x`, `v5.x` and `v4.x` have the corpus, `v3.x`
 and `v2.x` none.
@@ -15799,7 +15799,7 @@ for l in v6.x v5.x v4.x v3.x v2.x; do printf '%-5s corpus=%s garbled=%s\n' $l \
 
 ## His statements numbered by position by date in `Finance/US` — main only, recorded, not owed
 
-2026-11-15, for v7.2. In `Finance/US` and `Vehicles/Tesla/Lease Statements`, the folders he renamed
+2026-11-15, for v7.2. In `Finance/US` and `Vehicles/Toyota/Lease Statements`, the folders he renamed
 to it, a statement's number is its position by date (`1. Jan · 2. Jun · 3. Oct`), one digit below
 twelve statements and two from twelve on, a range by its end month, a CSV sharing its PDF's number,
 `0.` outside the count (`StatementOrdinals`). The rename pass proposes that and nothing else there,
@@ -15863,7 +15863,7 @@ no maintenance line carries (measured in the account-folders section above).
 starts, and papers are named `<Insurer> <Document> - <Mon YYYY-Mon YYYY>`. On `main`, a last pass
 (`PolicyTerms`) moves a card leading into a folder whose papers are named by term to its term's
 year, reading the term from page 1 or, for a renewal letter printing only its date, stepping the
-folder's own terms forward (then Medium). The GEICO-Homesite renewal of Nov 2025 went to
+folder's own terms forward (then Medium). The Corvex-Hearthside renewal of Nov 2025 went to
 `2025` at High. `v6.x`, `v5.x` and `v4.x` carry the router that found that folder, without the pass;
 `v3.x` and `v2.x` have no router. It is new house behaviour.
 
@@ -15976,8 +15976,8 @@ in the account-folders section above).
 
 ## A card's spending report is `0. Spend YYYY` — main only
 
-2026-11-18, for v7.2. Amex's `Your Spending Report for: 2019` and Citi's `Spend Summary` were read
-as statements, or, for Citi's, which also says "Annual Account Summary", as the year-end summary.
+2026-11-18, for v7.2. Ardex's `Your Spending Report for: 2019` and Marlo's `Spend Summary` were read
+as statements, or, for Marlo's, which also says "Annual Account Summary", as the year-end summary.
 They are now `0. Spend YYYY` in that year's folder, outside the count (`StatementForms`). It is in
 the account phase, which no maintenance line carries (measured in the account-folders section
 above).
@@ -16051,12 +16051,12 @@ carry.
 
 ## A statement printing no account's number goes where its balance continues — main only
 
-2026-11-18, for v7.2. Apple Card prints no account number, Chase prints some on an image, and a
+2026-11-18, for v7.2. Pippin Card prints no account number, Hollis prints some on an image, and a
 reissued card prints a number no folder has. The account phase now reads a statement's opening and
 closing balances (`BalanceChain`) and, when no account's number places it, files it in the one
 account at its bank whose newest statement closed at the balance it opens at: High when that was
 the month before and the page prints no other number, Medium otherwise; two matches place nothing.
-A page printing both balances also counts as a statement (Apple Card names no period or closing
+A page printing both balances also counts as a statement (Pippin Card names no period or closing
 date). Replayed on his 1,173 filed bank and card statements, 117 of the 184 that match no number
 went to their own account and none to another. All of it is in the account phase, which no
 maintenance line carries.

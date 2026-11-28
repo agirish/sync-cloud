@@ -4,7 +4,7 @@ import Foundation
 
 /// Placement and naming copy the account's own newest statements. Layouts are the ones the dry run
 /// met: statements loose in the account folder since a year, `Statements/<year>`, `<year>`, a
-/// Fidelity-style name dated a day before month end, a tax folder, and a folder whose newest files
+/// Fairmont-style name dated a day before month end, a tax folder, and a folder whose newest files
 /// are transaction histories, not statements.
 @Suite struct AccountPlacementTests {
 
@@ -25,7 +25,7 @@ import Foundation
     @Test func statementsLooseInTheAccountFolderStayThereInHisName() {
         let account = dir("Traditional IRA 9312", ymd("Brokerage Statement_", 2025, 1...7, "_863.PDF") + [
             dir("Statements", [dir("2021", (1...9).map { file(String(format: "%d. ", $0) + ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep"][$0 - 1] + " 2021.pdf") })]),
-            file("Traditional_IRA_XXX417_Transactions_20250817-180301.csv"),
+            file("Traditional_IRA_XXX862_Transactions_20240913-142207.csv"),
         ])
         let p = AccountPlacement.place(in: account, period: .init(year: 2026, month: 10, day: 31), taxForm: false,
                                        fileName: "10. Oct 2026.pdf")
@@ -46,12 +46,12 @@ import Foundation
     }
 
     @Test func aBankNamedAccountStillGetsHisName() {
-        // Amex Credit 44928 as he keeps it: bank-named, with months missing (Aug, Oct, Dec 2022;
+        // Ardex Credit 44928 as he keeps it: bank-named, with months missing (Aug, Oct, Dec 2022;
         // Jan, Jun, Jul, Dec 2023; Apr, Jun–Sep 2024). Decision OR names the new statement `01. Jan 2026.pdf`: his
         // name, and two digits, since a gap of a month or two is a monthly card he skipped.
         let account = dir("Credit 44928", [
-            dir("2022", ["2022-08-29", "2022-10-28", "2022-12-29"].map { file($0 + ".pdf") }),
-            dir("2023", ["2023-01-29", "2023-06-28", "2023-07-28", "2023-12-29"].map { file($0 + ".pdf") }),
+            dir("2022", ["2022-08-27", "2022-10-26", "2022-12-27"].map { file($0 + ".pdf") }),
+            dir("2023", ["2023-01-27", "2023-06-26", "2023-07-26", "2023-12-27"].map { file($0 + ".pdf") }),
             dir("2024", ["2024-04-28", "2024-06-28", "2024-07-29", "2024-08-29", "2024-09-27"].map { file($0 + ".pdf") }),
         ])
         let p = AccountPlacement.place(in: account, period: .init(year: 2026, month: 1, day: 28), taxForm: false,
@@ -119,7 +119,7 @@ import Foundation
 
     @Test func theOrdinalIsPaddedByCadenceNotCopied() {
         let mon = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]
-        // BofA Credit 7189: a monthly account whose newest name slipped to one digit. February is
+        // BoW Credit 7189: a monthly account whose newest name slipped to one digit. February is
         // `02.`, not a copy of January's `1.`.
         let monthly = dir("Credit 7189", [
             dir("2025", (1...12).map { file(String(format: "%02d. ", $0) + mon[$0 - 1] + " 2025.pdf") }),
@@ -193,13 +193,13 @@ import Foundation
     @Test func aStatementGoesToItsAccountAtHighAndTheModelIsNotAsked() async throws {
         let root = try makeCanonicalTempRoot(prefix: "FilingAccountScan")
         defer { try? FileManager.default.removeItem(at: root) }
-        let account = root.appendingPathComponent("Docs/Bank Accounts/Bank of America/Checking 6701")
+        let account = root.appendingPathComponent("Docs/Bank Accounts/Bank of Westmark/Checking 6701")
         for m in 1...6 {
             try writeBytes(account.appendingPathComponent(String(format: "2025/eStmt_2025-%02d-28.pdf", m)), Data(repeating: 0x41, count: 64))
         }
-        try writeBytes(root.appendingPathComponent("Docs/Vehicles/Tesla/.keep"), Data(repeating: 0x41, count: 1))
+        try writeBytes(root.appendingPathComponent("Docs/Vehicles/Toyota/.keep"), Data(repeating: 0x41, count: 1))
         let inbox = root.appendingPathComponent("Inbox")
-        let statement = inbox.appendingPathComponent("eStmt_2026-03-27.pdf")
+        let statement = inbox.appendingPathComponent("eStmt_2026-03-24.pdf")
         try writeBytes(statement, Data(repeating: 0x41, count: 64))
         // A letter: the model is still asked about this one, so the check below means something.
         let letter = inbox.appendingPathComponent("Note from the school.pdf")
@@ -207,7 +207,7 @@ import Foundation
 
         let m = FileSyncManager(defaults: ScratchDefaults("AccountPlacementTests.1"))
         let page = """
-        Bank of America Advantage Banking
+        Bank of Westmark Advantage Banking
         for February 26, 2026 to March 27, 2026
         Account number: 2370 2420 6701
         """
@@ -226,7 +226,7 @@ import Foundation
         #expect(best.path == account.path + "/2026", "\(best.path)")
         #expect(best.newSegments == ["2026"])
         #expect(best.confidence == .high)
-        #expect(best.account?.ending == "6701" && best.account?.institution == "bank of america")
+        #expect(best.account?.ending == "6701" && best.account?.institution == "bank of westmark")
         #expect(best.proposedName == "03. Mar 2026.pdf" && best.nameOrigin == .template,
                 "his name, dated from the page, not the bank's `eStmt_`: \(String(describing: best.proposedName))")
         #expect(!card.isBatchEligible, "an account match is read from the page, so it needs a click")
@@ -239,16 +239,16 @@ import Foundation
     @Test func aMonthFromTheFileNameIsNeverHigh() async throws {
         let root = try makeCanonicalTempRoot(prefix: "FilingAccountNameMonth")
         defer { try? FileManager.default.removeItem(at: root) }
-        let account = root.appendingPathComponent("Docs/Bank Accounts/Bank of America/Checking 6701")
+        let account = root.appendingPathComponent("Docs/Bank Accounts/Bank of Westmark/Checking 6701")
         for m in 1...6 {
             try writeBytes(account.appendingPathComponent(String(format: "2025/eStmt_2025-%02d-28.pdf", m)), Data(repeating: 0x41, count: 64))
         }
         let inbox = root.appendingPathComponent("Inbox")
-        let statement = inbox.appendingPathComponent("eStmt_2026-03-27.pdf")
+        let statement = inbox.appendingPathComponent("eStmt_2026-03-24.pdf")
         try writeBytes(statement, Data(repeating: 0x41, count: 64))
         let m = FileSyncManager(defaults: ScratchDefaults("AccountPlacementTests.2"))
         let page = """
-        Bank of America Advantage Banking
+        Bank of Westmark Advantage Banking
         Account summary
         Account number: 2370 2420 6701
         """
@@ -272,7 +272,7 @@ import Foundation
         defer { try? FileManager.default.removeItem(at: root) }
         let tax = root.appendingPathComponent("Docs/Finance/US/Income Tax")
         try writeBytes(tax.appendingPathComponent("2024/Income/Form W-2/W-2 2024.pdf"), Data(repeating: 0x41, count: 64))
-        let account = root.appendingPathComponent("Docs/Bank Accounts/Bank of America/Checking 6701")
+        let account = root.appendingPathComponent("Docs/Bank Accounts/Bank of Westmark/Checking 6701")
         for m in 1...6 {
             try writeBytes(account.appendingPathComponent(String(format: "2025/eStmt_2025-%02d-28.pdf", m)), Data(repeating: 0x41, count: 64))
         }
@@ -299,8 +299,8 @@ import Foundation
         let med = root.appendingPathComponent("Docs/Health/Medical")
         try writeBytes(med.appendingPathComponent("Daughter/Visits/2025/1. Jan 5 2025 - Pediatrics - After Visit Summary.pdf"), Data(repeating: 0x41, count: 64))
         try writeBytes(med.appendingPathComponent("Son/Visits/2025/1. Feb 2 2025 - Pediatrics - After Visit Summary.pdf"), Data(repeating: 0x41, count: 64))
-        try writeBytes(med.appendingPathComponent("Insurance/EOBs/2025/Kaiser EOB - Jan 2 2025.pdf"), Data(repeating: 0x41, count: 64))
-        let account = root.appendingPathComponent("Docs/Bank Accounts/Bank of America/Checking 6701")
+        try writeBytes(med.appendingPathComponent("Insurance/EOBs/2025/Corvane EOB - Jan 2 2025.pdf"), Data(repeating: 0x41, count: 64))
+        let account = root.appendingPathComponent("Docs/Bank Accounts/Bank of Westmark/Checking 6701")
         for m in 1...6 {
             try writeBytes(account.appendingPathComponent(String(format: "2025/eStmt_2025-%02d-28.pdf", m)), Data(repeating: 0x41, count: 64))
         }
@@ -313,7 +313,7 @@ import Foundation
             "Health/Medical/Daughter/Visits/2025": FilingMemoryEntry(docs: 1, anchors: [],
                 idHashes: [FilingMemoryToken(token: FilingMemory.hash("11223344", salt: salt), weight: 1)], folderModified: nil),
         ])
-        let page = "AFTER VISIT SUMMARY Son Father MRN: 11223344 Date of birth: 5/7/2019\n04/02/2025 Pediatrics"
+        let page = "AFTER VISIT SUMMARY Son Father MRN: 11223344 Date of birth: 5/3/2019\n04/09/2025 Pediatrics"
         m.filingContentExtractor = { _ in [] }
         m.filingSnippetExtractor = { $0 == avs.path ? page : nil }
         m.filingTokensFromText = { _ in [] }
@@ -321,23 +321,23 @@ import Foundation
         await m.findFilingSuggestions(folder: inbox, providerRoot: root.appendingPathComponent("Docs"))
         let best = try #require(m.filingSuggestions.first { $0.filePath == avs.path }?.best)
         #expect(best.path == med.path + "/Daughter/Visits/2025", "\(best.path)")
-        #expect(best.proposedName == "2. Apr 2 2025 - After Visit Summary.pdf")
+        #expect(best.proposedName == "2. Apr 9 2025 - After Visit Summary.pdf")
     }
 
     /// A quarterly statement's card names the months it covers, from the range page 1 prints.
     @Test func aQuarterlyCardIsNamedForItsMonths() async throws {
         let root = try makeCanonicalTempRoot(prefix: "FilingAccountQuarter")
         defer { try? FileManager.default.removeItem(at: root) }
-        let account = root.appendingPathComponent("Docs/Bank Accounts/Bank of America/Savings 6587")
+        let account = root.appendingPathComponent("Docs/Bank Accounts/Bank of Westmark/Savings 6587")
         for (m, mon) in [(3, "Mar"), (6, "Jun"), (9, "Sep"), (12, "Dec")] {
             try writeBytes(account.appendingPathComponent("2025/\(m). \(mon) 2025.pdf"), Data(repeating: 0x41, count: 64))
         }
         let inbox = root.appendingPathComponent("Inbox")
-        let statement = inbox.appendingPathComponent("eStmt_2026-04-02.pdf")
+        let statement = inbox.appendingPathComponent("eStmt_2026-04-06.pdf")
         try writeBytes(statement, Data(repeating: 0x41, count: 64))
         let m = FileSyncManager(defaults: ScratchDefaults("AccountPlacementTests.4"))
         let page = """
-        Bank of America Advantage Savings
+        Bank of Westmark Advantage Savings
         Statement Period January 1, 2026 - March 31, 2026
         Account number: 2370 2420 6587
         """
@@ -362,7 +362,7 @@ import Foundation
             try writeBytes(insurance.appendingPathComponent(name), Data(repeating: 0x41, count: 64))
         }
         // An account elsewhere, so the scan reads page 1 as it does on a real tree.
-        let account = root.appendingPathComponent("Docs/Bank Accounts/Bank of America/Checking 6701")
+        let account = root.appendingPathComponent("Docs/Bank Accounts/Bank of Westmark/Checking 6701")
         for m in 1...6 {
             try writeBytes(account.appendingPathComponent(String(format: "2025/eStmt_2025-%02d-28.pdf", m)), Data(repeating: 0x41, count: 64))
         }

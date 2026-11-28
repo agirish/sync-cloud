@@ -77,7 +77,7 @@ public enum StructureDetectors {
             .map(String.init)
     }
 
-    /// A name reduced to its letters and digits — the echo test: `PG&E` and `PGE` are one name,
+    /// A name reduced to its letters and digits — the echo test: `PV&E` and `PVE` are one name,
     /// `Form W-2` and `Form W2` are one name.
     static func normalized(_ name: String) -> String {
         tokens(name).joined()

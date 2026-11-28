@@ -42,7 +42,7 @@ import Testing
     static func card() -> AskClaudePlan {
         var plan = AskClaudePlan(title: "File 3 Files", subtitle: "selected in Downloads", rows: [
             move(0, "W-2.pdf", [choice("Taxes/2025", .high)]),
-            move(1, "Geico.pdf", [choice("Insurance/Car", .low), choice("Insurance/Home", .low)]),
+            move(1, "Corvex.pdf", [choice("Insurance/Car", .low), choice("Insurance/Home", .low)]),
             noFit(2, "IMG_4410.HEIC"),
         ])
         plan.selection = true
@@ -98,7 +98,7 @@ import Testing
         #expect(fresh.rows[2].noFit == true)
 
         var refined = Self.card()
-        refined.refined([Self.downloads + "/Geico.pdf": .folder(path: Self.docs + "/Insurance/Auto", label: "Auto", reason: nil)])
+        refined.refined([Self.downloads + "/Corvex.pdf": .folder(path: Self.docs + "/Insurance/Auto", label: "Auto", reason: nil)])
         var again = Self.card()
         again.carryPicks(from: refined)
         #expect(again.rows[1].claudePick == true && again.rows[1].folderLabel == "Auto" && again.rows[1].beforeRefine != nil)
@@ -140,7 +140,7 @@ import Testing
         #expect(!plan.rows[0].teaches, "Claude's folder taken is no correction of the Mac's")
 
         plan.choose(Self.choice("Insurance/Home", .low), forRow: 1)
-        #expect(plan.claudeFolder(forFile: Self.downloads + "/Geico.pdf", folder: japan, label: "Japan", reason: "x") != nil)
+        #expect(plan.claudeFolder(forFile: Self.downloads + "/Corvex.pdf", folder: japan, label: "Japan", reason: "x") != nil)
         plan.state = .applied
         #expect(plan.claudeFolder(forFile: Self.downloads + "/IMG_4410.HEIC", folder: japan, label: "Japan", reason: "x") != nil)
     }
@@ -155,7 +155,7 @@ import Testing
         var plan = Self.card()
         plan.rows.append(Self.move(3, "Lab.pdf", [Self.choice("Medical", .medium)], ticked: false))
         let car = Self.docs + "/Insurance/Car"
-        plan.refined([Self.downloads + "/Geico.pdf": .folder(path: Self.docs + "/Insurance/Auto", label: "Auto", reason: "Policy for a car"),
+        plan.refined([Self.downloads + "/Corvex.pdf": .folder(path: Self.docs + "/Insurance/Auto", label: "Auto", reason: "Policy for a car"),
                       Self.downloads + "/Lab.pdf": .agrees])
         #expect(plan.rows[1].claudePick == true && plan.rows[1].folderLabel == "Auto" && !plan.rows[1].ticked)
         #expect(plan.rows[1].choices.map(\.path) == [Self.docs + "/Insurance/Auto", car, Self.docs + "/Insurance/Home"])
@@ -166,17 +166,17 @@ import Testing
         #expect(plan.refinable.isEmpty, "both were answered")
         #expect(plan.rows.contains { $0.change == .newFolder(in: Self.docs + "/Insurance", name: "Auto") })
         plan.refineUndone()
-        #expect(plan.rows[1].change == .move(from: Self.downloads + "/Geico.pdf", toFolder: car) && plan.rows[1].claudePick == nil)
+        #expect(plan.rows[1].change == .move(from: Self.downloads + "/Corvex.pdf", toFolder: car) && plan.rows[1].claudePick == nil)
         #expect(plan.rows[3].claudeAgrees == nil)
         #expect(!plan.rows.contains { if case .newFolder = $0.change { true } else { false } }, "Auto isn't needed any more")
         // Ticked before Refine answers, a row keeps the folder they approved.
         var ticked = Self.card()
         ticked.setTicked(true, row: 1)
-        ticked.refined([Self.downloads + "/Geico.pdf": .folder(path: Self.docs + "/Insurance/Auto", label: "Auto", reason: nil)])
-        #expect(ticked.rows[1].change == .move(from: Self.downloads + "/Geico.pdf", toFolder: car))
+        ticked.refined([Self.downloads + "/Corvex.pdf": .folder(path: Self.docs + "/Insurance/Auto", label: "Auto", reason: nil)])
+        #expect(ticked.rows[1].change == .move(from: Self.downloads + "/Corvex.pdf", toFolder: car))
 
         // Ticked since, it stays: they approved Claude's folder.
-        plan.refined([Self.downloads + "/Geico.pdf": .folder(path: Self.docs + "/Insurance/Auto", label: "Auto", reason: nil)])
+        plan.refined([Self.downloads + "/Corvex.pdf": .folder(path: Self.docs + "/Insurance/Auto", label: "Auto", reason: nil)])
         plan.setTicked(true, row: 1)
         plan.refineUndone()
         #expect(plan.rows[1].folderLabel == "Auto")
@@ -211,18 +211,18 @@ import Testing
     @Test func claudeGetsEachRowByHandleAndNothingPageOnePicked() {
         var plan = Self.card()
         plan.rows[0].folderHeld = true
-        plan.rows[0].newName = "2025 Ally 1099-INT.pdf"
-        plan.rows[0].note = "Kept as 2025 Ally 1099-INT 2.pdf: the name is taken"
+        plan.rows[0].newName = "2025 Allway 1099-INT.pdf"
+        plan.rows[0].note = "Kept as 2025 Allway 1099-INT 2.pdf: the name is taken"
         plan.rows[1].namedSiblings = .init(label: "Home › Documents › Insurance", path: Self.docs + "/Insurance", names: ["Car", "Home"])
-        let handles = [Self.downloads + "/W-2.pdf": "r4", Self.downloads + "/Geico.pdf": "r5", Self.downloads + "/IMG_4410.HEIC": "r6"]
+        let handles = [Self.downloads + "/W-2.pdf": "r4", Self.downloads + "/Corvex.pdf": "r5", Self.downloads + "/IMG_4410.HEIC": "r6"]
         let text = AskClaudeSelectionCard.result(plan, handle: { handles[$0] ?? "?" }, namesShared: false)
         #expect(text.contains("r4|a folder picked by a word read from the file"))
-        #expect(!text.contains("Taxes") && !text.contains("Ally") && !text.contains("W-2.pdf"), "\(text)")
+        #expect(!text.contains("Taxes") && !text.contains("Allway") && !text.contains("W-2.pdf"), "\(text)")
         #expect(text.contains("r5|needs their pick: Home › Documents › Insurance › Car or Home › Documents › Insurance › Home"))
         #expect(text.contains("r6|no folder fits"))
         #expect(text.contains("For r5: the folders in Home › Documents › Insurance are named Car, Home."))
         let shared = AskClaudeSelectionCard.result(plan, handle: { handles[$0] ?? "?" }, namesShared: true)
-        #expect(shared.contains("renamed to 2025 Ally 1099-INT.pdf"))
+        #expect(shared.contains("renamed to 2025 Allway 1099-INT.pdf"))
     }
 }
 

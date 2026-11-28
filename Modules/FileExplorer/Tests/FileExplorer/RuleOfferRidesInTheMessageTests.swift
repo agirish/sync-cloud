@@ -11,7 +11,7 @@ import Testing
 
     private static func offer(ridesOn id: UUID?) -> RuleOffer {
         let variant = AutomationRuleProposer.Variant(conditions: [.mentionsAll(["tmobile"])], chipLabel: "“tmobile”")
-        let rule = AutomationRule(name: "T-Mobile", matchMode: .all, conditions: variant.conditions,
+        let rule = AutomationRule(name: "Q-Mobile", matchMode: .all, conditions: variant.conditions,
                                   destinationTemplate: "Home/Utilities")
         return RuleOffer(fileName: "Bill.pdf",
                          proposal: AutomationRuleProposer.Proposal(rule: rule, variants: [variant],

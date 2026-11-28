@@ -17,8 +17,8 @@ import Testing
         FilingSuggestion(
             filePath: "/root/Inbox/DetailedBillApr2025.pdf", fileName: "DetailedBillApr2025.pdf",
             size: 4096, modificationDate: nil,
-            candidates: [FilingDestination(path: "/root/Home/Utilities/PGE/2025",
-                                           confidence: .high, reasons: ["matches PGE"],
+            candidates: [FilingDestination(path: "/root/Home/Utilities/PVE/2025",
+                                           confidence: .high, reasons: ["matches PVE"],
                                            newSegments: [], proposedName: proposed)],
             providerRoot: "/root")
     }
@@ -72,7 +72,7 @@ import Testing
         // The file's row says the name it takes: a longer one paints a longer line. A card that
         // didn't draw it would paint the two alike.
         let short = ink(mount(Self.suggestion(renamedTo: "Apr.pdf")))
-        let long = ink(mount(Self.suggestion(renamedTo: "04. Apr 2025 PG&E Detailed Bill.pdf")))
+        let long = ink(mount(Self.suggestion(renamedTo: "04. Apr 2025 PV&E Detailed Bill.pdf")))
         #expect(long - short > 150, "the longer new name gained only \(long - short) inked pixels")
         // Two mounts of one card are pixel-identical, so the difference above is the name.
         #expect(ink(mount(Self.suggestion(renamedTo: "Apr.pdf"))) == short)

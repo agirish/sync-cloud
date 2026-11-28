@@ -27,8 +27,8 @@ private final class CallLog: @unchecked Sendable {
                          artifacts: artifacts)!
     }
 
-    private let verdict = FilingVerdict(relativePath: "Documents/Vehicles/Tesla",
-                                        confidence: .high, reason: "Tesla paperwork", proposesNewFolder: true)
+    private let verdict = FilingVerdict(relativePath: "Documents/Vehicles/Toyota",
+                                        confidence: .high, reason: "Toyota paperwork", proposesNewFolder: true)
 
     // MARK: The key
 
@@ -94,7 +94,7 @@ private final class CallLog: @unchecked Sendable {
 
         let hit = cache.verdict(for: key("/root/f.pdf"), providerRoot: "/root",
                                 existingRelative: ["Documents", "Documents/Vehicles"])
-        #expect(hit?.relativePath == "Documents/Vehicles/Tesla")
+        #expect(hit?.relativePath == "Documents/Vehicles/Toyota")
     }
 
     @Test func anUnrelatedNewFolderDoesNotInvalidate() {

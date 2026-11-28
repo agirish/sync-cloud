@@ -61,7 +61,7 @@ extension RenamePlanner {
 
         // Only the arriving file is given a number, never a raw name already here. A date in a
         // name doesn't make a statement: `Renewal Notice - Jun 2024.pdf`, `Online Access Sign-up -
-        // Jan 2018.pdf` and the `Apple Card Transactions - May 2023.csv` exports sit in his
+        // Jan 2018.pdf` and the `Pippin Card Transactions - May 2023.csv` exports sit in his
         // statement folders unnumbered, and counting one would renumber the folder around it. His
         // raw bank names (`eStmt_2023-01-15.pdf`) wait for him to read and rename them. A file
         // being filed is different: its card is reviewed, and the account it matched read it as a

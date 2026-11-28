@@ -13,7 +13,7 @@ import SwiftUI
 
     private func statement(_ rel: String, to dest: String, account root: String, newSegments: [String] = [],
                            confidence: FilingConfidence = .high, proposed: String? = nil) -> FilingSuggestion {
-        let acct = FilingAccount(root: root, ending: "5652", institution: "american express", archived: false, kind: .statement)
+        let acct = FilingAccount(root: root, ending: "5652", institution: "ardent express", archived: false, kind: .statement)
         return FilingSuggestion(filePath: Self.todo + "/" + rel, fileName: (rel as NSString).lastPathComponent, size: 1,
                                 modificationDate: nil,
                                 candidates: [FilingDestination(path: dest, confidence: confidence, reasons: ["r"],
@@ -25,13 +25,13 @@ import SwiftUI
     /// "From" is relative to the scanned folder, "Moves to" to the tree, both in full; the account
     /// and its year are bold, and a year made inside an account it has is a quiet note.
     @Test func fromAndMovesToAreWrittenOutInFull() {
-        let account = Self.docs + "/Finance/US/Credit Accounts/American Express/Credit 44928"
-        let s = statement("Finance/American Express/Credit 5652/2026/01. Jan 2026.pdf", to: account + "/2026",
+        let account = Self.docs + "/Finance/US/Credit Accounts/Ardent Express/Credit 44928"
+        let s = statement("Finance/Ardent Express/Credit 5652/2026/01. Jan 2026.pdf", to: account + "/2026",
                           account: account, newSegments: ["2026"])
         let lines = FilingRouteText.lines(members: [s], destination: s.best, scannedRoot: Self.todo)
         #expect(lines.map(\.label) == ["From", "Moves to"])
-        #expect(lines[0].path.text == "TODO › Finance › American Express › Credit 5652 › 2026")
-        #expect(lines[1].path.text == "Documents › Finance › US › Credit Accounts › American Express › Credit 44928 › 2026")
+        #expect(lines[0].path.text == "TODO › Finance › Ardent Express › Credit 5652 › 2026")
+        #expect(lines[1].path.text == "Documents › Finance › US › Credit Accounts › Ardent Express › Credit 44928 › 2026")
         #expect(lines[1].path.crumbs.filter(\.bold).map(\.name) == ["Credit 44928", "2026"])
         #expect(lines[1].path.note == "new 2026 folder", "a year inside an existing account is quiet")
         #expect(lines[1].path.crumbs.allSatisfy { $0.tag == nil })
@@ -39,8 +39,8 @@ import SwiftUI
 
     /// A new account gets the accent tag on the account, and nothing shouts about its year.
     @Test func aNewAccountIsTaggedOnTheAccount() {
-        let account = Self.docs + "/Finance/Chase/Checking 0896"
-        let s = statement("Chase/a.pdf", to: account + "/2026", account: account,
+        let account = Self.docs + "/Finance/Hollis/Checking 0896"
+        let s = statement("Hollis/a.pdf", to: account + "/2026", account: account,
                           newSegments: ["Checking 0896", "2026"], confidence: .medium)
         let path = FilingRouteText.movesTo(s.best!, providerRoot: Self.docs)
         #expect(path.crumbs.compactMap(\.tag) == ["new account"])
@@ -63,10 +63,10 @@ import SwiftUI
         #expect(lowLines[0].path.text == "TODO")
 
         let account = Self.docs + "/IRA 9312"
-        let a = statement("Schwab/2025/a.pdf", to: account, account: account)
-        let b = statement("Schwab/2026/b.pdf", to: account, account: account)
+        let a = statement("Brookes/2025/a.pdf", to: account, account: account)
+        let b = statement("Brookes/2026/b.pdf", to: account, account: account)
         let from = FilingRouteText.from([a, b], scannedRoot: Self.todo)
-        #expect(from.text == "TODO › Schwab" && from.note == "several folders")
+        #expect(from.text == "TODO › Brookes" && from.note == "several folders")
         #expect(FilingRouteText.rowFrom(a, members: [a, b]) == "2025")
         #expect(FilingRouteText.rowFrom(a, members: [a]) == nil)
     }
@@ -83,7 +83,7 @@ import SwiftUI
         let items = FilingCardGrouping.items([statement("01. Jan 2026.pdf", to: account, account: account),
                                               statement("10. Oct 2026.pdf", to: account, account: account)])
         guard case .group(let g) = items.first else { Issue.record("expected a group"); return }
-        #expect(FilingGroupText.title(g) == "American Express ••5652 · 2 statements")
+        #expect(FilingGroupText.title(g) == "Ardent Express ••5652 · 2 statements")
         #expect(FilingGroupText.why(g) == "Jan and Oct 2026 · account number on page 1 of both")
     }
 
@@ -107,18 +107,18 @@ import SwiftUI
     /// Claude's group has no account to name, so its reason titles it and the "why" says whose
     /// suggestion it is, not that a page number backs it.
     @Test func claudesGroupIsTitledByItsReason() {
-        let home = Self.docs + "/Home/Utilities/AT&T/2026"
+        let home = Self.docs + "/Home/Utilities/AB&T/2026"
         func bill(_ name: String) -> FilingSuggestion {
-            FilingSuggestion(filePath: Self.todo + "/AT&T/" + name, fileName: name, size: 1, modificationDate: nil,
-                             candidates: [FilingDestination(path: home, confidence: .medium, reasons: ["AT&T bill"],
+            FilingSuggestion(filePath: Self.todo + "/AB&T/" + name, fileName: name, size: 1, modificationDate: nil,
+                             candidates: [FilingDestination(path: home, confidence: .medium, reasons: ["AB&T bill"],
                                                             newSegments: ["2026"], fromAI: true)],
                              providerRoot: Self.docs)
         }
         let items = FilingCardGrouping.items([bill("04. Apr 2026.pdf"), bill("05. May 2026.pdf"), bill("06. Jun 2026.pdf")])
         guard items.count == 1, case .group(let g) = items[0] else { Issue.record("expected one group: \(items.map(\.id))"); return }
         #expect(g.account == nil)
-        #expect(FilingGroupText.title(g) == "AT&T bill · 3 files")
-        #expect(FilingGroupText.bank(g) == "AT&T bill")
+        #expect(FilingGroupText.title(g) == "AB&T bill · 3 files")
+        #expect(FilingGroupText.bank(g) == "AB&T bill")
         #expect(FilingGroupText.why(g) == "Apr–Jun 2026 · Claude suggested this folder for all 3 · check before filing")
     }
 
@@ -128,8 +128,8 @@ import SwiftUI
                 == "Statement · Jan 29, 2026")
         #expect(FilingFileText.pageLine(DocumentFacts(page: "Immunization Record\nName")) == "Page 1 begins “Immunization Record”")
         let account = Self.docs + "/Credit 44928"
-        let renamed = statement("01. Jan 2026.pdf", to: account, account: account, proposed: "2026-01-29.pdf")
-        #expect(FilingFileText.landing(renamed)?.text == "2026-01-29.pdf")
+        let renamed = statement("01. Jan 2026.pdf", to: account, account: account, proposed: "2026-01-27.pdf")
+        #expect(FilingFileText.landing(renamed)?.text == "2026-01-27.pdf")
         #expect(FilingFileText.landing(statement("a.pdf", to: account, account: account))?.text == "a.pdf",
                 "a file keeping its name says so by restating it")
         #expect(FilingFileText.landing(renamed.alreadyFiled(at: ["x"]))?.moves == false)
@@ -144,7 +144,7 @@ import SwiftUI
 
     private func statement(_ name: String, account: String, ending: String = "9312",
                            confidence: FilingConfidence = .high) -> FilingSuggestion {
-        let acct = FilingAccount(root: account, ending: ending, institution: "charles schwab", archived: false, kind: .statement)
+        let acct = FilingAccount(root: account, ending: ending, institution: "halden brookes", archived: false, kind: .statement)
         return FilingSuggestion(filePath: "/D/TODO/" + name, fileName: name, size: 1, modificationDate: nil,
                                 candidates: [FilingDestination(path: account, confidence: confidence, reasons: ["r"], newSegments: [],
                                                                fromContent: true, account: acct)],
@@ -166,7 +166,7 @@ import SwiftUI
         let medium = statement("m.pdf", account: "/D/New 0896", ending: "0896", confidence: .medium)
         let items = FilingCardGrouping.items(ira + filed + [byName("Receipt.pdf", to: "/D/Receipts"), medium])
         let lines = FilingBatchPlan.lines(items, scannedRoot: "/D/TODO")
-        #expect(lines.map(\.title) == ["Charles Schwab", "Receipt.pdf"])
+        #expect(lines.map(\.title) == ["Halden Brookes", "Receipt.pdf"])
         #expect(lines.map(\.count) == [2, 1])
         #expect(lines[0].ending == "9312" && lines[0].source == nil)
         #expect(lines[1].source == "by its name", "a name-placed file is marked so")
@@ -184,7 +184,7 @@ import SwiftUI
         let off: Set<String> = [lines[1].id]
         #expect(FilingBatchPlan.fileCount(lines, unticked: off) == 2)
         #expect(FilingBatchPlan.ticked(lines, unticked: off).map(\.id) == [lines[0].id])
-        #expect(FilingBatchPlan.footer(lines, unticked: off) == "Unticked: Charles Schwab ••5652 (2) stays as its card.")
+        #expect(FilingBatchPlan.footer(lines, unticked: off) == "Unticked: Halden Brookes ••5652 (2) stays as its card.")
         #expect(FilingBatchPlan.footer(lines, unticked: []) == nil)
         #expect(FilingBatchPlan.title(lines, unticked: off) == "File 2 statements into 1 account?")
         #expect(FilingBatchPlan.fileCount(lines, unticked: Set(lines.map(\.id))) == 0)
@@ -195,7 +195,7 @@ import SwiftUI
 @Suite struct FilingFileActionTests {
     private let s = FilingSuggestion(filePath: "/D/TODO/01. Jan 2026.pdf", fileName: "01. Jan 2026.pdf", size: 1, modificationDate: nil,
                                      candidates: [FilingDestination(path: "/D/Credit 44928/2026", confidence: .high, reasons: ["r"],
-                                                                    newSegments: [], proposedName: "2026-01-29.pdf")])
+                                                                    newSegments: [], proposedName: "2026-01-27.pdf")])
 
     /// The menu's items in order, Pull Out only in a group's rows, Copy Destination Path only with a
     /// destination; the selected row answers Finder's Space, ⌘Y and ⌥⌘C, and leaves the menu
@@ -245,7 +245,7 @@ import SwiftUI
         runner.perform(.copyPath, on: s, members: [s])
         #expect(board.string(forType: .string) == "/D/TODO/01. Jan 2026.pdf")
         runner.perform(.copyDestinationPath, on: s, members: [s])
-        #expect(board.string(forType: .string) == "/D/Credit 44928/2026/2026-01-29.pdf", "where it lands, under its new name")
+        #expect(board.string(forType: .string) == "/D/Credit 44928/2026/2026-01-27.pdf", "where it lands, under its new name")
     }
 }
 
@@ -262,7 +262,7 @@ import SwiftUI
 @Suite struct FilingCardsReviewOneTests {
     private func statement(_ name: String, account root: String, ending: String = "9312", archived: Bool = false,
                            to dest: String? = nil, newSegments: [String] = [], proposed: String? = nil) -> FilingSuggestion {
-        let acct = FilingAccount(root: root, ending: ending, institution: "charles schwab", archived: archived, kind: .statement)
+        let acct = FilingAccount(root: root, ending: ending, institution: "halden brookes", archived: archived, kind: .statement)
         return FilingSuggestion(filePath: "/D/TODO/" + name, fileName: name, size: 1, modificationDate: nil,
                                 candidates: [FilingDestination(path: dest ?? root, confidence: .high, reasons: ["r"],
                                                                newSegments: newSegments, fromContent: true,
@@ -275,7 +275,7 @@ import SwiftUI
     @Test func theSheetSaysWhatItMakesCopiesAndWhere() {
         let archived = statement("a.pdf", account: "/D/Archive/IRA 9312", archived: true)
         let roth = FilingCopy(path: "/D/Roth IRA 5442/2026", proposedName: nil,
-                              account: FilingAccount(root: "/D/Roth IRA 5442", ending: "5442", institution: "charles schwab",
+                              account: FilingAccount(root: "/D/Roth IRA 5442", ending: "5442", institution: "halden brookes",
                                                      archived: false, kind: .statement))
         let year = statement("b.pdf", account: "/D/Card 5652", ending: "5652", to: "/D/Card 5652/2026", newSegments: ["2026"])
         let lines = FilingBatchPlan.lines([.single(archived), .single(year)], scannedRoot: "/D/TODO",
@@ -426,7 +426,7 @@ import SwiftUI
     }
 
     @Test func aReceiptNamesTheLastTwoFolders() {
-        let dest = FilingDestination(path: "/D/Finance/US/Credit Accounts/American Express/Credit 44928/2026",
+        let dest = FilingDestination(path: "/D/Finance/US/Credit Accounts/Ardent Express/Credit 44928/2026",
                                      confidence: .high, reasons: [], newSegments: ["2026"])
         #expect(FilingReceiptLayout.place(dest, providerRoot: "/D") == "Credit 44928 › 2026")
     }

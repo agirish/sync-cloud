@@ -1,7 +1,7 @@
 import Foundation
 
 /// A home inside an archive that has a live twin outside it: `Home/Archive/Meadow Village/
-/// Utilities/PG&E` (to 2021) and `Home/Utilities/PG&E` (2021 on). A new file goes to the twin.
+/// Utilities/PV&E` (to 2021) and `Home/Utilities/PV&E` (2021 on). A new file goes to the twin.
 ///
 /// Whichever pass picked the archive (the router, Claude), the reason is the same: the archive's
 /// files read, and the live folder's may not (a garbled text layer reads as nothing), so every
@@ -48,7 +48,7 @@ final class LiveTwinFinder {
     }
 
     /// The archived folder a pick of `rel` stands for: out of any year or month folders it named,
-    /// down to the archive itself (`…/PG&E/2021` → `…/PG&E`; `PG&E/Archive/2019` → `PG&E/Archive`).
+    /// down to the archive itself (`…/PV&E/2021` → `…/PV&E`; `PV&E/Archive/2019` → `PV&E/Archive`).
     func archivedHome(of rel: String) -> (home: String, archiveAt: Int)? {
         guard let at = archiveIndex(of: rel) else { return nil }
         var segs = rel.split(separator: "/").map(String.init)
@@ -58,13 +58,13 @@ final class LiveTwinFinder {
 
     /// The one live folder `home` carries on in, or nil when there is none or more than one.
     ///
-    /// - Where `home` is the archive itself (`PG&E/Archive`, or `PG&E/Archive/2019` once out of its
-    ///   year), the folder it sits in, `PG&E`, and only that; and only if it keeps statements of
+    /// - Where `home` is the archive itself (`PV&E/Archive`, or `PV&E/Archive/2019` once out of its
+    ///   year), the folder it sits in, `PV&E`, and only that; and only if it keeps statements of
     ///   its own, in itself or its year folders. Otherwise every folder with an archive inside
     ///   (`Work`, `Finance/US`) would be one.
     /// - Otherwise a folder ending in the same two names, the archive and year folders left out
-    ///   (`Utilities/PG&E` for `Home/Archive/Old House/Utilities/PG&E`; `Charles Schwab/Roth IRA`
-    ///   for `Charles Schwab/Archive/Roth IRA`), or its one name when that is all it has.
+    ///   (`Utilities/PV&E` for `Home/Archive/Old House/Utilities/PV&E`; `Halden Brookes/Roth IRA`
+    ///   for `Halden Brookes/Archive/Roth IRA`), or its one name when that is all it has.
     ///
     /// Either way the twin keeps a regular run of statements (``StatementFamily/isRegular(_:)``),
     /// the newest newer than anything in `home`.

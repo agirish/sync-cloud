@@ -6,7 +6,7 @@ import Foundation
 /// - **Identity papers** (under Immigration or Legal): every file, as the ID readers need them.
 /// - **Accounts** (under Health, Home, Vehicles or School): one file per account per year, the
 ///   newest first. An account is its folder with any year folders taken out
-///   (`Home/Utilities/EBMUD/2024` is EBMUD in 2024), and the paper's name without its date and
+///   (`Home/Utilities/LVMUD/2024` is LVMUD in 2024), and the paper's name without its date and
 ///   kind, so cards from three plans filed side by side are three accounts. Folders that hold
 ///   records rather than an account's papers (test results, visits, homework, bylaws) are passed
 ///   over, and under School only files named for what carries a student's number (an ID card, an
@@ -130,8 +130,8 @@ public struct VaultReadPlan: Equatable, Sendable {
         return .elsewhere
     }
 
-    /// The folders a file sits in, from its area down: `["Home", "Utilities", "EBMUD", "2024"]`
-    /// for `Documents/Home/Utilities/EBMUD/2024/March.pdf` read under `Documents`. Never a folder
+    /// The folders a file sits in, from its area down: `["Home", "Utilities", "LVMUD", "2024"]`
+    /// for `Documents/Home/Utilities/LVMUD/2024/March.pdf` read under `Documents`. Never a folder
     /// above the read folder, whose names say whose Mac it is or where a disk is mounted, not
     /// what a paper is. Empty for a paper filed in no area.
     static func place(of path: String, under roots: [String]) -> [String] {
@@ -172,14 +172,14 @@ public struct VaultReadPlan: Equatable, Sendable {
         options: [.caseInsensitive])
 
     /// A year's folder: the year alone, or the year, a dash and a name ("2023 - Pat"), never a
-    /// year that starts a name ("2019 Honda Odyssey", the third review). The issuer takes one alike
+    /// year that starts a name ("2019 Subaru Odyssey", the third review). The issuer takes one alike
     /// (``VaultAccountReading/accountIssuer(_:under:people:)``).
     static let yearFolderPattern = #"^((?:19|20)[0-9]{2})(?:\s*[-–—]\s*\S.*)?$"#
     private static let yearFolder = try! NSRegularExpression(pattern: yearFolderPattern)
     private static let yearInName = try! NSRegularExpression(pattern: #"(?<![0-9])(20[0-9]{2})(?![0-9])"#)
 
-    /// What a paper's name says beyond its date and its kind: "PG&E 2024-03 Statement" and
-    /// "PGE_eBill_Apr" are both "pg e"/"pge", and "Kaiser - Sigrid" is Kaiser for Sigrid. Two
+    /// What a paper's name says beyond its date and its kind: "PV&E 2024-03 Statement" and
+    /// "PVE_eBill_Apr" are both "pg e"/"pve", and "Corvane - Sigrid" is Corvane for Sigrid. Two
     /// papers of one folder with different names are two accounts (a dental, a medical and a vision
     /// card filed side by side); a month's bill and the next month's are one.
     private static let paperWords = try! NSRegularExpression(

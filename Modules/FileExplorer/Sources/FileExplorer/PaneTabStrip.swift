@@ -348,7 +348,7 @@ public struct PaneTabStrip: View {
                     // The hidden mark's words — see `spokenName`.
                     .accessibilityLabel(Self.spokenName(item))
                     // Middle truncation: either end of a folder name can be what tells two apart
-                    // ("2023 Tax Return", "Kaiser 2025").
+                    // ("2023 Tax Return", "Corvane 2025").
                     .truncationMode(.middle)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)

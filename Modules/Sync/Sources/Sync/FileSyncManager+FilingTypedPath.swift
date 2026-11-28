@@ -1,6 +1,6 @@
 import Foundation
 
-/// A home typed in full on the card (decision 7): `Vehicles/Tesla/Lease/Statements`, anywhere in the
+/// A home typed in full on the card (decision 7): `Vehicles/Toyota/Lease/Statements`, anywhere in the
 /// surveyed tree, with the levels that don't exist yet made when the file is filed.
 extension FileSyncManager {
 

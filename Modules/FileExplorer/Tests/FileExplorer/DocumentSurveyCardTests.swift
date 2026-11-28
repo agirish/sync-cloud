@@ -98,14 +98,14 @@ import Sync
 
     /// The title counts against the total; the detail names the folder and the time.
     @Test func theRunningTitleCountsAgainstTheTotal() {
-        let running = DocumentSurveyCardState.running(done: 2871, total: 7558, folder: "Health/Medical/Kaiser",
+        let running = DocumentSurveyCardState.running(done: 2871, total: 7558, folder: "Health/Medical/Corvane",
                                                       secondsRemaining: 6600, pause: nil)
         let title = DocumentSurveyCardText.title(for: running)
         #expect(title.contains("2,871"))
         #expect(title.contains("7,558"))
         #expect(!title.lowercased().contains("paused"))
         let detail = DocumentSurveyCardText.detail(for: running)
-        #expect(detail.contains("Health/Medical/Kaiser"))
+        #expect(detail.contains("Health/Medical/Corvane"))
         #expect(detail.contains("about 1 h 50 min left"))
     }
 

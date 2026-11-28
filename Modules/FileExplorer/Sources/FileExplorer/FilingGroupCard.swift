@@ -2,7 +2,7 @@ import SwiftUI
 import Sync
 import Design
 
-/// Every statement going to one account folder, as one card: "Charles Schwab ••9312 · 10
+/// Every statement going to one account folder, as one card: "Halden Brookes ••9312 · 10
 /// statements", filed with one click (design §5.1, cards mockup v6). What File N does is always on
 /// the card: From where, Moves to where, the folders it makes, the dates and the evidence, and what
 /// it leaves (copies already filed, duplicates in the inbox). Its files are rows to look at.
@@ -238,19 +238,19 @@ struct FilingGroupCard: View {
 
 /// The group card's words, apart so they can be tested.
 enum FilingGroupText {
-    /// The bank's name; for Claude's group, the reason its members share ("Fidelity statement").
+    /// The bank's name; for Claude's group, the reason its members share ("Fairmont statement").
     static func bank(_ g: FilingCardGroup) -> String {
         guard let account = g.account else { return g.reason ?? "Suggested by Claude" }
         return account.institutionName.isEmpty ? titleCased(account.institution) : account.institutionName
     }
 
-    /// `charles schwab` as `Charles Schwab`.
+    /// `halden brookes` as `Halden Brookes`.
     static func titleCased(_ s: String) -> String {
         s.split(separator: " ").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
     }
 
     static func noun(_ g: FilingCardGroup) -> String {
-        // Claude's group: its reason already says what they are ("AT&T bill · 4 files").
+        // Claude's group: its reason already says what they are ("AB&T bill · 4 files").
         guard let account = g.account else { return "file" }
         switch account.kind {
         case .statement: return "statement"
@@ -259,7 +259,7 @@ enum FilingGroupText {
         }
     }
 
-    /// "American Express ••5652 · 2 statements"; for Claude's group, "Fidelity statement · 6 files".
+    /// "Ardent Express ••5652 · 2 statements"; for Claude's group, "Fairmont statement · 6 files".
     static func title(_ g: FilingCardGroup) -> String {
         let n = g.members.count
         let ending = g.account.map { " ••" + $0.ending } ?? ""
@@ -312,7 +312,7 @@ enum FilingGroupText {
         return "\(m[a.month - 1]) \(a.year) – \(m[b.month - 1]) \(b.year)"
     }
 
-    /// "Each takes a new name, like 2026-01-29.pdf", "3 of 10 take new names, like …", or nil when
+    /// "Each takes a new name, like 2026-01-27.pdf", "3 of 10 take new names, like …", or nil when
     /// every file keeps its own.
     static func renaming(_ g: FilingCardGroup) -> String? {
         let renamed = g.toFile.compactMap { s in s.best?.proposedName.flatMap { $0 == s.fileName ? nil : $0 } }

@@ -705,10 +705,10 @@ two rules:
 Run against the profile's 2,798 folders those two rules return **two divergent families in the whole
 tree** — Income Tax (13 years, 4 eras) and `Immigration/Authorization/H-4` (4 periods, 2 eras, which
 the survey had not spotted). The controls stayed quiet: `Travel/Trips/United States`, whose states
-each hold different cities; `Chase/Archive`, whose accounts each ran for different years;
+each hold different cities; `Hollis/Archive`, whose accounts each ran for different years;
 `Credit Accounts`, where two of four have a backlog folder and two do not. Divergence is one
 detector of eight — the others cover a subtree mirrored under an inbox (`Health/Dental` vs
-`Health/TODO/Dental`), a child whose name echoes its parent's (`PG&E/PGE`, 18 raw files, invisible to
+`Health/TODO/Dental`), a child whose name echoes its parent's (`PV&E/PVE`, 18 raw files, invisible to
 the `TODO` rule), a loose folder beside a container that already owns the concept (`Home/ATT Bill`),
 files parked above a year series, dead weight (52 pass-through, 434 single-file leaves), and the two
 below that the 6 Aug reorganisation added.
@@ -753,7 +753,7 @@ format. Five things it changed here, each of which the design had wrong or missi
 **One detector is deliberately absent.** *Duplicated taxonomy* — `Work/Archive/Acme/Compensation/`
 holding both `Forms/` and `Income Tax/`, each with the same three form folders — must not ship on
 name evidence. Tested against the tree, matching siblings by child names is dominated by correct
-parallels: Vanguard's Roth and Traditional IRAs, four Chase accounts each foldered by year,
+parallels: Quillmark's Roth and Traditional IRAs, four Hollis accounts each foldered by year,
 `PFL - Mother` beside `SDI - Mother`. **Identical sibling structure is usually a sign of health.**
 What separates Acme is that the same documents sit in both, so this is a content claim — and item 18
 has now shipped the evidence it needs. The `.sameText` pass groups both halves of the `Form 1095-C`
@@ -805,7 +805,7 @@ and the last three are scars from that day's work:
 **The app proposes; it does not decide.** It shows the schemes it found, offers *Name it myself*
 beside them, and defaults to nothing when the family group disagrees about which is current. The
 leverage is that the mapping is edited once and applies to every member. And where the tree is
-genuinely ambiguous — `Health/Kaiser - PG&E` beside `Health/Medical/Kaiser` share an institution
+genuinely ambiguous — `Health/Corvane - PV&E` beside `Health/Medical/Corvane` share an institution
 anchor, but coverage through an employer versus care records is not a fact recorded anywhere — the
 finding is a **Question with no Apply button**, whose answer is written into the profile's
 `folderSemantics` and never asked again. Guessing there is worse than asking, and the Immigration
@@ -2875,7 +2875,7 @@ Each is a finding kind before it is a plan, and each is worth landing on its own
 
 Detectors, all specified in Backlog item 20: **backlog** (the newest instance of a recurring series
 has no folders yet — worth saying the month it happens rather than thirteen years later),
-**shadow axis** (= §4.3), **echo name** (`PG&E/PGE`), **mirrored inbox** (`Health/TODO/Dental` beside
+**shadow axis** (= §4.3), **echo name** (`PV&E/PVE`), **mirrored inbox** (`Health/TODO/Dental` beside
 `Health/Dental`), **dead weight** (pass-through folders and single-file leaves), **loose above a
 series** (files parked in the parent of a year run that has folders for them) and **loose beside a
 container** (`Home/ATT Bill` next to `Home/ATT/`). The last two were in Backlog item 20's list and
@@ -2883,7 +2883,7 @@ were dropped in every draft after it; they are measured below and one of them is
 detector on this tree.
 
 **Echo name is two rules, not one, and only one of them was ever written down.** Backlog item 20's
-example — `PG&E/PGE` — is a **child echoing its parent**. The example this file has been carrying —
+example — `PV&E/PVE` — is a **child echoing its parent**. The example this file has been carrying —
 `Form W-2` beside `Form W2` — is **two siblings echoing each other**. They need different code and
 they return different things: parent/child fires **4** times here, sibling/sibling **1**. Build
 both; count them as one kind with two sub-rules, or the card cannot say which shape it found.
@@ -2898,10 +2898,10 @@ pinned by `StructureDetectorsTests.theReferenceTreeCountsArePinned`:
 | **Backlog** | **11** | `Health/Dental/2025`, `Work/EMP/Compensation/Benefits/2026`, `Vehicles`- and account-shaped series, all plausible, all computable from `fileCount` and `subfolderCount`. *(Was 10 in the 08-16 dry-run; the built rule — newest bare year flat with files, at least one older shaped sibling — returns 11.)* **The firing bar and the scaffold bar differ on purpose**: one shaped sibling makes the flatness a finding, but the scaffold copies only a scheme **two** shaped members vouch for, so a lone member's idiosyncrasy (`Benefits/2024/Archive`) never becomes next year's convention — most real backlog cards therefore say *no shared shape to copy* and still hand the files to To File, which the measurement shows is the common case (10 of 11 here). Best value of the set. |
 | **Echo name** | **5** | One kind, two sub-rules, counted together: **4 child-echoes-parent** (`TODO/IRS/IRS`, `ACI/ACI`, `Petition/Petition`, `Amazon/Amazon`) + **1 sibling pair** — the true merge hit, `Form W-2` beside `Form W2` under `Finance/US/Income Tax/2023/Forms`. *(The table used to say 1, counting only the sibling rule.)* **The sibling fix is a merge** — §5.4 defines it — so it lands with a two-row mapping and a plan of one merge, collisions kept both. Until stage two of §5.5 lands, the card offers Export and says Apply is coming, rather than a button that dead-ends. |
 | **Mirrored inbox** | **0** | *(Was 1.)* The clean rule — a folder strictly inside an inbox whose de-inboxed path exists — fires on nothing here: the 6 Aug TODO drain cleared the class. The one candidate, the degenerate `Finance/US/TODO/IRS/IRS`, is a child restating its parent *inside* an inbox — **parent/child echo's observation, and the echo detector names it precisely**; bending the mirror rule to also claim it would fire on a path whose de-inboxed form exists nowhere. So the two-detectors-one-folder overlap this section describes below is now shape × loose-above on `Income Tax`, not mirror × echo. **Build it, validate it on the synthetic fixture, expect zero here.** |
-| **Shadow axis** | **3** | *(Was 5.)* Under the narrow rule — exactly one embedded year, at least one bare-year sibling — the hits are `IRS Docs - 2023`, `IRS Docs - 2024`, and `Travel/…/Florida/2023 (Family)` (whose target year does not exist — a rename, not a merge). The complete candidate set was enumerated on 2026-08-28: everything else beside bare years is a **fiscal span** (`2014-2015` under SBI NRE, Honda payments, Acme benefits), which carries two years and is an era disagreement — the shape detector's business, not a shadow of either year. |
+| **Shadow axis** | **3** | *(Was 5.)* Under the narrow rule — exactly one embedded year, at least one bare-year sibling — the hits are `IRS Docs - 2023`, `IRS Docs - 2024`, and `Travel/…/Florida/2023 (Family)` (whose target year does not exist — a rename, not a merge). The complete candidate set was enumerated on 2026-08-28: everything else beside bare years is a **fiscal span** (`2014-2015` under SQI NRE, Subaru payments, Acme benefits), which carries two years and is an era disagreement — the shape detector's business, not a shadow of either year. |
 | **Dead weight** | **86 / 503 / 20** | Pass-through, single-file leaves, and **wholly empty** — unchanged, and now pinned by the fixture test. |
-| **Loose above a series** | **11** | `Finance/US/Investments/Fidelity/Statements` — **22 loose files above 4 year folders** — plus `Finance/US/Credit Reports` (5 above 11), `Finance/US/Income Tax` itself (5 above 14), `Vehicles/FasTrak` (38 above 6). *(Was 10; the built thresholds are ≥3 year folders and ≥4 parked files — swept 2026-08-28: a floor of 1 file returns 38, of 2 returns 20, of 4 returns 11, and at 4 the one-stray-closure-letter hits above closed accounts' archives stop dominating.)* **The second-best detector on this tree after backlog**, and the closest thing here to an everyday one: a statement gets saved to the folder rather than into the year. Its fix is per-file, so it hands off to To File exactly as the scaffold does (§5.2's scaffold) rather than growing an Apply. |
-| **Loose beside a container** | **2** | `School/US/Son/City Pre-K` beside `Pre-K/`, and `Work/EMP/Products/Nova PE` beside `Nova/`. **Three guards, each killing a measured junk class**: skip names whose tokens are all digits on both sides (`5.2.1` "inside" `5.1.1` — version numbers tokenise into subsets of each other); the loose one must be a **leaf with files** (`H-4 EAD` has four era subfolders and is a parallel family, not a stray); the container must have **subfolders** (`Archive/HDFC Savings` beside a flat `Archive/HDFC` is six accounts sharing a brand word with a pile of loose files, and "move the accounts into the pile" is the finding backwards). The name rule alone fires **38** here; with the shape guards it is 2 for 2. |
+| **Loose above a series** | **11** | `Finance/US/Investments/Fairmont/Statements` — **22 loose files above 4 year folders** — plus `Finance/US/Credit Reports` (5 above 11), `Finance/US/Income Tax` itself (5 above 14), `Vehicles/TollPass` (38 above 6). *(Was 10; the built thresholds are ≥3 year folders and ≥4 parked files — swept 2026-08-28: a floor of 1 file returns 38, of 2 returns 20, of 4 returns 11, and at 4 the one-stray-closure-letter hits above closed accounts' archives stop dominating.)* **The second-best detector on this tree after backlog**, and the closest thing here to an everyday one: a statement gets saved to the folder rather than into the year. Its fix is per-file, so it hands off to To File exactly as the scaffold does (§5.2's scaffold) rather than growing an Apply. |
+| **Loose beside a container** | **2** | `School/US/Son/Maple Pre-K` beside `Pre-K/`, and `Work/EMP/Products/Nova PE` beside `Nova/`. **Three guards, each killing a measured junk class**: skip names whose tokens are all digits on both sides (`5.2.1` "inside" `5.1.1` — version numbers tokenise into subsets of each other); the loose one must be a **leaf with files** (`H-4 EAD` has four era subfolders and is a parallel family, not a stray); the container must have **subfolders** (`Archive/HKMC Savings` beside a flat `Archive/HKMC` is six accounts sharing a brand word with a pile of loose files, and "move the accounts into the pile" is the finding backwards). The name rule alone fires **38** here; with the shape guards it is 2 for 2. |
 
 **Two detectors will name the same folder, and the list has to decide which one speaks.** Measured
 (2026-08-28, through the built detectors): `Finance/US/Income Tax` is caught by **shape** *and* by
@@ -2965,7 +2965,7 @@ that folder and to nothing wider.
 ### 5.3 Ask findings — medium
 
 A finding with **no Apply button**, for a disagreement no fact in the tree settles —
-`Health/Kaiser - PG&E` versus `Health/Medical/Kaiser`, coverage-through-an-employer versus care
+`Health/Corvane - PV&E` versus `Health/Medical/Corvane`, coverage-through-an-employer versus care
 records. Two answers and a *don't ask again*; the answer is remembered and never asked again,
 including after a re-survey.
 
@@ -2994,7 +2994,7 @@ loses one finding on this tree. Fig. 32 stays as the design.
 
 **The detection rule itself is undesigned** — said here so it is not discovered on the branch.
 Everything above specifies what happens *after* a disagreement is found: the sheet, the store, the
-answer's lifetime. What rule finds `Health/Kaiser - PG&E` versus `Health/Medical/Kaiser` in the
+answer's lifetime. What rule finds `Health/Corvane - PV&E` versus `Health/Medical/Corvane` in the
 first place — anchor overlap between a folder and a non-sibling? a person/provider token shared
 across branches? — has never been written down or measured, and the one example is the only known
 instance. Design it against the live profile before building the sheet; it is in Open questions.
@@ -3296,7 +3296,7 @@ respectively rather than as an item:
 
 **Held back deliberately, and the reason has now expired.** Backlog item 20 kept this one out of the
 set because it must not ship on **name** evidence: matching siblings by their child names is
-dominated by correct parallels on this tree — Vanguard's Roth and Traditional IRAs, four Chase
+dominated by correct parallels on this tree — Quillmark's Roth and Traditional IRAs, four Hollis
 accounts each foldered by year, `PFL - Mother` beside `SDI - Mother`. **Identical sibling structure
 is usually a sign of health.**
 
@@ -3681,13 +3681,13 @@ goes to a branch.
   hours-long background pass the user did not ask for is exactly what the *"never make the app feel
   slow"* rule exists to protect.
 - **§5.3: what rule detects an Ask-shaped disagreement?** The sheet, the store and the answer's
-  lifetime are specified; the detector is not, and the one known instance (`Health/Kaiser - PG&E`
-  vs `Health/Medical/Kaiser`) is not enough to derive a rule from. Needs a candidate rule dry-run
+  lifetime are specified; the detector is not, and the one known instance (`Health/Corvane - PV&E`
+  vs `Health/Medical/Corvane`) is not enough to derive a rule from. Needs a candidate rule dry-run
   against the live profile — with the silence bar the shape detector set — before the sheet is
   worth building.
   *(2026-08-28: the dry-run ran, and the answer is stronger than "not yet" — the one known
-  instance NO LONGER EXISTS. `Health/Kaiser - PG&E` is gone from the reference tree; only
-  `Health/Medical/Kaiser` remains, so the disagreement was resolved by hand sometime before the
+  instance NO LONGER EXISTS. `Health/Corvane - PV&E` is gone from the reference tree; only
+  `Health/Medical/Corvane` remains, so the disagreement was resolved by hand sometime before the
   fixture was cut. The candidate rule probed — a letter-bearing compound name (`X - Y`) whose left
   part is another folder's full name in a different branch — fires 4 times on the tree, and every
   hit is a generic-token false positive (`TODO - May 2025` against three `TODO` inboxes,

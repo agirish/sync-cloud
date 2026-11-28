@@ -29,19 +29,19 @@ import Foundation
     func aVanishedAnchorRefusesTheMoveAndCreatesNothing(anchorLive: Bool) async throws {
         let root = try makeCanonicalTempRoot(prefix: "FilingAnchor")
         defer { try? FileManager.default.removeItem(at: root) }
-        let src = root.appendingPathComponent("Downloads/Tesla Policy.pdf")
+        let src = root.appendingPathComponent("Downloads/Toyota Policy.pdf")
         try writeBytes(src, bytes: 512)
         // Not created unless live: this is the provider subtree that has gone away.
         let anchor = root.appendingPathComponent("Documents/Vehicles")
         if anchorLive { try writeBytes(anchor.appendingPathComponent(".keep"), bytes: 1) }
 
-        let dest = FilingDestination(path: anchor.appendingPathComponent("Tesla/Insurance").path,
+        let dest = FilingDestination(path: anchor.appendingPathComponent("Toyota/Insurance").path,
                                      confidence: .medium, reasons: [],
-                                     newSegments: ["Tesla", "Insurance"])
+                                     newSegments: ["Toyota", "Insurance"])
         let (manager, result) = await apply(src, to: dest)
 
         if anchorLive {
-            let moved = anchor.appendingPathComponent("Tesla/Insurance/Tesla Policy.pdf")
+            let moved = anchor.appendingPathComponent("Toyota/Insurance/Toyota Policy.pdf")
             #expect(result == .moved)
             #expect(FileManager.default.fileExists(atPath: moved.path))
             #expect(!FileManager.default.fileExists(atPath: src.path))
@@ -81,13 +81,13 @@ import Foundation
 
     /// The ordinary case: one level up per new segment.
     @Test func theAnchorIsTheDestinationMinusItsNewSegments() {
-        let dest = FilingDestination(path: "/root/Documents/Vehicles/Tesla/Insurance",
-                                     confidence: .medium, reasons: [], newSegments: ["Tesla", "Insurance"])
+        let dest = FilingDestination(path: "/root/Documents/Vehicles/Toyota/Insurance",
+                                     confidence: .medium, reasons: [], newSegments: ["Toyota", "Insurance"])
         #expect(FileSyncManager.filingAnchor(for: dest, under: "/root").path
                 == "/root/Documents/Vehicles")
 
-        let one = FilingDestination(path: "/root/Documents/Vehicles/Tesla",
-                                    confidence: .high, reasons: [], newSegments: ["Tesla"])
+        let one = FilingDestination(path: "/root/Documents/Vehicles/Toyota",
+                                    confidence: .high, reasons: [], newSegments: ["Toyota"])
         #expect(FileSyncManager.filingAnchor(for: one, under: "/root").path == "/root/Documents/Vehicles")
 
         let none = FilingDestination(path: "/root/Documents/Vehicles",
@@ -111,8 +111,8 @@ import Foundation
     /// process working directory, so clamping to it would aim the guard at an unrelated folder. The
     /// anchor must stay unclamped.
     @Test func anEmptyProviderRootDoesNotClampTheAnchorToTheWorkingDirectory() {
-        let dest = FilingDestination(path: "/root/Documents/Vehicles/Tesla",
-                                     confidence: .high, reasons: [], newSegments: ["Tesla"])
+        let dest = FilingDestination(path: "/root/Documents/Vehicles/Toyota",
+                                     confidence: .high, reasons: [], newSegments: ["Toyota"])
         let anchor = FileSyncManager.filingAnchor(for: dest, under: "")
         #expect(anchor.path == "/root/Documents/Vehicles")
         #expect(anchor.path.hasPrefix("/root"), "must never resolve against the CWD")
@@ -138,14 +138,14 @@ import Foundation
     func theRecommendedBatchAlsoRefusesAVanishedAnchor(anchorLive: Bool) async throws {
         let root = try makeCanonicalTempRoot(prefix: "FilingAnchorBatch")
         defer { try? FileManager.default.removeItem(at: root) }
-        let a = root.appendingPathComponent("Downloads/Tesla Policy.pdf")
-        let b = root.appendingPathComponent("Downloads/Tesla Invoice.pdf")
+        let a = root.appendingPathComponent("Downloads/Toyota Policy.pdf")
+        let b = root.appendingPathComponent("Downloads/Toyota Invoice.pdf")
         try writeBytes(a, bytes: 512); try writeBytes(b, bytes: 512)
         let anchor = root.appendingPathComponent("Documents/Vehicles")
         if anchorLive { try writeBytes(anchor.appendingPathComponent(".keep"), bytes: 1) }
 
-        let dest = FilingDestination(path: anchor.appendingPathComponent("Tesla").path,
-                                     confidence: .high, reasons: [], newSegments: ["Tesla"])
+        let dest = FilingDestination(path: anchor.appendingPathComponent("Toyota").path,
+                                     confidence: .high, reasons: [], newSegments: ["Toyota"])
         let suggestions = [a, b].map {
             FilingSuggestion(filePath: $0.path, fileName: $0.lastPathComponent, size: 512,
                              modificationDate: nil, candidates: [dest], providerRoot: root.path)
@@ -158,9 +158,9 @@ import Foundation
         await manager.applyRecommendedFiling(suggestions)
 
         if anchorLive {
-            let filed = anchor.appendingPathComponent("Tesla")
-            #expect(FileManager.default.fileExists(atPath: filed.appendingPathComponent("Tesla Policy.pdf").path))
-            #expect(FileManager.default.fileExists(atPath: filed.appendingPathComponent("Tesla Invoice.pdf").path))
+            let filed = anchor.appendingPathComponent("Toyota")
+            #expect(FileManager.default.fileExists(atPath: filed.appendingPathComponent("Toyota Policy.pdf").path))
+            #expect(FileManager.default.fileExists(atPath: filed.appendingPathComponent("Toyota Invoice.pdf").path))
             #expect(!FileManager.default.fileExists(atPath: a.path))
             #expect(!FileManager.default.fileExists(atPath: b.path))
             return
@@ -184,8 +184,8 @@ import Foundation
         let blocker = root.appendingPathComponent("Documents/Vehicles")
         try writeBytes(blocker, bytes: 4)
 
-        let dest = FilingDestination(path: blocker.appendingPathComponent("Tesla").path,
-                                     confidence: .high, reasons: [], newSegments: ["Tesla"])
+        let dest = FilingDestination(path: blocker.appendingPathComponent("Toyota").path,
+                                     confidence: .high, reasons: [], newSegments: ["Toyota"])
         let (manager, result) = await apply(src, to: dest)
 
         #expect(result == .failed)
@@ -225,15 +225,15 @@ import Foundation
         let src = root.appendingPathComponent("Downloads/Report.pdf")
         try writeBytes(src, bytes: 512)
         // The full destination exists NOW, though the suggestion still calls its leaves "new".
-        try writeBytes(root.appendingPathComponent("Documents/Vehicles/Tesla/Insurance/.keep"), bytes: 1)
+        try writeBytes(root.appendingPathComponent("Documents/Vehicles/Toyota/Insurance/.keep"), bytes: 1)
 
-        let dest = FilingDestination(path: root.appendingPathComponent("Documents/Vehicles/Tesla/Insurance").path,
+        let dest = FilingDestination(path: root.appendingPathComponent("Documents/Vehicles/Toyota/Insurance").path,
                                      confidence: .medium, reasons: [],
-                                     newSegments: ["Tesla", "Insurance"])
+                                     newSegments: ["Toyota", "Insurance"])
         let (_, result) = await apply(src, to: dest)
 
         #expect(result == .moved)
         #expect(FileManager.default.fileExists(
-            atPath: root.appendingPathComponent("Documents/Vehicles/Tesla/Insurance/Report.pdf").path))
+            atPath: root.appendingPathComponent("Documents/Vehicles/Toyota/Insurance/Report.pdf").path))
     }
 }

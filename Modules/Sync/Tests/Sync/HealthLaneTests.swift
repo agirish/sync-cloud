@@ -9,21 +9,21 @@ import Testing
 
     @Test func pageOneSaysWhatKindItIs() {
         func kind(_ page: String) -> HealthLane.Kind? { HealthLane.kind(of: page.lowercased()) }
-        #expect(kind("KAISER FOUNDATION HEALTH PLAN This is not a bill. This Explanation of Benefits is a summary") == .eob)
+        #expect(kind("CORVANE FOUNDATION HEALTH PLAN This is not a bill. This Explanation of Benefits is a summary") == .eob)
         #expect(kind("Your professional medical bill Pay with a credit card") == .bill(label: "Physician Bill"))
-        #expect(kind("Status: Processed Claims report Claim number: 1 Provider: SANTA CLARA Your plan covers") == .claim)
+        #expect(kind("Status: Processed Claims report Claim number: 1 Provider: SANTA VELIA Your plan covers") == .claim)
         #expect(kind("AFTER VISIT SUMMARY Jane Doe MRN: 11223344 Date of birth: 8/6/1988") == .visit(label: "After Visit Summary"))
         #expect(kind("Continuity of Care Document - Jane Doe (Female, born Dec. 15, 1987)") == .visit(label: "Visit Record (CCD)"))
         #expect(kind("Member name: Jane Doe MRN: 11223344 Lab results: Lipid panel") == .testResult)
         #expect(kind("Jane Doe (MRN: 1) Printed at 6/18/19 You were seen on Tuesday June 18, 2019. Tdap lab results") == .visit(label: "After Visit Summary"))
         #expect(kind("Jane Doe (MRN: 1) You saw PETER LANGLEY MD on Wednesday August 28, 2019. Test results") == .visit(label: "After Visit Summary"))
         #expect(kind("Thyroid-Stimulating Hormone (TSH) Test Overview Why It Is Done") == nil, "a health article is no one's result")
-        #expect(kind("Bank of America statement Account summary") == nil)
+        #expect(kind("Bank of Westmark statement Account summary") == nil)
     }
 
     @Test func theDateIsTheVisitsNotTheBirthdayOrThePrintout() {
-        #expect(HealthLane.date(in: "after visit summary mrn: 1 date of birth: 8/6/1988 10/23/2025 wcr-hospital")
-                == P(year: 2025, month: 10, day: 23))
+        #expect(HealthLane.date(in: "after visit summary mrn: 1 date of birth: 8/6/1988 10/21/2025 qcr-hospital")
+                == P(year: 2025, month: 10, day: 21))
         #expect(HealthLane.date(in: "date printed: 10/20/2016 member name x date of birth: 03/16/1987 visit date: 09/24/2015")
                 == P(year: 2015, month: 9, day: 24))
         #expect(HealthLane.newestDate(in: "date printed: 1/9/2024 date of birth: 8/6/1988 collected on october 19, 2021")
@@ -37,8 +37,8 @@ import Testing
 
     @Test func aVisitTakesTheNextNumberInItsYear() {
         let existing = ["1. Jan 5 2025 - Adult Medicine - After Visit Summary.pdf", "2. Mar 8 2025 - ENT - Visit Notes.pdf", ".DS_Store"]
-        #expect(HealthLane.visitName(P(year: 2025, month: 4, day: 2), label: "After Visit Summary", existing: existing, ext: "pdf")
-                == "3. Apr 2 2025 - After Visit Summary.pdf")
+        #expect(HealthLane.visitName(P(year: 2025, month: 4, day: 9), label: "After Visit Summary", existing: existing, ext: "pdf")
+                == "3. Apr 9 2025 - After Visit Summary.pdf")
         #expect(HealthLane.visitName(P(year: 2025, month: 3, day: 8), label: "After Visit Summary", existing: existing, ext: "pdf")
                 == "2. Mar 8 2025 - After Visit Summary.pdf", "a visit's paired papers share its number")
         #expect(HealthLane.visitName(P(year: 2025, month: 2, day: 1), label: "Visit Notes", existing: existing, ext: "pdf") == nil,
@@ -104,10 +104,11 @@ import Testing
         #expect(Self.best("AFTER VISIT SUMMARY MRN: 11223344 04/08/2025", memory: both)?.path == Self.card().best?.path)
     }
 
+    /// Names the issuer by `HealthLane.issuer`, which knows Kaiser by name, so the page keeps it.
     @Test func billingGoesToInsuranceWhoeverItNames() throws {
-        let b = try #require(Self.best("KAISER FOUNDATION HEALTH PLAN Daughter MRN: 11223344 This Explanation of Benefits is a summary. Statement date: 12/05/2025"))
+        let b = try #require(Self.best("KAISER FOUNDATION HEALTH PLAN Daughter MRN: 11223344 This Explanation of Benefits is a summary. Statement date: 12/09/2025"))
         #expect(b.path == Self.root + "/" + Self.med + "/Insurance/EOBs/2025")
-        #expect(b.proposedName == "Kaiser EOB - Dec 5 2025.pdf")
+        #expect(b.proposedName == "Kaiser EOB - Dec 9 2025.pdf")
         let bill = try #require(Self.best("Your professional medical bill Kaiser Permanente Statement date: 09/26/2022"))
         #expect(bill.path == Self.root + "/" + Self.med + "/Insurance/Bills/2022", "Bills is made, laid out like EOBs")
         #expect(bill.newSegments == ["Bills", "2022"])
@@ -115,7 +116,7 @@ import Testing
     }
 
     @Test func aFolderAPersonLacksIsLaidOutLikeAnyoneElses() throws {
-        let b = try #require(Self.best("Member name: X MRN: 11223344 Lab results: Lipid panel Collected 03/11/2025"))
+        let b = try #require(Self.best("Member name: X MRN: 11223344 Lab results: Lipid panel Collected 03/13/2025"))
         #expect(b.path == Self.root + "/" + Self.med + "/Daughter/Test Results", "Test Results keeps no years")
     }
 }

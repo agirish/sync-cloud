@@ -72,7 +72,7 @@ public enum RestructureVerbResolver {
         if let exact = candidates.first(where: { $0.subject == relative }) { return exact }
         // The ancestor fallback is for `shape` alone, whose subject is the family, so a clicked
         // member is inside it. Every other kind's subject is one folder: falling back from a child
-        // would turn a selected `PG&E/PGE/2024` into a merge of `PG&E/PGE` into `PG&E`, folders the
+        // would turn a selected `PV&E/PVE/2024` into a merge of `PV&E/PVE` into `PV&E`, folders the
         // user never selected.
         return candidates
             .filter { $0.kind == .shape && RestructurePaths.isInside(relative, of: $0.subject) }

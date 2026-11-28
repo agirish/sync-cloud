@@ -72,7 +72,7 @@ extension FileSyncManager {
         guard let archiveIndex else { return nil }
         let archiveName = parts[archiveIndex]
         // Out of the archive and any year folders it filed the account under (`Archive/2019/…`),
-        // keeping the bank folder between (`Archive/HDFC Forex/HDFC Forex 9754`).
+        // keeping the bank folder between (`Archive/HKMC Forex/HKMC Forex 9754`).
         parts.remove(at: archiveIndex)
         while archiveIndex < parts.count - 1, FolderProfileEntry.looksLikeYear(parts[archiveIndex]) {
             parts.remove(at: archiveIndex)
@@ -116,7 +116,7 @@ extension FileSyncManager {
             return 0
         }
         let from = URL(fileURLWithPath: offer.accountFolder), to = URL(fileURLWithPath: offer.target)
-        // The bank folder beside the archive may not exist yet (`Archive/Charles Schwab/…`).
+        // The bank folder beside the archive may not exist yet (`Archive/Halden Brookes/…`).
         let parents = missingFolders(for: [(offer.target as NSString).deletingLastPathComponent])
         // In the file-operation queue, behind anything already moving files in or out of it.
         let moveError: String? = await enqueueFileOperation {

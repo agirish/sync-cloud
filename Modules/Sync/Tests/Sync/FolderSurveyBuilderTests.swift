@@ -139,12 +139,12 @@ private func build(_ tree: [FileNode], jurisdictions: Set<String> = ["US", "IN"]
 
     @Test func aFolderInsideAnArchiveKeepsItsOwnRole() {
         let profile = build([dir("Archive", [dir("2010", [file("a.pdf")]),
-                                             dir("Chase", [file("b.pdf")])])])
+                                             dir("Hollis", [file("b.pdf")])])])
         #expect(profile.folders["Archive"]?.role == .archive)
         #expect(profile.folders["Archive/2010"]?.role == .yearBucket)
-        #expect(profile.folders["Archive/Chase"]?.role == .destination)
+        #expect(profile.folders["Archive/Hollis"]?.role == .destination)
         // The archive *fact* still reaches them — through the axis, which is what propagates.
-        #expect(profile.folders["Archive/Chase"]?.axes["lifecycle"] == "archive")
+        #expect(profile.folders["Archive/Hollis"]?.axes["lifecycle"] == "archive")
     }
 
     /// A folder that merely *mentions* a person is a destination; only an exact roster name is a
@@ -278,11 +278,11 @@ private func build(_ tree: [FileNode], jurisdictions: Set<String> = ["US", "IN"]
     /// The token rule is `[a-z][a-z0-9&+-]{2,}` and keeps compounds whole, unlike
     /// `FilingRouter.tokenize`. Both sides pinned, so merging the two fails here.
     @Test func theAnchorTokenizerKeepsCompoundsThatTheRoutersOneShatters() {
-        #expect(FolderSurveyBuilder.anchorWords("PG&E Parents-in-Law") == ["pg&e", "parents-in-law"])
+        #expect(FolderSurveyBuilder.anchorWords("PV&E Parents-in-Law") == ["pv&e", "parents-in-law"])
         #expect(FolderSurveyBuilder.anchorWords("2026-report") == ["report"])
         #expect(FolderSurveyBuilder.anchorWords("H-1B Visa") == ["h-1b", "visa"])
         #expect(FolderSurveyBuilder.anchorWords("JN Card") == ["card"], "two letters is not a token")
-        #expect(FilingRouter.tokenize("PG&E Parents-in-Law") == ["pg", "parents", "law"])
+        #expect(FilingRouter.tokenize("PV&E Parents-in-Law") == ["pv", "parents", "law"])
         #expect(FilingRouter.tokenize("JN Card") == ["jn", "card"])
     }
 
@@ -326,10 +326,10 @@ private func build(_ tree: [FileNode], jurisdictions: Set<String> = ["US", "IN"]
     }
 
     @Test func onlyDeclaredJurisdictionValuesCount() {
-        let tree = [dir("Finance", [dir("US", [file("a.pdf")]), dir("Chase", [file("b.pdf")])])]
+        let tree = [dir("Finance", [dir("US", [file("a.pdf")]), dir("Hollis", [file("b.pdf")])])]
         let declared = build(tree, jurisdictions: ["US", "IN"])
         #expect(declared.folders["Finance/US"]?.axes["jurisdiction"] == "US")
-        #expect(declared.folders["Finance/Chase"]?.axes["jurisdiction"] == nil)
+        #expect(declared.folders["Finance/Hollis"]?.axes["jurisdiction"] == nil)
         // Nothing in the tree says which names are jurisdictions, so an empty vocabulary records
         // none — same folder, different answer.
         let none = build(tree, jurisdictions: [])
@@ -338,10 +338,10 @@ private func build(_ tree: [FileNode], jurisdictions: Set<String> = ["US", "IN"]
 
     @Test func lifecycleSaysInboxArchiveOrActive() {
         let profile = build([dir("TODO", [file("a.pdf")]),
-                             dir("Archive", [dir("Chase", [file("b.pdf")])]),
+                             dir("Archive", [dir("Hollis", [file("b.pdf")])]),
                              dir("Papers", [file("c.pdf")])])
         #expect(profile.folders["TODO"]?.axes["lifecycle"] == "inbox")
-        #expect(profile.folders["Archive/Chase"]?.axes["lifecycle"] == "archive")
+        #expect(profile.folders["Archive/Hollis"]?.axes["lifecycle"] == "archive")
         #expect(profile.folders["Papers"]?.axes["lifecycle"] == "active")
     }
 
@@ -411,7 +411,7 @@ private func build(_ tree: [FileNode], jurisdictions: Set<String> = ["US", "IN"]
     /// this shape, but the offline Python builder can, since it records axes as facts. Here the
     /// plain `year`-first precedence stands, so such profiles keep their answer.
     @Test func anAxisThatIsNotAPathComponentKeepsTheOldPrecedence() {
-        let entry = FolderProfileEntry(path: "Finance/Chase", role: nil, naming: nil, anchors: [],
+        let entry = FolderProfileEntry(path: "Finance/Hollis", role: nil, naming: nil, anchors: [],
                                        acceptsNewFiles: nil, fileCount: 1, subfolderCount: 0,
                                        axes: ["year": "2015", "fiscalYear": "2014-2015"])
         #expect(entry.yearKey == "2015",

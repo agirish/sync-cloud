@@ -37,7 +37,7 @@ import Testing
         await model.opened()
         let onMain = OnMain()
         let passport = Self.root + "/Immigration/Passport/Anna/passport.pdf"
-        let bill = Self.root + "/Home/Utilities/EBMUD/water.pdf"
+        let bill = Self.root + "/Home/Utilities/LVMUD/water.pdf"
         let pages = [passport: ["P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<", "L898902C36UTO7408122F1204159ZE184226B<<<<<10"],
                      bill: ["Account Number: 1234 5678 9012"]]
         await model.readDocuments(with: Reader(pages: pages, onMain: onMain))

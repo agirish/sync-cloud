@@ -53,10 +53,10 @@ import Foundation
 
     @Test func theCrossParentKindsAskForAPairMerge() {
         let parentEcho = Self.finding(
-            kind: .echoName, family: "Home/PG&E", subject: "Home/PG&E/PGE",
-            detail: .echoName(counterpart: "Home/PG&E", relation: .parentChild))
+            kind: .echoName, family: "Home/PV&E", subject: "Home/PV&E/PVE",
+            detail: .echoName(counterpart: "Home/PV&E", relation: .parentChild))
         #expect(RestructurePlanRouting.route(for: parentEcho)
-                    == .pairMerge(source: "Home/PG&E/PGE", destination: "Home/PG&E"))
+                    == .pairMerge(source: "Home/PV&E/PVE", destination: "Home/PV&E"))
 
         let mirrored = Self.finding(
             kind: .mirroredInbox, family: "Health/TODO", subject: "Health/TODO/Dental",
@@ -164,15 +164,15 @@ import Foundation
     /// for the removal step — this planner never emits `remove-empty-dir`, mapped or paired.
     @Test func aChildEchoingItsParentDrainsUpwardAndLeavesItsShell() throws {
         let tree = treeView([
-            "Home/PG&E": (["PGE"], ["2024-bill.pdf"]),
-            "Home/PG&E/PGE": ([], ["2023-bill.pdf"]),
+            "Home/PV&E": (["PVE"], ["2024-bill.pdf"]),
+            "Home/PV&E/PVE": ([], ["2023-bill.pdf"]),
         ])
         let manifest = try #require(try RestructurePlanner.pairMergeManifest(
-            source: "Home/PG&E/PGE", destination: "Home/PG&E", kind: .echoName,
+            source: "Home/PV&E/PVE", destination: "Home/PV&E", kind: .echoName,
             in: tree, profileId: "p", manifestId: "m", createdAt: "t").get())
         #expect(manifest.actions.map(\.action) == [.moveFile])
-        #expect(manifest.actions[0].src == "Home/PG&E/PGE/2023-bill.pdf")
-        #expect(manifest.actions[0].dst == "Home/PG&E/2023-bill.pdf")
+        #expect(manifest.actions[0].src == "Home/PV&E/PVE/2023-bill.pdf")
+        #expect(manifest.actions[0].dst == "Home/PV&E/2023-bill.pdf")
         #expect(!manifest.actions.contains { $0.action == .removeEmptyDir },
                 "the emptied source is the removal step's manifest, not this one's")
     }

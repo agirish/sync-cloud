@@ -10,7 +10,7 @@ import Testing
                          Person(id: "bob", displayName: "Bob", fullNames: ["Bob Eriksson"])]
     static let bill = VaultAddressReadingTests.bill
     static let account = "Account Number: 1234 5678 9012"
-    static let home = VaultAddress(street: "2841 LARKSPUR LN", city: "SAN JOSE", state: "CA", zip: "95132")
+    static let home = VaultAddress(street: "2841 LARKSPUR LN", city: "SAN MAREL", state: "CA", zip: "95132")
 
     static func source(_ lines: [String], at path: String = bill, people: [Person] = people) -> VaultSource? {
         VaultReading.read(pages: [lines], from: path, people: people).finds.first?.facts.sources.first { $0.path == path }
@@ -22,15 +22,15 @@ import Testing
     // MARK: Addresses: a business's is never the home
 
     @Test func theLetterheadAboveTheNameLeavesTheHomeRead() {
-        let lines = [Self.account, "Pacific Gas and Electric Company", "ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN JOSE CA 95132"]
+        let lines = [Self.account, "Pacific Valley Electric Company", "ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN MAREL CA 95132"]
         #expect(Self.address(lines) == Self.home)
     }
 
     @Test func aBusinessBetweenTheNameAndTheStreetIsNotTheHome() {
         // An EOB: the patient's name, then the provider's address.
-        let provider = [Self.account, "Patient: Anna Eriksson", "Kaiser Permanente", "3600 Broadway", "Oakland, CA 94611"]
-        let labelled = [Self.account, "Patient: Anna Eriksson", "Provider:", "3600 Broadway", "Oakland, CA 94611"]
-        let firm = [Self.account, "ANNA ERIKSSON", "C/O LAW OFFICES OF R. SMITH LLP", "100 MAIN ST", "OAKLAND CA 94607"]
+        let provider = [Self.account, "Patient: Anna Eriksson", "Corvane Health", "3600 Broadway", "Fairhaven, CA 94611"]
+        let labelled = [Self.account, "Patient: Anna Eriksson", "Provider:", "3600 Broadway", "Fairhaven, CA 94611"]
+        let firm = [Self.account, "ANNA ERIKSSON", "C/O LAW OFFICES OF R. SMITH LLP", "100 MAIN ST", "FAIRHAVEN CA 94999"]
         for lines in [provider, labelled, firm] { #expect(Self.address(lines) == nil, "\(lines[2])") }
     }
 
@@ -40,15 +40,15 @@ import Testing
     @Test func aWorkAddressLabelOnItsOwnLineIsNotTheHome() {
         let work = [Self.account, "Anna Eriksson", "Work Address:", "1 Example Loop", "Cupertino, CA 95014"]
         #expect(Self.address(work) == nil)
-        let phone = [Self.account, "ANNA ERIKSSON", "Work Phone: (408) 555-0142", "2841 LARKSPUR LN", "SAN JOSE CA 95132"]
+        let phone = [Self.account, "ANNA ERIKSSON", "Work Phone: (408) 555-0142", "2841 LARKSPUR LN", "SAN MAREL CA 95132"]
         #expect(Self.address(phone) == Self.home)
     }
 
     /// A page read both ways: its layer's phone and home speak, and its picture's misread digit is
     /// no second phone (the second review). A picture whose layer has none still gives its own.
     @Test func aPageReadBothWaysGivesItsLayersPhoneAlone() throws {
-        let layer = [Self.account, "ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN JOSE CA 95132", "Cell: (408) 555-0142"]
-        let picture = [Self.account, "ANNA ERIKSSON", "2847 LARKSPUR LN", "SAN JOSE CA 95132", "Cell: (408) 555-0148"]
+        let layer = [Self.account, "ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN MAREL CA 95132", "Cell: (408) 555-0142"]
+        let picture = [Self.account, "ANNA ERIKSSON", "2847 LARKSPUR LN", "SAN MAREL CA 95132", "Cell: (408) 555-0148"]
         func source(_ pages: [[String]], _ origins: [VaultPageOrigin]) -> VaultSource? {
             VaultReading.read(pages: pages, from: Self.bill, people: Self.people, origins: origins)
                 .finds.first?.facts.sources.first { $0.path == Self.bill }
@@ -64,7 +64,7 @@ import Testing
         #expect(pictureOnly.phones?.map(\.number) == ["4085550148"], "a layer with no phone leaves the picture's")
         // Page 2's layer repeats page 1's phone: its picture's misread still is not added (the
         // third review).
-        let first = [Self.account, "ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN JOSE CA 95132", "Cell: (408) 555-0142"]
+        let first = [Self.account, "ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN MAREL CA 95132", "Cell: (408) 555-0142"]
         let repeated = try #require(source([first, layer, picture],
                                            [VaultPageOrigin(page: 1, half: .textLayer), VaultPageOrigin(page: 2, half: .textLayer),
                                             VaultPageOrigin(page: 2, half: .picture)]))
@@ -72,49 +72,49 @@ import Testing
     }
 
     @Test func aNameLineMayHoldAWordPeopleDoesNotKnow() {
-        let maiden = [Self.account, "ANNA ERIKSSON", "OR BOB ERIKSSON-LARSSON", "2841 LARKSPUR LN", "SAN JOSE CA 95132"]
-        let trust = [Self.account, "ERIKSSON FAMILY TRUST", "ATTENTION ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN JOSE CA 95132"]
+        let maiden = [Self.account, "ANNA ERIKSSON", "OR BOB ERIKSSON-LARSSON", "2841 LARKSPUR LN", "SAN MAREL CA 95132"]
+        let trust = [Self.account, "ERIKSSON FAMILY TRUST", "ATTENTION ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN MAREL CA 95132"]
         for lines in [maiden, trust] { #expect(Self.address(lines) == Self.home, "\(lines[2])") }
     }
 
     @Test func careOfAFirmAboveTheNameIsTheFirmsAddress() {
-        let lines = [Self.account, "C/O SMITH LAW GROUP LLP", "ATTN ANNA ERIKSSON", "100 N FIRST ST", "SAN JOSE CA 95112"]
+        let lines = [Self.account, "C/O SMITH LAW GROUP LLP", "ATTN ANNA ERIKSSON", "100 N FIRST ST", "SAN MAREL CA 95112"]
         #expect(Self.address(lines) == nil)
     }
 
     @Test func careOfSomeoneInPeopleIsTheirHome() {
-        let lines = [Self.account, "ANNA ERIKSSON", "C/O BOB ERIKSSON", "2841 LARKSPUR LN", "SAN JOSE CA 95132"]
+        let lines = [Self.account, "ANNA ERIKSSON", "C/O BOB ERIKSSON", "2841 LARKSPUR LN", "SAN MAREL CA 95132"]
         #expect(Self.address(lines) == Self.home)
     }
 
     @Test func aSellersOrAProvidersBlockIsNotTheHome() {
         for label in ["Seller:", "Sold By", "Vendor", "Ship From:", "Return Address", "Dealer Information"] {
-            let lines = [Self.account, label, "ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN JOSE CA 95132"]
+            let lines = [Self.account, label, "ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN MAREL CA 95132"]
             #expect(Self.address(lines) == nil, "\(label)")
         }
         // A label with its own value speaks only of its line.
-        let agent = [Self.account, "Agent: Bob Smith", "Named Insured: ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN JOSE CA 95132"]
+        let agent = [Self.account, "Agent: Bob Smith", "Named Insured: ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN MAREL CA 95132"]
         #expect(Self.address(agent) == Self.home)
     }
 
     @Test func aNameWithABusinessWordIsNotTheHome() {
         // Each names Anna in full, so only the business word turns the block away.
         for name in ["ANNA ERIKSSON DDS", "ANNA ERIKSSON DENTAL GROUP", "ANNA ERIKSSON LLC"] {
-            let lines = [Self.account, name, "2841 LARKSPUR LN", "SAN JOSE CA 95132"]
+            let lines = [Self.account, name, "2841 LARKSPUR LN", "SAN MAREL CA 95132"]
             #expect(Self.address(lines) == nil, "\(name)")
         }
     }
 
     @Test func aSuiteOrAFloorIsAnOfficeNotAHome() {
         for street in ["2841 LARKSPUR LN STE 200", "2841 Larkspur Ln Suite 200", "2841 LARKSPUR LN FL 3"] {
-            let lines = [Self.account, "ANNA ERIKSSON", street, "SAN JOSE CA 95132"]
+            let lines = [Self.account, "ANNA ERIKSSON", street, "SAN MAREL CA 95132"]
             #expect(Self.address(lines) == nil, "\(street)")
         }
     }
 
     @Test func theIssuersBlockFirstThenTheHomeReadsTheHome() {
-        let lines = [Self.account, "East Bay Municipal Utility District", "375 11th Street", "Oakland, CA 94607", "",
-                     "ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN JOSE CA 95132"]
+        let lines = [Self.account, "Lake Valley Municipal Utility District", "220 Alder Street", "Fairhaven, CA 94999", "",
+                     "ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN MAREL CA 95132"]
         #expect(Self.address(lines) == Self.home)
     }
 
@@ -122,25 +122,25 @@ import Testing
 
     @Test func aFormsHomeAddressOnOneLineIsRead() {
         let lines = [Self.account, "Patient Name: Anna Eriksson", "Date of Birth: 08/12/1974",
-                     "Home Address: 2841 Larkspur Ln, Apt 6, San Jose, CA 95132"]
-        #expect(Self.address(lines) == VaultAddress(street: "2841 Larkspur Ln", unit: "Apt 6", city: "San Jose",
+                     "Home Address: 2841 Larkspur Ln, Apt 6, San Marel, CA 95132"]
+        #expect(Self.address(lines) == VaultAddress(street: "2841 Larkspur Ln", unit: "Apt 6", city: "San Marel",
                                                     state: "CA", zip: "95132"))
     }
 
     @Test func aBusinessesAddressOnOneLineIsNot() {
-        for line in ["Provider Address: 3600 Broadway, Oakland, CA 94611",
-                     "Kaiser Permanente, 3600 Broadway, Oakland, CA 94611"] {
+        for line in ["Provider Address: 3600 Broadway, Fairhaven, CA 94611",
+                     "Corvane Health, 3600 Broadway, Fairhaven, CA 94611"] {
             #expect(Self.address([Self.account, "Patient Name: Anna Eriksson", line]) == nil, "\(line)")
         }
     }
 
     @Test func anAddressNeedsSomeoneFromPeopleAboveIt() {
-        #expect(Self.address([Self.account, "Home Address: 2841 Larkspur Ln, San Jose, CA 95132"]) == nil)
+        #expect(Self.address([Self.account, "Home Address: 2841 Larkspur Ln, San Marel, CA 95132"]) == nil)
     }
 
     @Test func aNoticeMailedHomeGivesItsAddressToo() throws {
         let page = ["I-797C, Notice of Action", "Receipt Notice", "Receipt Number WAC-24-123-45678",
-                    "Notice Date 07/10/2026", "ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN JOSE CA 95132"]
+                    "Notice Date 07/10/2026", "ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN MAREL CA 95132"]
         let find = try #require(VaultReading.read(pages: [page], from: "/Immigration/notice.pdf", people: Self.people)
             .finds.first { $0.category == .uscisCase })
         #expect(find.facts.primary?.address?.address == Self.home)
@@ -149,7 +149,7 @@ import Testing
     // MARK: Phones: only a named person's
 
     @Test func aPhoneUnderTheNamesAddressIsTheirs() throws {
-        let lines = [Self.account, "ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN JOSE CA 95132", "Phone: (408) 555-0142"]
+        let lines = [Self.account, "ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN MAREL CA 95132", "Phone: (408) 555-0142"]
         let phone = try #require(Self.phones(lines).first)
         #expect(phone.number == "4085550142" && phone.person == "anna" && phone.label == nil)
         #expect(phone.dated == VaultReadingTests.day(2025, 1, 1), "the paper's date, as its address")
@@ -172,7 +172,7 @@ import Testing
     }
 
     @Test func aBusinesssPhoneIsNeverRead() {
-        let named = [Self.account, "ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN JOSE CA 95132"]
+        let named = [Self.account, "ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN MAREL CA 95132"]
         for line in ["Customer Service: (408) 555-0199", "Questions? Call us at 408-555-0199", "Fax: (408) 555-0199",
                      "Member Services 408-555-0199", "To report an outage call (408) 555-0199",
                      "Phone: 1-800-555-0199", "Phone: (888) 555-0199"] {
@@ -181,7 +181,7 @@ import Testing
     }
 
     @Test func aPhoneUnderABusinesssBlockIsNotTheNamedPersons() {
-        let lines = [Self.account, "Patient: Anna Eriksson", "Kaiser Permanente", "3600 Broadway", "Oakland, CA 94611",
+        let lines = [Self.account, "Patient: Anna Eriksson", "Corvane Health", "3600 Broadway", "Fairhaven, CA 94611",
                      "Phone: (510) 555-0100"]
         #expect(Self.phones(lines).isEmpty)
         let seller = [Self.account, "Seller:", "ANNA ERIKSSON", "Phone: (408) 555-0142"]
@@ -221,7 +221,7 @@ import Testing
 // MARK: The review of 19bd3fa90
 
 extension VaultContactReadingTests {
-    static let block = [Self.account, "ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN JOSE CA 95132"]
+    static let block = [Self.account, "ANNA ERIKSSON", "2841 LARKSPUR LN", "SAN MAREL CA 95132"]
 
     @Test func aPhoneBesideAnyWordButAPhonesLabelIsNotRead() {
         for line in ["Customer Care: (408) 555-0199", "Billing: (408) 555-0199", "Contact: (408) 555-0199",
@@ -248,30 +248,30 @@ extension VaultContactReadingTests {
     @Test func aStrangerSharingOneNameWordIsNotThem() {
         #expect(Self.phones([Self.account, "Anna Lee, Customer Care", "Phone: (408) 555-0100"]).isEmpty)
         #expect(Self.phones([Self.account, "Anna Lee", "Phone: (408) 555-0100"]).isEmpty)
-        #expect(Self.address([Self.account, "Dr. Anna Lee", "3600 Broadway", "Oakland, CA 94611"]) == nil)
+        #expect(Self.address([Self.account, "Dr. Anna Lee", "3600 Broadway", "Fairhaven, CA 94611"]) == nil)
         // A middle initial between their two names still names them.
-        #expect(Self.address([Self.account, "ANNA M ERIKSSON", "2841 LARKSPUR LN", "SAN JOSE CA 95132"]) == Self.home)
+        #expect(Self.address([Self.account, "ANNA M ERIKSSON", "2841 LARKSPUR LN", "SAN MAREL CA 95132"]) == Self.home)
     }
 
     @Test func careOfOnTheNamesOwnLineIsSomeoneElsesAddress() {
-        for name in ["ANNA ERIKSSON C/O JOHN DOE", "ANNA ERIKSSON C/O FRAGOMEN", "ANNA ERIKSSON IN CARE OF J SMITH"] {
-            #expect(Self.address([Self.account, name, "100 MAIN ST", "OAKLAND CA 94607"]) == nil, "\(name)")
+        for name in ["ANNA ERIKSSON C/O JOHN DOE", "ANNA ERIKSSON C/O BRENNAN", "ANNA ERIKSSON IN CARE OF J SMITH"] {
+            #expect(Self.address([Self.account, name, "100 MAIN ST", "FAIRHAVEN CA 94999"]) == nil, "\(name)")
         }
-        #expect(Self.address([Self.account, "ANNA ERIKSSON C/O BOB ERIKSSON", "2841 LARKSPUR LN", "SAN JOSE CA 95132"])
+        #expect(Self.address([Self.account, "ANNA ERIKSSON C/O BOB ERIKSSON", "2841 LARKSPUR LN", "SAN MAREL CA 95132"])
             == Self.home)
     }
 
     @Test func anOldAddressIsNotTheHome() {
-        let lines = [Self.account, "Name: Anna Eriksson", "Old Address: 12 Elm St, Oakland, CA 94607",
-                     "New Address: 2841 Larkspur Ln, San Jose, CA 95132"]
+        let lines = [Self.account, "Name: Anna Eriksson", "Old Address: 12 Elm St, Fairhaven, CA 94999",
+                     "New Address: 2841 Larkspur Ln, San Marel, CA 95132"]
         #expect(Self.address(lines)?.zip == "95132")
         for label in ["Previous Address:", "Former Address:", "Prior Address:"] {
-            #expect(Self.address([Self.account, "Name: Anna Eriksson", label + " 12 Elm St, Oakland, CA 94607"]) == nil, "\(label)")
+            #expect(Self.address([Self.account, "Name: Anna Eriksson", label + " 12 Elm St, Fairhaven, CA 94999"]) == nil, "\(label)")
         }
     }
 
     @Test func aPhoneUnderTwoNamesIsNobodysToTell() {
-        let joint = [Self.account, "ANNA ERIKSSON", "BOB ERIKSSON", "2841 LARKSPUR LN", "SAN JOSE CA 95132",
+        let joint = [Self.account, "ANNA ERIKSSON", "BOB ERIKSSON", "2841 LARKSPUR LN", "SAN MAREL CA 95132",
                      "Phone: (408) 555-0142"]
         #expect(Self.phones(joint).isEmpty)
         #expect(Self.address(joint) == Self.home, "the address is theirs both")
@@ -279,7 +279,7 @@ extension VaultContactReadingTests {
 
     @Test func aBusinessWordBetweenTheNameAndTheStreetTurnsTheBlockAway() {
         // "Member" may stand between; "Services" makes the line a business's.
-        let lines = [Self.account, "Patient: Anna Eriksson", "Member Services", "3600 Broadway", "Oakland, CA 94611"]
+        let lines = [Self.account, "Patient: Anna Eriksson", "Member Services", "3600 Broadway", "Fairhaven, CA 94611"]
         #expect(Self.address(lines) == nil)
     }
 
@@ -288,7 +288,7 @@ extension VaultContactReadingTests {
         #expect(Self.address([Self.account, "ANNA ERIKSSON 12 Main St, Bethesda, MD 20814"])?.state == "MD")
         // A medical record number between the name and the street.
         let record = [Self.account, "Patient Name: Anna Eriksson", "Medical Record Number: 1234567",
-                      "Address: 2841 Larkspur Ln, San Jose, CA 95132"]
+                      "Address: 2841 Larkspur Ln, San Marel, CA 95132"]
         #expect(Self.address(record)?.zip == "95132")
     }
 
@@ -301,7 +301,7 @@ extension VaultContactReadingTests {
     /// A saved ID keeps what an older build read until the file is read again; today's reading
     /// then speaks for it, finding nothing included.
     @Test func todaysReadingOfAFileReplacesWhatASavedIDKept() {
-        let stale = VaultPrintedAddress(VaultAddress(street: "100 N First St", city: "San Jose", state: "CA", zip: "95112"),
+        let stale = VaultPrintedAddress(VaultAddress(street: "100 N First St", city: "San Marel", state: "CA", zip: "95112"),
                                         dated: nil)
         let phone = VaultPrintedPhone(number: "4085550199", person: "anna")
         let saved = VaultSource(path: "/a.pdf", role: "I-797C receipt", rank: 20, address: stale, phones: [phone])
@@ -323,18 +323,18 @@ extension VaultContactReadingTests {
 extension VaultContactReadingTests {
     /// Homes the stricter naming first lost on his papers (the count-only harness).
     @Test func aLicenseFrontsNameFieldsNameThemALineEach() {
-        let front = [Self.account, "4d DLN D1234567", "LN ERIKSSON", "FN ANNA", "2841 LARKSPUR LN", "SAN JOSE CA 95132"]
+        let front = [Self.account, "4d DLN D1234567", "LN ERIKSSON", "FN ANNA", "2841 LARKSPUR LN", "SAN MAREL CA 95132"]
         #expect(Self.address(front) == Self.home)
-        #expect(Self.address([Self.account, "First Name: Anna", "2841 LARKSPUR LN", "SAN JOSE CA 95132"]) == Self.home)
+        #expect(Self.address([Self.account, "First Name: Anna", "2841 LARKSPUR LN", "SAN MAREL CA 95132"]) == Self.home)
         // A name's field holding a word People does not know is someone else's name.
-        #expect(Self.address([Self.account, "Name: Anna Lee", "3600 Broadway", "Oakland, CA 94611"]) == nil)
+        #expect(Self.address([Self.account, "Name: Anna Lee", "3600 Broadway", "Fairhaven, CA 94611"]) == nil)
     }
 
     @Test func aSurnameWrappedOrTheFamilyTrustBetweenKeepsTheHome() {
-        let wrapped = [Self.account, "Named Insured", "ANNA ERIKSSON AND BOB", "ERIKSSON", "2841 LARKSPUR LN", "SAN JOSE CA 95132"]
+        let wrapped = [Self.account, "Named Insured", "ANNA ERIKSSON AND BOB", "ERIKSSON", "2841 LARKSPUR LN", "SAN MAREL CA 95132"]
         #expect(Self.address(wrapped) == Self.home)
         let trust = [Self.account, "ANNA ERIKSSON AND BOB ERIKSSON", "TRUSTEES ERIKSSON FAMILY TRUST", "2841 LARKSPUR LN",
-                     "SAN JOSE CA 95132"]
+                     "SAN MAREL CA 95132"]
         #expect(Self.address(trust) == Self.home)
     }
 }

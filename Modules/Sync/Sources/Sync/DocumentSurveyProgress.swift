@@ -70,7 +70,7 @@ public struct DocumentSurveyProgress: Sendable, Equatable {
     public let completed: Int
     public let total: Int
     public let phase: Phase
-    /// The folder the current document sits in, for the card's *reading Health/Medical/Kaiser*.
+    /// The folder the current document sits in, for the card's *reading Health/Medical/Corvane*.
     /// Nil while finishing, and nil when there is nothing to name.
     public let currentFolder: String?
     /// When the run first started reading, carried across a resume, so the card can say how long

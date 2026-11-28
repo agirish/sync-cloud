@@ -10,7 +10,7 @@ import Testing
     private func makeDir() throws -> URL { try makeProfilesDir(prefix: "survey-regression") }
 
     private let root = URL(fileURLWithPath: "/tree")
-    private let page = "chase bank statement for the account ending march with invoice ACCT99182 due"
+    private let page = "hollis bank statement for the account ending march with invoice ACCT99182 due"
 
     private func plan(_ n: Int) -> [String] { (0..<n).map { "F\($0 / 5)/doc\($0).pdf" } }
 

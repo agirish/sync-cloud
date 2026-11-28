@@ -54,7 +54,7 @@ import Testing
         }
         let taxonomy = [dir("/r/Finance", [dir("/r/Finance/US", [dir("/r/Finance/US/2024")]),
                                            dir("/r/Finance/Taxes.numbers")]),
-                        dir("/r/Health", [dir("/r/Health/Kaiser")]), dir("/r/Résumé")]
+                        dir("/r/Health", [dir("/r/Health/Corvane")]), dir("/r/Résumé")]
         let set = FilingEngine.relativeFolderPathSet(of: taxonomy)
         #expect(set.count >= 6)
         #expect(set == Set(FilingEngine.relativeFolderPaths(of: taxonomy, limit: .max)))

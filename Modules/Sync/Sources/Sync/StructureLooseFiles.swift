@@ -14,7 +14,7 @@ enum StructureLooseFiles {
     static let minimumLooseFiles = 4
 
     /// Loose above a series: files parked in the parent of a year run that has folders for them,
-    /// such as `Fidelity/Statements` holding 22 files above 4 year folders, because statements get
+    /// such as `Fairmont/Statements` holding 22 files above 4 year folders, because statements get
     /// saved to the folder rather than into the year.
     ///
     /// Its fix is per-file (which year each belongs to is a judgement), so it hands off to To File
@@ -39,14 +39,14 @@ enum StructureLooseFiles {
     }
 
     /// Loose beside a container: a leaf whose name restates a container sibling's and adds to it
-    /// (`Home/ATT Bill` beside `Home/ATT/`). Token subset, not string prefix, so `City Pre-K` finds
+    /// (`Home/ATT Bill` beside `Home/ATT/`). Token subset, not string prefix, so `Maple Pre-K` finds
     /// `Pre-K`.
     ///
     /// Three guards, each removing a class of junk hits:
     /// - names need a letter: version numbers tokenise into subsets of each other (`5.2.1` "inside"
     ///   `5.1.1`);
     /// - the loose one is a leaf with files: `H-4 EAD` with era subfolders is a parallel family;
-    /// - the container has subfolders: `Archive/HDFC Savings` beside a flat `Archive/HDFC` would
+    /// - the container has subfolders: `Archive/HKMC Savings` beside a flat `Archive/HKMC` would
     ///   be the finding backwards.
     static func besideContainer(in profile: FolderProfile,
                                 childrenByParent: [String: [String]]) -> [StructureFinding] {

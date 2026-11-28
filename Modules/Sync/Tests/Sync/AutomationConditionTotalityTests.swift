@@ -15,8 +15,8 @@ import Testing
     /// declaration rather than against themselves.
     private static let readsText: [AutomationCondition] = [
         .contentContains("invoice"),
-        .mentionsAll(["tesla"]),
-        .mentionsAny(["tesla motors"]),
+        .mentionsAll(["toyota"]),
+        .mentionsAny(["toyota motors"]),
     ]
     private static let doesNot: [AutomationCondition] = [
         .folderNamed("Downloads"),

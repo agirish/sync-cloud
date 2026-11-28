@@ -191,7 +191,7 @@ extension FileSyncManager {
         // A home that has to create a folder is a weaker claim than one naming a folder documents
         // are already in. The keyword engine gives `.high` to rules as generic as "receipt or
         // invoice, filed by year", so a phone bill can be offered a new `Purchases/2025` while its
-        // siblings sit in an existing `Home/Utilities/T-Mobile/2025`. Confidence isn't comparable
+        // siblings sit in an existing `Home/Utilities/Q-Mobile/2025`. Confidence isn't comparable
         // across those claims, so it doesn't decide between them. The router only names taxonomy
         // folders, so the trade is always existing-for-new.
         //

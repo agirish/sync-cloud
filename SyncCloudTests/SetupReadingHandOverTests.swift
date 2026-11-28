@@ -43,7 +43,7 @@ import Testing
                 .appendingPathComponent("setup-handover-\(UUID().uuidString)")
             documents = root.appendingPathComponent("Documents")
             profiles = root.appendingPathComponent("profiles")
-            let page = "Pacific Gas and Electric statement for the account holder, with the "
+            let page = "Pacific Valley Electric statement for the account holder, with the "
                 + "amount due and the date it is due by, and the usual notes about the service."
             for path in ["Finance/US/2024/jan.pdf", "Finance/US/2024/feb.pdf",
                          "Finance/IN/2024/mar.pdf", "Finance/IN/2024/apr.pdf"] {

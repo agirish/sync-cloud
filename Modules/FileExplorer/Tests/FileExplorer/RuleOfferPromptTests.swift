@@ -37,12 +37,12 @@ import Design
     ]
 
     private static func offer(_ variants: [AutomationRuleProposer.Variant]) -> RuleOffer {
-        let rule = AutomationRule(name: "T-Mobile", matchMode: .all, conditions: variants[0].conditions,
-                                  destinationTemplate: "Home/Utilities/T-Mobile/{year}")
+        let rule = AutomationRule(name: "Q-Mobile", matchMode: .all, conditions: variants[0].conditions,
+                                  destinationTemplate: "Home/Utilities/Q-Mobile/{year}")
         return RuleOffer(fileName: "DetailedBillApr2025.pdf",
                          proposal: AutomationRuleProposer.Proposal(
                             rule: rule, variants: variants,
-                            destinationTemplate: "Home/Utilities/T-Mobile/{year}"))
+                            destinationTemplate: "Home/Utilities/Q-Mobile/{year}"))
     }
 
     private func mount(_ offer: RuleOffer,

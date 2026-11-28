@@ -19,11 +19,11 @@ import Foundation
 
     private func makeTree(_ prefix: String) throws -> Tree {
         let t = Tree(root: try makeCanonicalTempRoot(prefix: prefix))
-        try writeBytes(t.fileInto.appendingPathComponent("Bank Accounts/Bank of America/Checking 6701/2025/eStmt_2025-12-28.pdf"), bytes: 64)
-        try writeBytes(t.documents.appendingPathComponent("Vehicles/Tesla/Insurance/Policy 2025.pdf"), bytes: 64)
+        try writeBytes(t.fileInto.appendingPathComponent("Bank Accounts/Bank of Westmark/Checking 6701/2025/eStmt_2025-12-28.pdf"), bytes: 64)
+        try writeBytes(t.documents.appendingPathComponent("Vehicles/Toyota/Insurance/Policy 2025.pdf"), bytes: 64)
         // The inbox's own folders name the account; it must never be a home for its own files.
-        try writeBytes(t.inbox.appendingPathComponent("Tesla Insurance Policy 2026.pdf"), bytes: 64)
-        try writeBytes(t.inbox.appendingPathComponent("Vehicles/Tesla/Insurance/stray.pdf"), bytes: 64)
+        try writeBytes(t.inbox.appendingPathComponent("Toyota Insurance Policy 2026.pdf"), bytes: 64)
+        try writeBytes(t.inbox.appendingPathComponent("Vehicles/Toyota/Insurance/stray.pdf"), bytes: 64)
         return t
     }
 
@@ -43,9 +43,9 @@ import Foundation
 
         m.setFilingScansSubfolders(false, for: t.inbox.path)
         await m.findFilingSuggestions(folder: t.inbox, providerRoot: t.fileInto)
-        let card = try #require(m.filingSuggestions.first { $0.fileName == "Tesla Insurance Policy 2026.pdf" })
+        let card = try #require(m.filingSuggestions.first { $0.fileName == "Toyota Insurance Policy 2026.pdf" })
         let paths = card.candidates.map(\.path)
-        #expect(paths.contains { $0.hasPrefix(t.documents.path + "/Vehicles/Tesla") },
+        #expect(paths.contains { $0.hasPrefix(t.documents.path + "/Vehicles/Toyota") },
                 "a home outside File Into is reachable now: \(paths)")
         #expect(!paths.contains { $0.hasPrefix(t.inbox.path) }, "the inbox is never a home for its own files: \(paths)")
         #expect(m.filingLastProviderRoot == t.documents.path)
@@ -56,14 +56,14 @@ import Foundation
     @Test func aDeletedFolderIsNeverAHome() async throws {
         let t = try makeTree("FilingRootDeleted")
         defer { try? FileManager.default.removeItem(at: t.root) }
-        try writeBytes(t.documents.appendingPathComponent("Deleted/Vehicles/Tesla/Insurance/Policy 2024.pdf"), bytes: 64)
-        try writeBytes(t.documents.appendingPathComponent("Deleted/Tesla Insurance/Policy 2023.pdf"), bytes: 64)
+        try writeBytes(t.documents.appendingPathComponent("Deleted/Vehicles/Toyota/Insurance/Policy 2024.pdf"), bytes: 64)
+        try writeBytes(t.documents.appendingPathComponent("Deleted/Toyota Insurance/Policy 2023.pdf"), bytes: 64)
         let m = manager(surveying: t)
         m.setFilingScansSubfolders(false, for: t.inbox.path)
         await m.findFilingSuggestions(folder: t.inbox, providerRoot: t.documents)
-        let card = try #require(m.filingSuggestions.first { $0.fileName == "Tesla Insurance Policy 2026.pdf" })
+        let card = try #require(m.filingSuggestions.first { $0.fileName == "Toyota Insurance Policy 2026.pdf" })
         let paths = card.candidates.map(\.path)
-        #expect(paths.contains { $0.hasPrefix(t.documents.path + "/Vehicles/Tesla") }, "\(paths)")
+        #expect(paths.contains { $0.hasPrefix(t.documents.path + "/Vehicles/Toyota") }, "\(paths)")
         #expect(!paths.contains { $0.contains("/Deleted") }, "\(paths)")
         #expect(!m.filingLastTaxonomyFolders.contains { $0.contains("Deleted") })
     }
@@ -73,7 +73,7 @@ import Foundation
         defer { try? FileManager.default.removeItem(at: t.root) }
         let m = manager(surveying: t)
         await m.findFilingSuggestions(folder: t.inbox, providerRoot: t.fileInto)
-        let card = try #require(m.filingSuggestions.first { $0.fileName == "Tesla Insurance Policy 2026.pdf" })
+        let card = try #require(m.filingSuggestions.first { $0.fileName == "Toyota Insurance Policy 2026.pdf" })
         let best = try #require(card.best)
         #expect(best.path.hasPrefix(t.documents.path + "/Vehicles"), "\(best.path)")
         #expect(!card.isBatchEligible, "a name-derived High outside File Into needs a click")
@@ -82,7 +82,7 @@ import Foundation
         #expect(plain.preferredRoot == t.fileInto.path, "rebuilding a card keeps File Into")
         // A name-derived High outside File Into, built by hand so the control always runs.
         let high = FilingSuggestion(filePath: card.filePath, fileName: card.fileName, size: 1, modificationDate: nil,
-                                    candidates: [FilingDestination(path: t.documents.path + "/Vehicles/Tesla/Insurance",
+                                    candidates: [FilingDestination(path: t.documents.path + "/Vehicles/Toyota/Insurance",
                                                                    confidence: .high, reasons: ["name"], newSegments: [])],
                                     providerRoot: t.documents.path).preferring(t.fileInto.path)
         #expect(!high.isBatchEligible, "a High outside File Into needs a click")
@@ -98,12 +98,12 @@ import Foundation
         let rule = AutomationRule(name: "Policies", conditions: [.nameMatches("*Policy*")],
                                   destinationTemplate: "Insurance/{year}")
         let taught = AutomationRule(name: "Taught in Ask Claude", conditions: [.nameMatches("*Policy*")],
-                                    destinationTemplate: "Vehicles/Tesla/Insurance", surveyRoot: t.documents.path)
+                                    destinationTemplate: "Vehicles/Toyota/Insurance", surveyRoot: t.documents.path)
         let elsewhere = AutomationRule(name: "Another tree", conditions: [.nameMatches("*Policy*")],
                                        destinationTemplate: "Nope", surveyRoot: t.root.appendingPathComponent("Dropbox").path)
         let rules = [rule, taught, elsewhere]
-        let s = FilingEngine.suggest(looseFiles: [FileNode(id: t.inbox.path + "/Tesla Insurance Policy 2026.pdf",
-                                                           name: "Tesla Insurance Policy 2026.pdf", isDirectory: false,
+        let s = FilingEngine.suggest(looseFiles: [FileNode(id: t.inbox.path + "/Toyota Insurance Policy 2026.pdf",
+                                                           name: "Toyota Insurance Policy 2026.pdf", isDirectory: false,
                                                            fileSize: 8192)],
                                      learned: FilingEngine.LearnedTaxonomy(profiles: [], existingPaths: [t.documents.path]),
                                      providerRoot: t.documents.path, automations: rules,
@@ -111,7 +111,7 @@ import Foundation
         let remembered = (s.first?.candidates ?? []).filter(\.remembered).map(\.path)
         #expect(remembered.contains(t.fileInto.path + "/Insurance/2026"),
                 "a File Into rule resolves under File Into, not the walked root: \(remembered)")
-        #expect(remembered.contains(t.documents.path + "/Vehicles/Tesla/Insurance"),
+        #expect(remembered.contains(t.documents.path + "/Vehicles/Toyota/Insurance"),
                 "a rule taught against the survey root resolves there: \(remembered)")
         #expect(!remembered.contains { $0.hasSuffix("/Nope") }, "a rule from another tree stays inert")
         _ = m
@@ -163,8 +163,8 @@ import Foundation
         let m = FileSyncManager(defaults: ScratchDefaults("FilingRoutingRootTests.3"))
         m.filingLastFileInto = "/D/Finance/US"
         m.filingRoutedRoot = "/D"
-        #expect(m.ruleDestination(forFiledFolder: "/D/Finance/US/Schwab/2026", scannedRoot: "/D") == "Schwab/2026")
-        #expect(m.ruleDestination(forFiledFolder: "/D/Vehicles/Tesla", scannedRoot: "/D") == nil,
+        #expect(m.ruleDestination(forFiledFolder: "/D/Finance/US/Brookes/2026", scannedRoot: "/D") == "Brookes/2026")
+        #expect(m.ruleDestination(forFiledFolder: "/D/Vehicles/Toyota", scannedRoot: "/D") == nil,
                 "outside File Into no rule is offered: rules act only inside it, so it would never fire")
     }
 

@@ -23,33 +23,33 @@ import Testing
     }
 
     @Test func anAccountIsReadOncePerYearNewestFirst() {
-        let paths = ["Home/Utilities/EBMUD/2024/Jan.pdf", "Home/Utilities/EBMUD/2024/Feb.pdf",
-                     "Home/Utilities/EBMUD/2025/Mar.pdf", "Home/Utilities/EBMUD/2026/Apr.pdf"]
+        let paths = ["Home/Utilities/LVMUD/2024/Jan.pdf", "Home/Utilities/LVMUD/2024/Feb.pdf",
+                     "Home/Utilities/LVMUD/2025/Mar.pdf", "Home/Utilities/LVMUD/2026/Apr.pdf"]
         let modified = [Self.url(paths[0]).path: VaultReadingTests.day(2024, 1, 20),
                         Self.url(paths[1]).path: VaultReadingTests.day(2024, 2, 20)]
         let steps = Self.plan(paths, modified: modified)
         // 2024's newest stands for it; the years newest first, all one account.
-        #expect(Self.names(steps) == ["Home/Utilities/EBMUD/2026/Apr.pdf", "Home/Utilities/EBMUD/2025/Mar.pdf",
-                                      "Home/Utilities/EBMUD/2024/Feb.pdf"])
+        #expect(Self.names(steps) == ["Home/Utilities/LVMUD/2026/Apr.pdf", "Home/Utilities/LVMUD/2025/Mar.pdf",
+                                      "Home/Utilities/LVMUD/2024/Feb.pdf"])
         #expect(Set(steps.map(\.account)).count == 1, "a month's bill and the next month's are one account")
     }
 
     @Test func papersOfDifferentAccountsInOneFolderAreReadEach() {
         let june = VaultReadingTests.day(2025, 6, 1)
-        let cards = ["Health/Insurance/ID Cards/Delta.pdf", "Health/Insurance/ID Cards/Kaiser.pdf",
+        let cards = ["Health/Insurance/ID Cards/Delta.pdf", "Health/Insurance/ID Cards/Corvane.pdf",
                      "Health/Insurance/ID Cards/VSP.pdf"]
         let steps = Self.plan(cards, modified: Dictionary(uniqueKeysWithValues: cards.map { (Self.url($0).path, june) }))
         #expect(Set(Self.names(steps)) == Set(cards), "three plans' cards, one year: three accounts")
-        let bills = Self.plan(["Home/Utilities/PGE 2024.pdf", "Home/Utilities/EBMUD 2024.pdf",
-                               "Home/Utilities/PGE Statement 2024-03.pdf"])
-        #expect(bills.count == 2, "PG&E's two bills of 2024 are one account, EBMUD's another")
-        #expect(VaultReadPlan.paperName("PGE_eBill_Apr 2024") == VaultReadPlan.paperName("PGE Statement 2024-03"))
+        let bills = Self.plan(["Home/Utilities/PVE 2024.pdf", "Home/Utilities/LVMUD 2024.pdf",
+                               "Home/Utilities/PVE Statement 2024-03.pdf"])
+        #expect(bills.count == 2, "PV&E's two bills of 2024 are one account, LVMUD's another")
+        #expect(VaultReadPlan.paperName("PVE_eBill_Apr 2024") == VaultReadPlan.paperName("PVE Statement 2024-03"))
     }
 
     @Test func onlyFoldersBelowTheReadFolderSayWhatAPaperIs() {
         // Read from a disk mounted under "Service" and an "Archive": neither is a record folder here.
         let root = "/Volumes/Archive/Service/Documents"
-        let steps = VaultReadPlan(files: [URL(fileURLWithPath: root + "/Home/Utilities/EBMUD/2025/a.pdf")], under: [root]).steps
+        let steps = VaultReadPlan(files: [URL(fileURLWithPath: root + "/Home/Utilities/LVMUD/2025/a.pdf")], under: [root]).steps
         #expect(steps.count == 1)
         // The read folder is an area itself.
         #expect(VaultReadPlan.area(of: Self.docs + "/Health/Medical/card.pdf", under: [Self.docs + "/Health"]) == .accounts)
@@ -59,16 +59,16 @@ import Testing
     }
 
     @Test func aYearComesFromTheFolderElseTheNameElseTheFileDate() {
-        let steps = Self.plan(["Vehicles/Honda/Insurance/Renewal 2023.pdf", "Vehicles/Honda/Insurance/Renewal 2022.pdf",
-                               "Vehicles/Honda/Insurance/Card.pdf"],
-                              modified: [Self.url("Vehicles/Honda/Insurance/Card.pdf").path: VaultReadingTests.day(2021, 6, 1)])
+        let steps = Self.plan(["Vehicles/Subaru/Insurance/Renewal 2023.pdf", "Vehicles/Subaru/Insurance/Renewal 2022.pdf",
+                               "Vehicles/Subaru/Insurance/Card.pdf"],
+                              modified: [Self.url("Vehicles/Subaru/Insurance/Card.pdf").path: VaultReadingTests.day(2021, 6, 1)])
         #expect(steps.count == 3, "three years, three papers")
     }
 
     @Test func recordsHomeworkAndBylawsAreNeverOpened() {
         let paths = ["Health/Medical/Anna/Test Results/2024/CBC.pdf", "Health/Medical/Anna/Visits/note.pdf",
                      "Home/HOA/CC&Rs/Master/bylaws.pdf", "School/US/Liv/Homework/math.pdf",
-                     "Vehicles/Honda/Accord/Brochures/2019.pdf"]
+                     "Vehicles/Subaru/Accord/Brochures/2019.pdf"]
         #expect(Self.plan(paths).isEmpty)
     }
 
@@ -82,7 +82,7 @@ import Testing
 
     @Test func elsewhereOnlyFilesNamedAsAnID() {
         let paths = ["Travel/Trips/India/Passport copy.pdf", "Travel/Trips/India/Itinerary.pdf",
-                     "Finance/US/Chase/2025/Statement.pdf", "Work/Visa letter.pdf", "Scans/DL back.jpg"]
+                     "Finance/US/Hollis/2025/Statement.pdf", "Work/Visa letter.pdf", "Scans/DL back.jpg"]
         #expect(Self.names(Self.plan(paths)) == ["Travel/Trips/India/Passport copy.pdf", "Work/Visa letter.pdf", "Scans/DL back.jpg"])
     }
 }
@@ -142,9 +142,9 @@ import Testing
     @Test func aUtilityBillsAccountNumberIsFiledByItsFolder() throws {
         let bill = ["Your monthly statement", "Account Number: 1234 5678 9012", "Amount Due $86.20",
                     "Customer service (510) 555-0142"]
-        let find = try #require(Self.read(bill, at: "Home/Utilities/EBMUD/2025/Mar.pdf").first)
+        let find = try #require(Self.read(bill, at: "Home/Utilities/LVMUD/2025/Mar.pdf").first)
         #expect(find.value == "1234 5678 9012")
-        #expect(find.title == "EBMUD · Account number")
+        #expect(find.title == "LVMUD · Account number")
         #expect(find.category == .utilities)
         #expect(find.facts.form == "Account number")
         #expect(find.facts.dated == VaultReadingTests.day(2025, 1, 1))
@@ -212,10 +212,10 @@ import Testing
         #expect(loan.category == .loans)
         #expect(loan.title == "Mortgage · Loan number")
         let policy = try #require(Self.read(["Declarations", "Policy Number: CA-123-4567-89"],
-                                            at: "Vehicles/Honda/Insurance/2025/Renewal.pdf").first)
+                                            at: "Vehicles/Subaru/Insurance/2025/Renewal.pdf").first)
         #expect(policy.category == .other)
         #expect(policy.value == "CA-123-4567-89")
-        #expect(policy.title == "Honda · Policy number")
+        #expect(policy.title == "Subaru · Policy number")
         // Columns read as one line: the policy's number, then its effective date.
         let row = ["Policy Number: 12345-67-89 01-01-2022"]
         #expect(Self.read(row, at: "Home/HOA/Coverage/2022/limits.pdf").first?.value == "12345-67-89")
@@ -246,7 +246,7 @@ import Testing
         let below = Self.read(["Lotus Vidyalaya", "Enrolment No.", "31415926535897", roll], at: at)
         #expect(below.map(\.value) == ["31415926535897"])
         // Outside School an enrollment number is a plan's, not a student's.
-        #expect(Self.read(["Enrollment No: 31415926535897"], at: "Health/Kaiser/Anna/ID Cards/card.pdf").isEmpty)
+        #expect(Self.read(["Enrollment No: 31415926535897"], at: "Health/Corvane/Anna/ID Cards/card.pdf").isEmpty)
     }
 
     /// VT91's other side: a child's Aadhaar letter filed under School is still the letter, and its
@@ -263,24 +263,24 @@ import Testing
     }
 
     @Test func aVINCountsOnlyWhenItsCheckDigitAgrees() throws {
-        // The check-digit example every VIN decoder uses: a 2003 Honda Accord.
+        // The check-digit example every VIN decoder uses: a 2003 Subaru Accord.
         #expect(VaultReading.isVIN("1HGCM82633A004352"))
         #expect(!VaultReading.isVIN("1HGCM82633A004353"), "one character misread")
         #expect(!VaultReading.isVIN("1HGCM8263OA004352"), "an O is never in a VIN")
         let page = ["Registration Card", "Vehicle Identification Number: 1HGCM82633A004352"]
-        let vin = try #require(Self.read(page, at: "Vehicles/Honda/Accord/Registration/2025.pdf").first)
+        let vin = try #require(Self.read(page, at: "Vehicles/Subaru/Accord/Registration/2025.pdf").first)
         #expect(vin.facts.form == "VIN")
         #expect(vin.title == "Accord · VIN")
         let misread = ["Vehicle Identification Number: 1HGCM82633A004353"]
-        #expect(Self.read(misread, at: "Vehicles/Honda/Accord/Registration/2025.pdf").isEmpty)
+        #expect(Self.read(misread, at: "Vehicles/Subaru/Accord/Registration/2025.pdf").isEmpty)
         // A registration's row runs on into the model year: the VIN is still read.
-        let row = ["VIN 1HGCM82633A004352 2003 HONDA"]
-        #expect(Self.read(row, at: "Vehicles/Honda/Accord/Registration/2025.pdf").first?.value == "1HGCM82633A004352")
+        let row = ["VIN 1HGCM82633A004352 2003 SUBARU"]
+        #expect(Self.read(row, at: "Vehicles/Subaru/Accord/Registration/2025.pdf").first?.value == "1HGCM82633A004352")
     }
 
     @Test func whoIssuedItIsTheFolderNotAPaperOrAYear() {
         let root = "/Users/anna/Documents/"
-        #expect(VaultReading.accountIssuer(root + "Home/Utilities/EBMUD/2024/a.pdf") == "EBMUD")
+        #expect(VaultReading.accountIssuer(root + "Home/Utilities/LVMUD/2024/a.pdf") == "LVMUD")
         #expect(VaultReading.accountIssuer(root + "Health/Medical/Insurance/ID Cards/a.pdf") == "Medical")
         #expect(VaultReading.accountIssuer(root + "Health/Medical/Visitor Insurance/2023 - Erik/a.pdf") == "Visitor Insurance")
         #expect(VaultReading.accountIssuer(root + "School/US/Liv/Twin Willow/TODO/a.pdf") == "Twin Willow")
@@ -294,7 +294,7 @@ import Testing
     }
 
     @Test func theHolderIsReadOnlyBesideALabelForAPerson() {
-        let card = ["Kaiser Permanente", "Plan Name: Kaiser Permanente", "Member Services Toll Free", "Member ID: 12345678"]
+        let card = ["Corvane Health", "Plan Name: Corvane Health", "Member Services Toll Free", "Member ID: 12345678"]
         let find = Self.read(card, at: "Health/Medical/ID Cards/card.pdf").first
         #expect(find?.value == "12345678")
         #expect(find?.holder == nil, "a plan's name or a phone line's heading is nobody")
@@ -302,27 +302,27 @@ import Testing
 
     @Test func aLabelWithNoNumberDoesNotEndTheSearch() {
         let bill = ["Please write your account number on your check", "Account Number: 1234567890"]
-        #expect(Self.read(bill, at: "Home/Utilities/EBMUD/2025/bill.pdf").map(\.value) == ["1234567890"])
+        #expect(Self.read(bill, at: "Home/Utilities/LVMUD/2025/bill.pdf").map(\.value) == ["1234567890"])
         let card = ["Member ID Card", "Member ID: XZB123456789"]
         #expect(Self.read(card, at: "Health/Dental/ID Cards/card.pdf").map(\.value) == ["XZB123456789"])
         // A label beside something that looks like a number and is not: the search goes on.
         let opened = ["Account Number: 01-15-2025 opened", "Account Number: 1234567890"]
-        #expect(Self.read(opened, at: "Home/Utilities/EBMUD/2025/bill.pdf").map(\.value) == ["1234567890"])
+        #expect(Self.read(opened, at: "Home/Utilities/LVMUD/2025/bill.pdf").map(\.value) == ["1234567890"])
         // Words after a label are never part of a number.
         let sentence = ["Your account number is 987654"]
-        #expect(Self.read(sentence, at: "Home/Utilities/EBMUD/2025/bill.pdf").allSatisfy { $0.value.first?.isNumber == true })
+        #expect(Self.read(sentence, at: "Home/Utilities/LVMUD/2025/bill.pdf").allSatisfy { $0.value.first?.isNumber == true })
     }
 
     @Test func aBareNumberIsOnlyACandidateOnAStatement() {
         let header = ["Jan 15, 2026", "123456789", "1 of 3", "$84.20", "94566-1234", "(510) 555-0142"]
-        #expect(VaultReading.bareAccountNumbers(on: PrintedPage(header), from: "/Users/anna/Documents/Home/Utilities/T-Mobile/2026/Jan.pdf")
+        #expect(VaultReading.bareAccountNumbers(on: PrintedPage(header), from: "/Users/anna/Documents/Home/Utilities/Q-Mobile/2026/Jan.pdf")
                 == ["123456789"])
-        #expect(VaultReading.bareAccountNumbers(on: PrintedPage(header), from: "/Users/anna/Documents/Vehicles/Honda/Registration/2026.pdf")
+        #expect(VaultReading.bareAccountNumbers(on: PrintedPage(header), from: "/Users/anna/Documents/Vehicles/Subaru/Registration/2026.pdf")
                 .isEmpty, "a registration repeats other numbers year to year")
     }
 
     @Test func aMaskedNumberADateOrAPhoneIsNotAnAccount() {
-        let bill = "Home/Utilities/PG&E/2025/bill.pdf"
+        let bill = "Home/Utilities/PV&E/2025/bill.pdf"
         // Each long enough, with digits enough, to reach the check it is here for.
         for masked in ["XXXXXX12345", "****12345", "Account No: ****12345"] {
             #expect(Self.read(["Account Number: " + masked], at: bill).isEmpty, "\(masked)")
@@ -336,7 +336,7 @@ import Testing
         #expect(VaultReading.accountNumber("94566 1234") == nil, "a ZIP+4")
         #expect(VaultReading.accountNumber("12-34-5678") == "12-34-5678", "no date has a 34th month or day")
         // A number runs to its last group with a digit, never into the next word.
-        #expect(Self.read(["Account Number: 12345 Due 02/01/2025"], at: "Home/Utilities/PG&E/2025/bill.pdf").first?.value == "12345")
+        #expect(Self.read(["Account Number: 12345 Due 02/01/2025"], at: "Home/Utilities/PV&E/2025/bill.pdf").first?.value == "12345")
     }
 
     @Test func aNumberStopsBeforeWhatIsPrintedAfterIt() {
@@ -391,11 +391,11 @@ import Testing
                           at: "Vehicles/Insurance/2025/Declarations.pdf").first?.value == "12 3456-78-90")
         // A VIN is checked by its own check digit, so a space anywhere in it costs nothing.
         for printed in ["1HGCM82633 A004352", "1HGCM 82633A 004352", "1HG CM82633A004352", "1HGCM-82633A-004352"] {
-            #expect(Self.read(["VIN: " + printed], at: "Vehicles/Honda/Accord/Registration/2025.pdf").first?.value
+            #expect(Self.read(["VIN: " + printed], at: "Vehicles/Subaru/Accord/Registration/2025.pdf").first?.value
                     == "1HGCM82633A004352", "\(printed.count)")
         }
         #expect(Self.read(["Vehicle Identification Number", "1HGCM82633 A004352"],
-                          at: "Vehicles/Honda/Accord/Registration/2025.pdf").first?.value == "1HGCM82633A004352")
+                          at: "Vehicles/Subaru/Accord/Registration/2025.pdf").first?.value == "1HGCM82633A004352")
     }
 
     @Test func aNumberIsSevenGroupsAtMost() {
@@ -475,7 +475,7 @@ import Testing
     @Test func aPhoneAloneOnALineIsNoBareNumberThoughAScanDroppedItsDash() {
         let header = ["Statement date 01/05/2026", "510555 0142", "Page 1 of 3"]
         #expect(VaultReading.bareAccountNumbers(on: PrintedPage(header),
-                                                from: "/Users/anna/Documents/Home/Utilities/T-Mobile/2026/Jan.pdf").isEmpty)
+                                                from: "/Users/anna/Documents/Home/Utilities/Q-Mobile/2026/Jan.pdf").isEmpty)
     }
 
     @Test func aPrefixOfLettersIsFourAtMostAndDashed() {
@@ -679,19 +679,19 @@ import Testing
         let model = rig.model()
         await model.opened()
         let bill = ["Account Number: 1234 5678 9012"]
-        let ebmud = Self.root + "/Home/Utilities/EBMUD"
-        let documents = PlannedDocuments(pages: [ebmud + "/2026/a.pdf": bill, ebmud + "/2025/a.pdf": bill,
-                                                 ebmud + "/2024/a.pdf": bill, ebmud + "/2023/a.pdf": bill])
+        let lvmud = Self.root + "/Home/Utilities/LVMUD"
+        let documents = PlannedDocuments(pages: [lvmud + "/2026/a.pdf": bill, lvmud + "/2025/a.pdf": bill,
+                                                 lvmud + "/2024/a.pdf": bill, lvmud + "/2023/a.pdf": bill])
         await model.readDocuments(with: documents)
-        #expect(documents.opened.all == [ebmud + "/2026/a.pdf", ebmud + "/2025/a.pdf"], "older years were opened")
+        #expect(documents.opened.all == [lvmud + "/2026/a.pdf", lvmud + "/2025/a.pdf"], "older years were opened")
         let row = try #require(model.rows.first)
         #expect(row.isHousehold, "a utility read with no person is the household's")
         // A number that changed: the older years are read until two agree again.
-        let moved = PlannedDocuments(pages: [ebmud + "/2026/a.pdf": ["Account Number: 9999 8888 7777"],
-                                             ebmud + "/2025/a.pdf": bill, ebmud + "/2024/a.pdf": bill,
-                                             ebmud + "/2023/a.pdf": bill])
+        let moved = PlannedDocuments(pages: [lvmud + "/2026/a.pdf": ["Account Number: 9999 8888 7777"],
+                                             lvmud + "/2025/a.pdf": bill, lvmud + "/2024/a.pdf": bill,
+                                             lvmud + "/2023/a.pdf": bill])
         await model.readDocuments(with: moved, again: true)
-        #expect(moved.opened.all == [ebmud + "/2026/a.pdf", ebmud + "/2025/a.pdf", ebmud + "/2024/a.pdf"])
+        #expect(moved.opened.all == [lvmud + "/2026/a.pdf", lvmud + "/2025/a.pdf", lvmud + "/2024/a.pdf"])
     }
 
     @Test func aNumberPrintedWithoutALabelCountsWhenTwoYearsPrintIt() async throws {
@@ -699,7 +699,7 @@ import Testing
         VaultReadFolders.add(Self.root, in: rig.defaults)
         let model = rig.model()
         await model.opened()
-        let phone = Self.root + "/Home/Utilities/T-Mobile"
+        let phone = Self.root + "/Home/Utilities/Q-Mobile"
         // The header as a phone bill prints it: date, account number, page. The invoice number changes.
         func bill(_ invoice: String) -> [String] { ["Jan 15, 2026", "123456789", "1 of 3", "Invoice", invoice] }
         let documents = PlannedDocuments(pages: [phone + "/2026/Jan.pdf": bill("700000001"), phone + "/2025/Jan.pdf": bill("700000002"),
@@ -716,7 +716,7 @@ import Testing
         VaultReadFolders.add(Self.root, in: rig.defaults)
         let model = rig.model()
         await model.opened()
-        let phone = Self.root + "/Home/Utilities/T-Mobile"
+        let phone = Self.root + "/Home/Utilities/Q-Mobile"
         let bill = ["Jan 15, 2026", "123456789", "1 of 3", "Fax", "5551234567890"]
         await model.readDocuments(with: PlannedDocuments(pages: [phone + "/2026/Jan.pdf": bill, phone + "/2025/Jan.pdf": bill]))
         #expect(model.finds.isEmpty, "two candidates: neither is guessed at")
@@ -724,7 +724,7 @@ import Testing
 
     @Test func areasAreTheFolderJustBelowTheReadFolder() {
         let root = Self.root
-        #expect(VaultReadPlan.area(of: root + "/Home/Utilities/EBMUD/a.pdf", under: [root]) == .accounts)
+        #expect(VaultReadPlan.area(of: root + "/Home/Utilities/LVMUD/a.pdf", under: [root]) == .accounts)
         #expect(VaultReadPlan.area(of: root + "/Claude/Projects/Home/HOA/a.pdf", under: [root]) == .elsewhere)
         #expect(VaultReadPlan.area(of: root + "/Family/Home/a.pdf", under: [root]) == .elsewhere)
         #expect(VaultReadPlan.area(of: root + "/Immigration/Passport/a.pdf", under: [root]) == .identity)

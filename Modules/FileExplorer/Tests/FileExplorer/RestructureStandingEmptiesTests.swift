@@ -132,12 +132,12 @@ import Testing
     @Test func onlyWhollyEmptyFoldersAreOfferedForTheTrash() {
         let classified: [String: DeadWeightClass] = [
             "Travel/2019": .empty,
-            "Finance/IN/SBI NRE/2013-2014": .empty,
+            "Finance/IN/SQI NRE/2013-2014": .empty,
             "Work/EMP/Offer Letter": .singleFileLeaf,
             "Work/Acme": .passThrough,
         ]
         #expect(LensWorkspaceView.standingEmptyPaths(in: classified)
-                    == ["Finance/IN/SBI NRE/2013-2014", "Travel/2019"],
+                    == ["Finance/IN/SQI NRE/2013-2014", "Travel/2019"],
                 "sorted, and the two folders that hold something are not in it")
         #expect(LensWorkspaceView.standingEmptyPaths(in: [:]) == [])
     }
@@ -178,7 +178,7 @@ import Testing
             RestructureLens(
                 findings: [], hasProfile: true, folderCount: 3013,
                 deadWeight: ["Travel/2019": .empty,
-                             "Finance/IN/SBI NRE/2013-2014": .empty,
+                             "Finance/IN/SQI NRE/2013-2014": .empty,
                              "Work/EMP/Offer Letter": .singleFileLeaf],
                 accent: .blue, onReveal: { _ in }, hasReviewed: true,
                 onRemoveStandingEmpties: remover,
@@ -202,7 +202,7 @@ import Testing
         let sheet = RestructureRemovalSheet(
             candidates: [
                 .init(path: "Travel/2019", isStillEmpty: true),
-                .init(path: "Finance/IN/SBI NRE/Statements", isStillEmpty: true),
+                .init(path: "Finance/IN/SQI NRE/Statements", isStillEmpty: true),
                 .init(path: "Health/Dental/2024", isStillEmpty: false),
             ],
             isStanding: true,

@@ -120,7 +120,7 @@ private func manifest(id: String, family: String = "F") -> RestructureManifest {
 
     @Test func anAnswerRoundTripsThroughTheFile() throws {
         let dir = try makeDirectory()
-        let key = RestructureKey(kind: .shape, path: "Health/Kaiser - PG&E")
+        let key = RestructureKey(kind: .shape, path: "Health/Corvane - PV&E")
         RestructureStore(directory: dir, profileId: "p").recordAnswer("coverage", for: key)
 
         let reread = RestructureStore(directory: dir, profileId: "p")

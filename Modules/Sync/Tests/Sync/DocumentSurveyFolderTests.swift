@@ -13,17 +13,17 @@ import EventsTestSupport
 @Suite @MainActor struct DocumentSurveyFolderTests {
 
     /// The four documents `FilingResurveyTests.makeTree()` puts in the profile's folder.
-    static let own: Set<String> = ["Home/PG&E/2024/jan.pdf", "Home/PG&E/2024/feb.pdf",
-                                   "Health/Kaiser/eob-1.pdf", "Health/Kaiser/eob-2.pdf"]
+    static let own: Set<String> = ["Home/PV&E/2024/jan.pdf", "Home/PV&E/2024/feb.pdf",
+                                   "Health/Corvane/eob-1.pdf", "Health/Corvane/eob-2.pdf"]
 
     /// A folder beside the profile's: one document at a path the profile also has, so a survey of
     /// the wrong tree keys it exactly where a right one would, and one only this folder has.
     static func elsewhere(beside docs: URL) throws -> URL {
         let elsewhere = docs.deletingLastPathComponent().appendingPathComponent("Elsewhere")
-        try FilingResurveyTests.write(elsewhere.appendingPathComponent("Health/Kaiser/eob-1.pdf"),
-                                      FilingResurveyTests.page("Aetna dental claim"))
-        try FilingResurveyTests.write(elsewhere.appendingPathComponent("Finance/Chase/statement.pdf"),
-                                      FilingResurveyTests.page("Chase checking"))
+        try FilingResurveyTests.write(elsewhere.appendingPathComponent("Health/Corvane/eob-1.pdf"),
+                                      FilingResurveyTests.page("Vestra dental claim"))
+        try FilingResurveyTests.write(elsewhere.appendingPathComponent("Finance/Hollis/statement.pdf"),
+                                      FilingResurveyTests.page("Hollis checking"))
         return elsewhere
     }
 

@@ -171,8 +171,8 @@ public struct VaultKinds: Equatable, Sendable {
     }
 
     /// The folder an account's papers are filed in, years taken out (a year's folder too, "2023 -
-    /// Anna"): what a choice of kind is learned for. `Home/Utilities/EBMUD/2024/March.pdf`
-    /// teaches `Home/Utilities/EBMUD`.
+    /// Anna"): what a choice of kind is learned for. `Home/Utilities/LVMUD/2024/March.pdf`
+    /// teaches `Home/Utilities/LVMUD`.
     public static func lessonFolder(of path: String) -> String {
         let folders = (path as NSString).deletingLastPathComponent.split(separator: "/").filter { !isYear($0) }
         return "/" + folders.joined(separator: "/")
@@ -190,7 +190,7 @@ public struct VaultKinds: Equatable, Sendable {
     }
 
     /// Whether a paper's folder is one account's, deep enough to learn for: below a kind of
-    /// account (`Home/Utilities/EBMUD`, `Vehicles/Tesla/Supercharging`), never the area or its
+    /// account (`Home/Utilities/LVMUD`, `Vehicles/Toyota/Supercharging`), never the area or its
     /// first folder (`Home/Utilities`), where loose papers of many accounts sit together.
     public static func teaches(_ path: String, under roots: [String]) -> Bool {
         let place = VaultReadPlan.place(of: path, under: roots).filter { !isYear(Substring($0)) }

@@ -12,12 +12,12 @@ import Testing
 
     private let todo = FilingSubfolderQuestion(
         folder: "/x/Documents/TODO", looseFiles: 1, files: 256, folders: 42,
-        commonPath: ["Finance"], largestGroups: ["Charles Schwab", "Chase", "Bank of America"], otherGroups: 6)
+        commonPath: ["Finance"], largestGroups: ["Halden Brookes", "Hollis", "Bank of Westmark"], otherGroups: 6)
 
     @Test func theCardForOneLooseFileAndManyBelow() {
         #expect(FilingSubfolderText.title(todo) == "Scan TODO’s subfolders too?")
         #expect(FilingSubfolderText.message(todo) == "1 file sits in TODO itself. 256 more are in 42 subfolders: "
-                + "Finance › Charles Schwab, Chase, Bank of America and 6 more.")
+                + "Finance › Halden Brookes, Hollis, Bank of Westmark and 6 more.")
         #expect(FilingSubfolderText.scanAll(todo) == "Scan All 257 Files")
         #expect(FilingSubfolderText.folderOnly(todo) == "Only the 1 in TODO")
     }

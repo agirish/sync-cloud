@@ -5,11 +5,11 @@ import Foundation
 ///
 /// A proposal keys on what the destination has actually *received* (``FilingMemory`` and
 /// ``FolderProfile``), not on a word the file name shares with the folder's name, which routes
-/// only about one file in eight correctly; `*Statement*` → `Finance/US/Chase` would take every
+/// only about one file in eight correctly; `*Statement*` → `Finance/US/Hollis` would take every
 /// payslip and lease carrying "statement".
 ///
 /// - Several words, not one: a conjunction (``AutomationCondition/mentionsAll``), so `mobile` ∧
-///   `autopay` names T-Mobile bills rather than everything mentioning either.
+///   `autopay` names Q-Mobile bills rather than everything mentioning either.
 /// - Words that come back, ranked by how well they discriminate, in that order. Recurrence is a
 ///   filter (``recurrenceFloor``) and rarity the ranking inside it: rarity alone prefers one-off
 ///   words like a marketing campaign's `awesome` over `autopay`, which is in every bill.
@@ -17,8 +17,8 @@ import Foundation
 ///   over 1,428 real filings, this gives 67% recall at 54% precision, and only 1.3% of rules
 ///   never fire again.
 /// - Refused when a word anchors so many folders it can route nothing.
-/// - Content counts, not just the name, so `Scan 2026-03-02.pdf` can still seed a real rule.
-/// - Inherited from the parent when the folder is cold (an empty `…/T-Mobile/{year}` bucket in
+/// - Content counts, not just the name, so `Scan 2026-03-04.pdf` can still seed a real rule.
+/// - Inherited from the parent when the folder is cold (an empty `…/Q-Mobile/{year}` bucket in
 ///   January), as ``FilingRouter/rank`` inherits evidence.
 /// - Verified against its own example through ``AutomationEvaluator``. The memory's anchors come
 ///   from ``FilingRouter/tokenize`` but `mentionsAll` matches on ``FilingEngine/nameTokens``, so a
@@ -107,7 +107,7 @@ public enum AutomationRuleProposer {
     }
 
     /// Proposes a rule for `fileName` filed into `destinationRelativePath` (provider-root-relative,
-    /// e.g. "Home/Utilities/T-Mobile"). Returns nil when the destination is empty (nothing to file
+    /// e.g. "Home/Utilities/Q-Mobile"). Returns nil when the destination is empty (nothing to file
     /// into), when nothing distinctive can be keyed on, or when a saved rule already covers this
     /// example.
     public static func propose(fileName: String,
@@ -186,7 +186,7 @@ public enum AutomationRuleProposer {
 
         /// Whether something in the tree vouches for this word: a memory anchor, the folder's own
         /// name, or an identifier the folder has received. Only supported words may be conjoined:
-        /// unsupported ones score on length alone, and `T-Mobile-bill-Mar.pdf` would learn
+        /// unsupported ones score on length alone, and `Q-Mobile-bill-Mar.pdf` would learn
         /// `mentions “mobile” and “mar”`, which files March and nothing else.
         var isSupported: Bool { score >= supportFloor }
     }
@@ -261,7 +261,7 @@ public enum AutomationRuleProposer {
     ///
     /// Read from the memory when it records the share. An older artifact without `df` falls back
     /// to the folder's family: of the related folders with anchors
-    /// (`Home/Utilities/T-Mobile/2022…2025`), how many list this word. The recorded share is worth
+    /// (`Home/Utilities/Q-Mobile/2022…2025`), how many list this word. The recorded share is worth
     /// about 9 points of F1 over the estimate.
     static func recurrenceOf(_ token: String, dest: String, index: FilingRouter.Index?) -> Double {
         guard let index else { return 0 }
@@ -289,7 +289,7 @@ public enum AutomationRuleProposer {
     }
 
     /// The anchors that name `dest`, inherited from the nearest ancestor that has any. A cold
-    /// folder, such as January's empty `Home/Utilities/T-Mobile/{year}` bucket, is exactly what
+    /// folder, such as January's empty `Home/Utilities/Q-Mobile/{year}` bucket, is exactly what
     /// rules are for, and its parent holds the year's bills. As in ``FilingRouter/rank``.
     static func anchorWeights(for dest: String, index: FilingRouter.Index?) -> [String: Double] {
         guard let index, let source = anchorSource(for: dest, index: index) else { return [:] }
@@ -417,7 +417,7 @@ public enum AutomationRuleProposer {
                                    chipLabel: "\(quoted([only])) + \(kind.label)"))
             }
             // The loosest option: a glob matches a word inside a longer one (`*mobile*` catches
-            // `T-Mobile`), which is sometimes exactly what a person means.
+            // `Q-Mobile`), which is sometimes exactly what a person means.
             out.append(Variant(conditions: [.nameMatches("*\(only)*")], chipLabel: "name *\(only)*"))
         }
         if out.isEmpty, let kind {
@@ -437,7 +437,7 @@ public enum AutomationRuleProposer {
         tokens.map { "“\($0)”" }.joined(separator: " + ")
     }
 
-    /// The rule's display name: the folder it files into ("T-Mobile"), else the words it keys on.
+    /// The rule's display name: the folder it files into ("Q-Mobile"), else the words it keys on.
     /// `{year}` and friends are skipped: a rule called "{year}" names nothing.
     static func ruleName(keys: [Key], dest: String, template: String) -> String {
         let literal = template.split(separator: "/").map(String.init)
@@ -515,7 +515,7 @@ public enum AutomationRuleProposer {
     }
 
     /// A destination ending in the example's own year becomes `{year}`. A literal year would freeze
-    /// the one axis that varies: a rule learned in `Home/Utilities/T-Mobile/2025` would file every
+    /// the one axis that varies: a rule learned in `Home/Utilities/Q-Mobile/2025` would file every
     /// future bill into 2025. Year folders are where recurring documents go, which is what learned
     /// rules are for.
     ///

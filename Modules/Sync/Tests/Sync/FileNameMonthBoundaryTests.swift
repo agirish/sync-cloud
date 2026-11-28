@@ -8,7 +8,7 @@ import Testing
 /// names like `DetailedBillApr2025`. Ordinary words end that way too (`Kumar`, `codec`), and beside
 /// a year (`Tobias Kumar 2023.pdf`) the rename pass would propose a date for a file with none.
 /// Inside one run only a change of case marks a word boundary: a title-cased month carries its own
-/// (`HDFC|Apr`), an all-caps month needs a lowercase character before it (`KU|MAR` has none). The
+/// (`HKMC|Apr`), an all-caps month needs a lowercase character before it (`KU|MAR` has none). The
 /// uppercase and acronym cases tell the candidate rules apart; the simple cases pass under all.
 @Suite struct FileNameMonthBoundaryTests {
 
@@ -44,8 +44,8 @@ import Testing
     /// The acronym half: an acronym before a title-cased month is a boundary a reader sees, so a
     /// rule requiring a lowercase character there would drop real provider names.
     @Test func anAcronymBeforeATitleCasedMonthIsStillABoundary() {
-        #expect(FileNameDate.monthSuffix("HDFCApr") == 4)
-        #expect(FileNameDate.monthSuffix("AMEXApr") == 4)
+        #expect(FileNameDate.monthSuffix("HKMCApr") == 4)
+        #expect(FileNameDate.monthSuffix("ARDEXApr") == 4)
         #expect(FileNameDate.monthSuffix("IRSMar") == 3)
         #expect(FileNameDate.monthSuffix("ATTApr") == 4)
     }

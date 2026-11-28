@@ -34,7 +34,7 @@ import Testing
 
     @Test func filingSnapshotIsStable() {
         let taxonomy = [
-            dir("/root/Documents", [dir("/root/Documents/Vehicles", [dir("/root/Documents/Vehicles/Tesla")])]),
+            dir("/root/Documents", [dir("/root/Documents/Vehicles", [dir("/root/Documents/Vehicles/Toyota")])]),
             // Photos and Receipts already file by year, so their by-year rules may claim High.
             dir("/root/Photos", [dir("/root/Photos/2022")]),
             dir("/root/Finance"),
@@ -44,7 +44,7 @@ import Testing
             dir("/root/Projects", [dir("/root/Projects/2024")]),
         ]
         let loose = [
-            file("/root/Downloads/tesla registration card.pdf"),   // name matches an existing folder
+            file("/root/Downloads/toyota registration card.pdf"),   // name matches an existing folder
             file("/root/Downloads/IMG_2831.HEIC"),                  // photo → Photos/<year>
             // Camera-sequence stems whose counter LOOKS like a year: the digits are a shot
             // number, so the year segment must come from the mtime (2024), never Photos/2023
@@ -69,10 +69,10 @@ import Testing
             file("/root/Downloads/amazon order receipt.pdf"),
             // Statement, no Statements/Bank folder → Finance/<filename year>; a second category
             // pinning that the filename's year outranks the mtime year.
-            file("/root/Downloads/chase statement 2023.pdf"),
+            file("/root/Downloads/hollis statement 2023.pdf"),
             // Vehicle + insurance for a brand WITHOUT an existing folder → new segments under the
             // Vehicles anchor.
-            file("/root/Downloads/honda geico insurance.pdf"),
+            file("/root/Downloads/subaru corvex insurance.pdf"),
             file("/root/Downloads/2024-overview.pdf"),             // ONLY a year token → no confident home
             file("/root/Downloads/blorf.xyz"),                     // no signal at all
             // No name signal, but a content token ("invoice", read from the file) finds a home:
@@ -90,9 +90,9 @@ import Testing
         //  · 1099-INT 2023 files into Taxes/2023 (filename year) while 1099-INT.pdf (no year) and
         //    "2021-2022 tax summary" (a RANGE names no single year) both fall back to the 2024
         //    mtime — the whole filenameYear contract in one block;
-        //  · chase statement 2023 pins the same filename-year-wins rule in a second category;
-        //  · amazon order receipt hits the HIGH path (existing Receipts folder); honda geico
-        //    insurance builds new Honda/Insurance segments under the existing Vehicles anchor;
+        //  · hollis statement 2023 pins the same filename-year-wins rule in a second category;
+        //  · amazon order receipt hits the HIGH path (existing Receipts folder); subaru corvex
+        //    insurance builds new Subaru/Insurance segments under the existing Vehicles anchor;
         //  · Screen Shot …png rides the photo rule into Photos/<year>;
         //  · IMG_2023 / DSC_1995 / GOPR0001 file by MTIME year (2024): a camera-sequence counter
         //    that looks like a year is not a filing year — while Wedding 2023 AND the hand-named
@@ -100,8 +100,8 @@ import Testing
         //  · scan0001.pdf finds a home ONLY via a content token: medium-capped, marked `content`,
         //    and NOT batch — a content match must never join the blind batch;
         //  · 2024-overview (bare year) and blorf.xyz still have no confident home;
-        //  · the blind batch takes High only, so no Medium line has `batch`, and tesla
-        //    registration card — one word in common with Vehicles/Tesla — is Medium.
+        //  · the blind batch takes High only, so no Medium line has `batch`, and toyota
+        //    registration card — one word in common with Vehicles/Toyota — is Medium.
         // Re-bless only after confirming an intentional change to the filing heuristic is correct.
         let expected = """
         1099-INT 2023.pdf -> /root/Documents/Taxes/2023 [medium]
@@ -117,11 +117,11 @@ import Testing
         Wedding 2023.jpg -> /root/Photos/2023 [high, batch]
         amazon order receipt.pdf -> /root/Receipts/2024 [high, batch]
         blorf.xyz -> (no confident home)
-        chase statement 2023.pdf -> /root/Finance/2023 [medium]
         gopro_hawaii_2023.mp4 -> /root/Photos/2023 [high, batch]
-        honda geico insurance.pdf -> /root/Documents/Vehicles/Honda/Insurance [medium]
+        hollis statement 2023.pdf -> /root/Finance/2023 [medium]
         scan0001.pdf -> /root/Receipts/2024 [medium, content]
-        tesla registration card.pdf -> /root/Documents/Vehicles/Tesla [medium]
+        subaru corvex insurance.pdf -> /root/Documents/Vehicles/Subaru/Insurance [medium]
+        toyota registration card.pdf -> /root/Documents/Vehicles/Toyota [medium]
         """
         #expect(snapshot(suggestions) == expected)
     }

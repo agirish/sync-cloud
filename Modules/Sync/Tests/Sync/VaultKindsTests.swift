@@ -12,12 +12,12 @@ import Testing
     typealias PlannedDocuments = VaultAccountModelTests.PlannedDocuments
 
     static let root = "/Users/anna/Documents"
-    static let tesla = root + "/Vehicles/Tesla/Supercharging"
+    static let toyota = root + "/Vehicles/Toyota/Supercharging"
 
     /// Two papers of one folder, each with its own number, and a passport elsewhere.
     static let pages: [String: [String]] = [
-        tesla + "/2026/Receipt.pdf": ["Account Number: 1234 5678 9012"],
-        tesla + "/2026/Plan.pdf": ["Account Number: 5555 6666 7777"],
+        toyota + "/2026/Receipt.pdf": ["Account Number: 1234 5678 9012"],
+        toyota + "/2026/Plan.pdf": ["Account Number: 5555 6666 7777"],
         root + "/Immigration/Passport/Anna/scan.pdf": VaultToConfirmTests.passportPage,
     ]
 
@@ -109,17 +109,17 @@ import Testing
         // The other paper of the same folder follows, saying where it learned it.
         let other = try #require(Self.row(model, "5555 6666 7777"))
         #expect(other.card == card && other.chosenCard == nil)
-        #expect(other.learnedFrom == Self.tesla)
+        #expect(other.learnedFrom == Self.toyota)
         #expect(other.kindNote(shown: true) == "Learned from your choice for “Supercharging”")
         // A folder named after a number is masked while its ID is hidden (the final review).
-        let named = "/Users/anna/Documents/Health/Aetna W123456789"
-        #expect(other.lessonFolderName(named, shown: true) == "Aetna W123456789")
+        let named = "/Users/anna/Documents/Health/Vestra W123456789"
+        #expect(other.lessonFolderName(named, shown: true) == "Vestra W123456789")
         #expect(other.lessonFolderName(named, shown: false).contains("12345") == false)
         #expect(other.lessonFolderName(named, shown: false).hasSuffix("6789"))
 
         // A new paper read there later goes on the same card.
         var pages = Self.pages
-        pages[Self.tesla + "/2025/Statement.pdf"] = ["Account Number: 8888 9999 0000"]
+        pages[Self.toyota + "/2025/Statement.pdf"] = ["Account Number: 8888 9999 0000"]
         let later = PlannedDocuments(pages: pages)
         await model.readDocuments(with: later)
         #expect(Self.row(model, "8888 9999 0000")?.card == card)
@@ -133,7 +133,7 @@ import Testing
         // panel hears of it at once: the lessons are not published themselves.
         var sends = 0
         let sink = model.objectWillChange.sink { _ in sends += 1 }
-        model.forgetLesson(Self.tesla)
+        model.forgetLesson(Self.toyota)
         sink.cancel()
         #expect(sends > 0, "the row stayed on the card it learned until something else redrew")
         #expect(Self.row(model, "8888 9999 0000")?.card == .builtIn(.other))
@@ -220,10 +220,10 @@ import Testing
 
     @Test func onlyAnAccountsOwnFolderTeaches() {
         let roots = [Self.root]
-        #expect(VaultKinds.teaches(Self.root + "/Home/Utilities/EBMUD/2024/bill.pdf", under: roots))
+        #expect(VaultKinds.teaches(Self.root + "/Home/Utilities/LVMUD/2024/bill.pdf", under: roots))
         #expect(!VaultKinds.teaches(Self.root + "/Home/Utilities/bill.pdf", under: roots), "loose papers of many accounts")
         #expect(!VaultKinds.teaches(Self.root + "/Immigration/Passport/A/scan.pdf", under: roots))
-        #expect(VaultKinds.lessonFolder(of: "/d/Health/Aetna/2023 - Anna/card.pdf") == "/d/Health/Aetna",
+        #expect(VaultKinds.lessonFolder(of: "/d/Health/Vestra/2023 - Anna/card.pdf") == "/d/Health/Vestra",
                 "a year's folder named for a person is still a year")
     }
 

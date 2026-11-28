@@ -169,13 +169,13 @@ import Testing
         // come from the mtime, and mixing them would mint a date from neither source that
         // batch-eligible rules file into blind. A filename year that contradicts the mtime year
         // leaves the composite unresolved (flagged, never blind-filed).
-        let contradicting = facts("chase-statement-2023.pdf", modified: now)   // now = 2024
+        let contradicting = facts("hollis-statement-2023.pdf", modified: now)   // now = 2024
         #expect(AutomationEvaluator.resolveDestination("Docs/{yyyy-mm}", for: contradicting,
                                                        providerName: nil, now: now)
                 == .unresolved(token: "{yyyy-mm}"))
 
         // A filename year AGREEING with the mtime year resolves — from the mtime.
-        let agreeing = facts("chase-statement-2024.pdf", modified: now)
+        let agreeing = facts("hollis-statement-2024.pdf", modified: now)
         #expect(AutomationEvaluator.resolveDestination("Docs/{yyyy-mm}", for: agreeing,
                                                        providerName: nil, now: now)
                 == .resolved("Docs/2024-07"))
@@ -243,21 +243,21 @@ import Testing
     @Test func mentionsAllMatchesNameAndContentTokens() {
         // Name-only match — no content needed.
         #expect(AutomationEvaluator.matches(
-            AutomationRule(name: "T", conditions: [.mentionsAll(["tesla"])], destinationTemplate: "X"),
-            facts("Tesla Policy.pdf", modified: now), now: now))
+            AutomationRule(name: "T", conditions: [.mentionsAll(["toyota"])], destinationTemplate: "X"),
+            facts("Toyota Policy.pdf", modified: now), now: now))
         // A token missing from the name is satisfied by content tokens.
         var withContent = facts("scan svc.pdf", modified: now)
-        withContent.contentTokens = ["tesla", "insurance"]
+        withContent.contentTokens = ["toyota", "insurance"]
         #expect(AutomationEvaluator.matches(
-            AutomationRule(name: "T", conditions: [.mentionsAll(["tesla"])], destinationTemplate: "X"),
+            AutomationRule(name: "T", conditions: [.mentionsAll(["toyota"])], destinationTemplate: "X"),
             withContent, now: now))
         // ALL tokens must be present — one hit out of two is no match.
         #expect(!AutomationEvaluator.matches(
-            AutomationRule(name: "T", conditions: [.mentionsAll(["tesla", "geico"])], destinationTemplate: "X"),
+            AutomationRule(name: "T", conditions: [.mentionsAll(["toyota", "corvex"])], destinationTemplate: "X"),
             withContent, now: now))
         // No tokens anywhere → no match.
         #expect(!AutomationEvaluator.matches(
-            AutomationRule(name: "T", conditions: [.mentionsAll(["tesla"])], destinationTemplate: "X"),
+            AutomationRule(name: "T", conditions: [.mentionsAll(["toyota"])], destinationTemplate: "X"),
             facts("scan svc.pdf", modified: now), now: now))
     }
 
@@ -337,7 +337,7 @@ import Testing
             name: "Invoices", enabled: false, matchMode: .any,
             conditions: [.folderNamed("Downloads"), .kindIs(.pdf), .largerThanMB(2),
                          .untouchedForDays(30), .contentContains("invoice"), .nameMatches("*.pdf"),
-                         .mentionsAll(["insurance", "tesla"])],
+                         .mentionsAll(["insurance", "toyota"])],
             destinationTemplate: "Documents/Invoices/{year}"
         )
         let data = try JSONEncoder().encode([rule])

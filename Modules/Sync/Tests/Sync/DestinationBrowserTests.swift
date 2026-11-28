@@ -8,15 +8,15 @@ import Foundation
 
     /// A provider at `/p` with two same-named leaves, which is the case the trail exists for:
     ///
-    ///     /p/Health/Medical/Kaiser/Son
+    ///     /p/Health/Medical/Corvane/Son
     ///     /p/School/Son
     ///     /p/Health/Prescriptions
     ///     /p/.hidden
     ///     /p/loose.txt
     private func fixture() throws -> MockFileManager {
         let fm = MockFileManager()
-        for dir in ["/p", "/p/Health", "/p/Health/Medical", "/p/Health/Medical/Kaiser",
-                    "/p/Health/Medical/Kaiser/Son", "/p/Health/Prescriptions",
+        for dir in ["/p", "/p/Health", "/p/Health/Medical", "/p/Health/Medical/Corvane",
+                    "/p/Health/Medical/Corvane/Son", "/p/Health/Prescriptions",
                     "/p/School", "/p/School/Son", "/p/.hidden"] {
             try fm.createDirectory(at: URL(fileURLWithPath: dir), withIntermediateDirectories: true)
         }
@@ -91,14 +91,14 @@ import Foundation
     /// when everything is readable.
     @Test func testSearchThatCouldNotReadADirectorySaysItStoppedShort() throws {
         let readable = try fixture()
-        let complete = DestinationBrowser.search("Kaiser", under: "/p", fileManager: readable)
-        #expect(complete.matches.map(\.name) == ["Kaiser"])
+        let complete = DestinationBrowser.search("Corvane", under: "/p", fileManager: readable)
+        #expect(complete.matches.map(\.name) == ["Corvane"])
         #expect(!complete.stoppedEarly && !complete.skippedUnreadableDirectory)
 
         let blocked = try fixture()
         blocked.unlistableDirectories = ["/p/Health/Medical"]
-        let partial = DestinationBrowser.search("Kaiser", under: "/p", fileManager: blocked)
-        #expect(partial.matches.isEmpty, "Kaiser sits behind the folder that could not be read")
+        let partial = DestinationBrowser.search("Corvane", under: "/p", fileManager: blocked)
+        #expect(partial.matches.isEmpty, "Corvane sits behind the folder that could not be read")
         #expect(partial.skippedUnreadableDirectory,
                 "a walk that could not read a directory has not earned “No folders match”")
         #expect(!partial.stoppedEarly, "…and it is not the CAPS that stopped it — nothing was cut short")
@@ -379,7 +379,7 @@ import Foundation
     @Test func testSearchFindsMatchesAtEveryDepth() throws {
         let fm = try fixture()
         let outcome = DestinationBrowser.search("son", under: "/p", fileManager: fm)
-        #expect(Set(outcome.matches.map(\.path)) == ["/p/Health/Medical/Kaiser/Son", "/p/School/Son"])
+        #expect(Set(outcome.matches.map(\.path)) == ["/p/Health/Medical/Corvane/Son", "/p/School/Son"])
         #expect(outcome.matches.count == 2)
         #expect(!outcome.stoppedEarly && !outcome.skippedUnreadableDirectory)
     }
@@ -414,14 +414,14 @@ import Foundation
 
     static let rankCases: [RankCase] = [
         RankCase(testDescription: "recents lead, in their own order",
-                 matches: ["/p/School/Son", "/p/Health/Medical/Kaiser/Son"],
-                 recents: ["/p/Health/Medical/Kaiser/Son", "/p/School/Son"],
-                 expected: ["/p/Health/Medical/Kaiser/Son", "/p/School/Son"]),
+                 matches: ["/p/School/Son", "/p/Health/Medical/Corvane/Son"],
+                 recents: ["/p/Health/Medical/Corvane/Son", "/p/School/Son"],
+                 expected: ["/p/Health/Medical/Corvane/Son", "/p/School/Son"]),
         RankCase(testDescription: "with no recency to go on, an exact name beats a mere substring",
                  matches: ["/p/Sonations", "/p/Son"], recents: [], expected: ["/p/Son", "/p/Sonations"]),
         RankCase(testDescription: "equal on name, the shallower folder wins",
-                 matches: ["/p/Health/Medical/Kaiser/Son", "/p/School/Son"], recents: [],
-                 expected: ["/p/School/Son", "/p/Health/Medical/Kaiser/Son"]),
+                 matches: ["/p/Health/Medical/Corvane/Son", "/p/School/Son"], recents: [],
+                 expected: ["/p/School/Son", "/p/Health/Medical/Corvane/Son"]),
         RankCase(testDescription: "a recent that is not among the matches is never injected",
                  matches: ["/p/School/Son"], recents: ["/p/Health/Prescriptions"], expected: ["/p/School/Son"]),
     ]
@@ -445,7 +445,7 @@ import Foundation
         // Every level between the provider folder and the match, so two same-named folders read
         // differently.
         TrailCase(testDescription: "same-named folders", checks: [
-            ("/p/Health/Medical/Kaiser/Son", "/p", ["p", "Health", "Medical", "Kaiser"]),
+            ("/p/Health/Medical/Corvane/Son", "/p", ["p", "Health", "Medical", "Corvane"]),
             ("/p/School/Son", "/p", ["p", "School"])]),
         TrailCase(testDescription: "a top-level folder trails just the root",
                   checks: [("/p/Health", "/p", ["p"])]),
@@ -520,7 +520,7 @@ import Foundation
     /// Moving a folder into itself, or into anything under it.
     @Test func testDestinationInsideSelectionIsRefused() {
         #expect(DestinationBrowser.destinationIsInsideSelection("/p/Health", sources: ["/p/Health"]))
-        #expect(DestinationBrowser.destinationIsInsideSelection("/p/Health/Medical/Kaiser", sources: ["/p/Health"]))
+        #expect(DestinationBrowser.destinationIsInsideSelection("/p/Health/Medical/Corvane", sources: ["/p/Health"]))
         #expect(!DestinationBrowser.destinationIsInsideSelection("/p/School", sources: ["/p/Health"]))
         // Boundary-safe: "/p/Health" must not claim "/p/HealthRecords".
         #expect(!DestinationBrowser.destinationIsInsideSelection("/p/HealthRecords", sources: ["/p/Health"]))
@@ -560,7 +560,7 @@ import Foundation
                   from: ["/p/School/settled.pdf"], into: "/p/School", expected: []),
         // Replacing a folder replaces its whole contents: the case most worth seeing first.
         Collision(testDescription: "a folder name collides too",
-                  from: ["/p/School/Son"], into: "/p/Health/Medical/Kaiser", expected: ["Son"]),
+                  from: ["/p/School/Son"], into: "/p/Health/Medical/Corvane", expected: ["Son"]),
         Collision(testDescription: "every name free",
                   from: ["/p/Health/a.pdf", "/p/Health/b.pdf"], into: "/p/School", expected: []),
         Collision(testDescription: "no destination is not a question yet",
@@ -651,9 +651,9 @@ import Foundation
         #expect(first.stoppedEarly, "match limit")
         // Breadth-first: a truncated result set holds the shallowest matches rather than whichever
         // branch happened to be walked first.
-        #expect(first.matches.map(\.path) == ["/p/School/Son"], "School/Son is two levels up from Kaiser/Son")
+        #expect(first.matches.map(\.path) == ["/p/School/Son"], "School/Son is two levels up from Corvane/Son")
         let shallow = DestinationBrowser.search("son", under: "/p", maxDepth: 2, fileManager: fm)
-        #expect(shallow.stoppedEarly, "depth ceiling — Kaiser/Son is below it")
+        #expect(shallow.stoppedEarly, "depth ceiling — Corvane/Son is below it")
         #expect(shallow.matches.map(\.path) == ["/p/School/Son"], "the depth cap stops the walk before the deep match")
         #expect(DestinationBrowser.search("son", under: "/p", maxListings: 1, fileManager: fm).stoppedEarly,
                 "listing budget")

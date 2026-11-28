@@ -21,7 +21,7 @@ extension FileSyncManager {
         var facts: [String: DocumentFacts] = [:]
         let nodes = accountNodes(index, in: taxonomy)
         // Folders where a bank's statements are kept together with no account of their own
-        // (`Fidelity/Statements`): a bank that has one gets no new account folders proposed.
+        // (`Fairmont/Statements`): a bank that has one gets no new account folders proposed.
         let sharedStatementFolders = shared ?? Set(index.unnamedSamples(tree: taxonomy).map(\.candidate))
         let out = suggestions.map { s -> FilingSuggestion in
             let placed = placingByAccount(s)
@@ -222,7 +222,7 @@ extension FileSyncManager {
 
     /// A new account folder for a statement from a known bank that no account matches
     /// (``AccountProposal``), unless the bank keeps such statements together in one folder and no
-    /// account in a folder of its own (`Citi/Statements`), or a home in an account of this type is
+    /// account in a folder of its own (`Marlo/Statements`), or a home in an account of this type is
     /// already offered. When the
     /// folder the statement came from names an account the tree already has, that account is the
     /// home instead.
@@ -234,14 +234,14 @@ extension FileSyncManager {
                                              registry: PersonRegistry? = nil) -> FilingSuggestion {
         guard f.kind != .taxForm else { return s }
         // The bank: the one page 1's header names; else the one the folder it came from names (his
-        // own words, `ScholarShare 529/529 7915-02`). Not the rest of the page, where a GEICO
+        // own words, `ScholarPath 529/529 7915-02`). Not the rest of the page, where a CORVEX
         // letter names the card it is paid with.
         guard let institution = index.headerInstitution(f) ?? index.institution(namedIn: hint.lowercased()) else {
             return companyHome(for: s, facts: f, hint: hint, index: index, taxonomy: taxonomy, root: root,
                                period: period)
         }
-        // The inbox folder names another company the page names too (`GEICO`, on a declarations
-        // page whose header mentions American Express): his folder says whose it is.
+        // The inbox folder names another company the page names too (`CORVEX`, on a declarations
+        // page whose header mentions Ardent Express): his folder says whose it is.
         let company = companyWords(hint: hint, facts: f, index: index, taxonomy: taxonomy)
         if !company.isEmpty, company.isDisjoint(with: index.institutionTokens[institution] ?? []) {
             return companyHome(for: s, facts: f, hint: hint, index: index, taxonomy: taxonomy, root: root,
@@ -292,9 +292,9 @@ extension FileSyncManager {
                                               name: accountName,
                                               index: index, tree: taxonomy, period: period, fileName: s.fileName,
                                               isArchived: isArchived) else { return s }
-        // The bank keeps statements of this category together in one folder (`Citi/Statements`): no
+        // The bank keeps statements of this category together in one folder (`Marlo/Statements`): no
         // account folders. Unless it keeps a live account in a folder of its own there too
-        // (`Fidelity/Roth IRA 5442` beside `Fidelity/Statements`): then each account gets one.
+        // (`Fairmont/Roth IRA 5442` beside `Fairmont/Statements`): then each account gets one.
         let parent = (p.accountRoot as NSString).deletingLastPathComponent
         let ownFolders = index.accounts.contains { a in
             !a.archived && a.institution == institution && (a.root as NSString).deletingLastPathComponent == parent
@@ -328,7 +328,7 @@ extension FileSyncManager {
     /// A statement from a known bank that no account matches and whose folder names no account type
     /// to call a new one by (`529 7915-02`, or loose): the bank's own folder, when the tree has just
     /// one. Inside it, the folder of the one person page 1 names that holds no other account
-    /// (`ScholarShare/Son` for Son's 529, beside Daughter's account `ScholarShare/Daughter`), laid out
+    /// (`ScholarPath/Son` for Son's 529, beside Daughter's account `ScholarPath/Daughter`), laid out
     /// like the bank's live account there. Medium either way: no number placed it.
     nonisolated static func homeAtInstitution(for s: FilingSuggestion, facts f: DocumentFacts,
                                               period: DocumentFacts.Period?, institution: String,
@@ -384,9 +384,9 @@ extension FileSyncManager {
         return s.replacingCandidates(inserting(dest, into: s.candidates))
     }
 
-    /// A page from a company no account folder names (an insurer: `TODO/Finance/GEICO/Auto 0596`),
+    /// A page from a company no account folder names (an insurer: `TODO/Finance/CORVEX/Auto 0596`),
     /// whose folder in the inbox names it and whose page 1 names it too: the one folder holding the
-    /// most files named for it (`Vehicles/Honda/Insurance`, eight `GEICO …` files). When the page
+    /// most files named for it (`Vehicles/Subaru/Insurance`, eight `CORVEX …` files). When the page
     /// prints the number that folder names (policy ••0596), that is its account. Medium: a name, not
     /// a number, chose the folder.
     nonisolated static func companyHome(for s: FilingSuggestion, facts f: DocumentFacts, hint: String,
@@ -443,7 +443,7 @@ extension FileSyncManager {
     }
 
     /// The folder for `year` inside `node`, when `node` files by year: it has year folders, and no
-    /// file loose in it is dated later than the newest of them (`Vehicles/Honda/Insurance` has
+    /// file loose in it is dated later than the newest of them (`Vehicles/Subaru/Insurance` has
     /// folders up to 2021 but keeps 2024–2026 loose, so it doesn't).
     nonisolated static func yearFolder(in node: FileNode, for year: Int) -> (name: String, isNew: Bool)? {
         let kids = node.children ?? []
@@ -458,7 +458,7 @@ extension FileSyncManager {
 
     /// The company the inbox folder names, as words page 1 names too: the folders' own words, less
     /// a category (`Finance`), a year, the account folder (`Auto 0596`) and words common to many
-    /// folder names. `TODO/Finance/GEICO/Auto 0596/2026` gives `geico`.
+    /// folder names. `TODO/Finance/CORVEX/Auto 0596/2026` gives `corvex`.
     nonisolated static func companyWords(hint: String, facts f: DocumentFacts, index: AccountIndex,
                                          taxonomy: [FileNode]) -> Set<String> {
         let categories = Set(taxonomy.filter(\.isDirectory).map { $0.name.lowercased() })
@@ -486,7 +486,7 @@ extension FileSyncManager {
         return out
     }
 
-    /// The bank's folder above an account (`Investments/Fidelity` for `…/Fidelity/Roth IRA 5442`).
+    /// The bank's folder above an account (`Investments/Fairmont` for `…/Fairmont/Roth IRA 5442`).
     nonisolated static func bankNode(of accountRoot: String, in taxonomy: [FileNode]) -> FileNode? {
         AccountIndex.institutionFolder(of: accountRoot, isArchived: { _ in false })
             .flatMap { AccountProposal.node(at: $0.0, in: taxonomy) }

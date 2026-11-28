@@ -12,19 +12,19 @@ import Testing
 
     @Test func attachedThenSelectedThenTheRestThenFoldersAndSources() {
         var screen = AskClaudeScreen(workspace: "Browse", source: "iCloud", folder: "Documents/Taxes", sort: "Name",
-                                     rows: [row("/c/Documents/Taxes/1099-INT Ally.pdf"),
+                                     rows: [row("/c/Documents/Taxes/1099-INT Allway.pdf"),
                                             row("/c/Documents/Taxes/W-2 2025.pdf"),
                                             row("/c/Documents/Taxes/v2.0", folder: true)],
                                      selection: ["/c/Documents/Taxes/W-2 2025.pdf"], toolsAvailable: true,
                                      sources: ["iCloud", "Dropbox"])
         screen.openFile = row("/c/Documents/I-797A Notice.pdf")
         let words = AskClaudeVoiceHints.words(on: screen, attached: [("H-1B Approval.pdf", false), ("Receipts", true)])
-        #expect(words == ["H-1B", "Approval", "Receipts", "W-2", "2025", "I-797A", "Notice", "1099-INT", "Ally", "v2.0",
+        #expect(words == ["H-1B", "Approval", "Receipts", "W-2", "2025", "I-797A", "Notice", "1099-INT", "Allway", "v2.0",
                           "Documents", "Taxes", "iCloud", "Dropbox"])
     }
 
     @Test func aNameIsSplitIntoTheWordsSaid() {
-        #expect(AskClaudeVoiceHints.words(of: "Statement_from_Ally (copy) – Oct, 2025") == ["Statement", "Ally", "Oct", "2025"])
+        #expect(AskClaudeVoiceHints.words(of: "Statement_from_Allway (copy) – Oct, 2025") == ["Statement", "Allway", "Oct", "2025"])
         #expect(AskClaudeVoiceHints.words(of: "Father's H-1B v2.0 - final") == ["Father's", "H-1B", "v2.0"])
         #expect(AskClaudeVoiceHints.words(of: "a 1 & the") == [])
     }

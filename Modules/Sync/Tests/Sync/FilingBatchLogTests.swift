@@ -63,8 +63,8 @@ import EventsTestSupport
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data(repeating: 0x41, count: bytes).write(to: url)
         }
-        try write(root.appendingPathComponent("Documents/Tesla Policy/.keep"), bytes: 1)
-        try write(root.appendingPathComponent("Downloads/Tesla Policy.pdf"), bytes: 4096)
+        try write(root.appendingPathComponent("Documents/Toyota Policy/.keep"), bytes: 1)
+        try write(root.appendingPathComponent("Downloads/Toyota Policy.pdf"), bytes: 4096)
 
         let manager = FileSyncManager()
         await manager.findFilingSuggestions(folder: root.appendingPathComponent("Downloads"), providerRoot: root)
@@ -75,8 +75,8 @@ import EventsTestSupport
         await manager.applyRecommendedFiling(eligible)
         let mine = await log.entries.map(\.message).filter { $0.contains(root.path) || $0.hasPrefix("Filing batch: ") }
 
-        let folder = root.appendingPathComponent("Documents/Tesla Policy").path
-        #expect(mine.contains("Filing batch → \(folder): 1 file(s): “Tesla Policy.pdf” (its name)"), "\(mine)")
+        let folder = root.appendingPathComponent("Documents/Toyota Policy").path
+        #expect(mine.contains("Filing batch → \(folder): 1 file(s): “Toyota Policy.pdf” (its name)"), "\(mine)")
         #expect(mine.contains("Filing batch: 1 file(s) filed into 1 folder(s)"), "\(mine)")
         #expect(!mine.contains { $0.hasPrefix("Filing: filed ") }, "a batch line takes the per-card fold prefix")
     }

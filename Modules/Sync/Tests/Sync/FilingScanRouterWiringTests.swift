@@ -58,15 +58,15 @@ import Testing
     /// `filingReadsContents` defaults to true, which is what this exercises.
     static func makeScan(_ reads: Reads, withRouter: Bool) throws -> (FileSyncManager, URL) {
         let root = try makeCanonicalTempRoot(prefix: "FilingWiring")
-        try writeBytes(root.appendingPathComponent("Documents/Home/Utilities/PG&E/2023/.keep"), bytes: 1)
+        try writeBytes(root.appendingPathComponent("Documents/Home/Utilities/PV&E/2023/.keep"), bytes: 1)
         try writeBytes(root.appendingPathComponent("Downloads/9954custbill.pdf"))
         let m = FileSyncManager()
-        m.filingContentExtractor = { p in reads.withLock { $0.tokens.append(p) }; return ["pge"] }
-        m.filingSnippetExtractor = { p in reads.withLock { $0.snippets.append(p) }; return "PG&E gas and electric 2023" }
-        m.filingTokensFromText = { _ in ["pge"] }
+        m.filingContentExtractor = { p in reads.withLock { $0.tokens.append(p) }; return ["pve"] }
+        m.filingSnippetExtractor = { p in reads.withLock { $0.snippets.append(p) }; return "PV&E gas and electric 2023" }
+        m.filingTokensFromText = { _ in ["pve"] }
         if withRouter {
-            m.filingFolderProfile = profile(["Documents/Home/Utilities/PG&E/2023"], root: root.path)
-            m.filingMemory = memory("Documents/Home/Utilities/PG&E/2023", ["pge", "electric"])
+            m.filingFolderProfile = profile(["Documents/Home/Utilities/PV&E/2023"], root: root.path)
+            m.filingMemory = memory("Documents/Home/Utilities/PV&E/2023", ["pve", "electric"])
         }
         return (m, root)
     }
@@ -99,7 +99,7 @@ import Testing
     @Test func theIndexIsReusedUntilTheTaxonomyChanges() {
         let m = FileSyncManager()
         m.filingFolderProfile = Self.profile(["A/B", "A/C"])
-        m.filingMemory = Self.memory("A/B", ["kaiser"])
+        m.filingMemory = Self.memory("A/B", ["corvane"])
 
         m.prepareFilingRouter(destinations: ["A/B", "A/C"])
         #expect(m.filingRouterIndex != nil)
@@ -163,7 +163,7 @@ import Testing
     @Test func onlyTheHomelessFilesPayForEntityTokenization() async throws {
         let root = try makeCanonicalTempRoot(prefix: "FilingCost")
         defer { try? FileManager.default.removeItem(at: root) }
-        let target = "Documents/Home/Utilities/T-Mobile/2025"
+        let target = "Documents/Home/Utilities/Q-Mobile/2025"
         try writeBytes(root.appendingPathComponent("\(target)/.keep"), bytes: 1)
         // One file the keyword engine can place, one it cannot.
         try writeBytes(root.appendingPathComponent("Downloads/Tax Statement 2025.pdf"))
@@ -191,7 +191,7 @@ import Testing
     @Test func aFileThatAlreadyHasAHomeStillGetsRankedAndRead() async throws {
         let root = try makeCanonicalTempRoot(prefix: "FilingHomed")
         defer { try? FileManager.default.removeItem(at: root) }
-        let target = "Documents/Home/Utilities/T-Mobile/2025"
+        let target = "Documents/Home/Utilities/Q-Mobile/2025"
         try writeBytes(root.appendingPathComponent("\(target)/.keep"), bytes: 1)
         try writeBytes(root.appendingPathComponent("Documents/Finance/US/.keep"), bytes: 1)
         try writeBytes(root.appendingPathComponent("Downloads/Tax Statement 2025.pdf"))
@@ -233,7 +233,7 @@ import Testing
                                       anchors: ["lease", "tenancy", "landlord"], vocabulary: nil)
         // The scanned one reads as nothing; the other has a text layer.
         m.filingSnippetExtractor = { p in p.hasSuffix("scanned.pdf") ? nil : "lease tenancy landlord" }
-        m.filingOCRExtractor = { p in ocr.withLock { $0.append(p) }; return "WILSON PROPERTY MANAGEMENT lease tenancy" }
+        m.filingOCRExtractor = { p in ocr.withLock { $0.append(p) }; return "ASHFORD PROPERTY MANAGEMENT lease tenancy" }
         await m.findFilingSuggestions(folder: root.appendingPathComponent("Downloads"), providerRoot: root)
 
         #expect(m.filingUnreadableScans.contains(root.appendingPathComponent("Downloads/scanned.pdf").path))

@@ -361,9 +361,9 @@ extension FileSyncManager {
         // Never a destination: the folder being filed from, when it lies inside the walked tree
         // (`~/Documents/TODO` inside `~/Documents`), or its own folder names would match its files.
         // After the tree findings, which describe the whole tree, the inbox included.
-        // Only when the scan reads that subtree: a one-level scan of `Finance/Chase` files into
-        // `Chase/Checking 1234` as before; the engine drops each file's own folder by path.
-        // An inbox's folders are never homes for its own files either (`TODO/Vehicles/Tesla`).
+        // Only when the scan reads that subtree: a one-level scan of `Finance/Hollis` files into
+        // `Hollis/Checking 1234` as before; the engine drops each file's own folder by path.
+        // An inbox's folders are never homes for its own files either (`TODO/Vehicles/Toyota`).
         let scannedIsInbox = FolderProfile.isInboxPath(Self.relativePath(folder.path, under: providerRoot.path)
                                                        ?? folder.lastPathComponent)
         let excludesScannedSubtree = (recursive || scannedIsInbox) && !scanHoldsFileInto
@@ -508,7 +508,7 @@ extension FileSyncManager {
             // feeds the router and the classifier's folder menu, so a file the keyword engine
             // placed confidently would otherwise be classified from its filename alone, against a
             // menu describing everything but it (a phone bill offered a new `Finance/US/Accounts`
-            // while the router, given the page, ranks its real `T-Mobile/2025` folder first). The
+            // while the router, given the page, ranks its real `Q-Mobile/2025` folder first). The
             // extra reads are bounded by what is being classified, and each file is read once.
             let unsure = suggestions.filter { !$0.hasConfidentHome }
             let willClassify = filingUsesAI && filingClassifier != nil && !freePassWouldReachAPaidBackend
@@ -687,7 +687,7 @@ extension FileSyncManager {
             // placed by their account, the survey and rules (decision 5), so asking would only cost
             // time and offer a confident wrong folder.
             // Statements and tax forms whether or not they print a number (a checking statement
-            // with no account number on page 1 drew a confident "Apple Card" from it).
+            // with no account number on page 1 drew a confident "Pippin Card" from it).
             let readOnly = Set(readFacts.filter { $0.value.kind != .other }.keys)
                 // Any page matched to an account, at any confidence: its account says where it goes
                 // (a year-end summary for ••7189 is not the model's to send to another year).

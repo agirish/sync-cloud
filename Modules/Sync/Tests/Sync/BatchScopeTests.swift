@@ -128,9 +128,9 @@ import Foundation
         let root = try makeCanonicalTempRoot(prefix: "BatchScopeFiling")
         defer { try? FileManager.default.removeItem(at: root) }
         // Two words in common with each folder: one alone is Medium, and the batch takes only High.
-        try writeBytes(root.appendingPathComponent("Documents/Tesla Policy/.keep"), bytes: 1)
+        try writeBytes(root.appendingPathComponent("Documents/Toyota Policy/.keep"), bytes: 1)
         try writeBytes(root.appendingPathComponent("Documents/Invoices Q3/.keep"), bytes: 1)
-        try writeBytes(root.appendingPathComponent("Downloads/Tesla Policy.pdf"), bytes: 4096)
+        try writeBytes(root.appendingPathComponent("Downloads/Toyota Policy.pdf"), bytes: 4096)
         try writeBytes(root.appendingPathComponent("Downloads/Invoices Q3.pdf"), bytes: 4096)
 
         let manager = FileSyncManager()
@@ -139,14 +139,14 @@ import Foundation
         let eligible = manager.batchEligibleFilingSuggestions
         try #require(eligible.count == 2, "both files should have a confident, name-derived home")
 
-        // What a `tesla` search leaves on screen.
-        let filtered = eligible.filter { $0.fileName.localizedCaseInsensitiveContains("tesla") }
+        // What a `toyota` search leaves on screen.
+        let filtered = eligible.filter { $0.fileName.localizedCaseInsensitiveContains("toyota") }
         #expect(filtered.count == 1)
 
         await manager.applyRecommendedFiling(filtered)
 
         // The searched-for file moved; the one the search hid did NOT.
-        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("Downloads/Tesla Policy.pdf").path))
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("Downloads/Toyota Policy.pdf").path))
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("Downloads/Invoices Q3.pdf").path))
         #expect(manager.filingSuggestions.count == 1)
     }
@@ -157,7 +157,7 @@ import Foundation
         let root = try makeCanonicalTempRoot(prefix: "BatchScopeFilingEmpty")
         defer { try? FileManager.default.removeItem(at: root) }
         try writeBytes(root.appendingPathComponent("Documents/Vehicles/.keep"), bytes: 1)
-        let source = root.appendingPathComponent("Downloads/Tesla Policy.pdf")
+        let source = root.appendingPathComponent("Downloads/Toyota Policy.pdf")
         try writeBytes(source, bytes: 4096)
 
         let manager = FileSyncManager()

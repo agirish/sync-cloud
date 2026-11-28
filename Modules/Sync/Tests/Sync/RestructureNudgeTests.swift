@@ -69,10 +69,10 @@ import Testing
     /// A fiscal span is a deliberate two-year folder, and "the month it happens" is not a thing
     /// about it — `looksLikeYear` accepts the span, so the rule takes bare years only.
     @Test func aFiscalSpanIsNotAYear() {
-        #expect(RestructureNudge.year(of: "Finance/IN/SBI/2025-2026") == nil)
+        #expect(RestructureNudge.year(of: "Finance/IN/SQI/2025-2026") == nil)
         #expect(RestructureNudge.year(of: "Health/Dental/2026") == "2026")
         #expect(RestructureNudge.year(of: "Health/Dental/Claims") == nil)
-        #expect(RestructureNudge.due(in: [Self.backlog("Finance/IN/SBI/2025-2026")],
+        #expect(RestructureNudge.due(in: [Self.backlog("Finance/IN/SQI/2025-2026")],
                                      now: Self.date("2026-01-09T10:00:00Z"),
                                      acknowledged: [:]).isEmpty)
     }

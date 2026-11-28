@@ -101,7 +101,7 @@ import Testing
     }
 
     /// Shape rules, each with a real counter-example on the tree: `529` is a college-savings folder
-    /// under `Finance/US`, `PG&E` a utility, and `Us` an ordinary word. None of them is a place.
+    /// under `Finance/US`, `PV&E` a utility, and `Us` an ordinary word. None of them is a place.
     @Test func onlyShortAllCapsLetterNamesAreOffered() {
         #expect(JurisdictionCandidates.isCandidateName("US"))
         #expect(JurisdictionCandidates.isCandidateName("PRD"))
@@ -120,7 +120,7 @@ import Testing
         // every other bar, so a rule that only lived in the helper would still fail here.
         #expect(JurisdictionCandidates.propose(tree: FixtureTree.of([
             "Finance/529/2023", "College/529/2024", "Savings/529/2025",
-            "Utilities/PG&E/2023", "Bills/PG&E/2024", "Archive/PG&E/2025",
+            "Utilities/PV&E/2023", "Bills/PV&E/2024", "Archive/PV&E/2025",
             "Health/TODO/Dental", "Work/TODO/Offers", "Legal/TODO/Scans"
         ]), root: "/root").isEmpty)
     }

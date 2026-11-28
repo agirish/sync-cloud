@@ -216,8 +216,8 @@ public enum VaultPersonText {
         let place: String
         switch rows.count {
         case 0: place = typed ? "you" : "People"
-        // The title's first part: “Driver’s license · CA” is “Driver’s license”, “EBMUD · Account
-        // number” is “EBMUD”, so the line's one “·” is the one before its date.
+        // The title's first part: “Driver’s license · CA” is “Driver’s license”, “LVMUD · Account
+        // number” is “LVMUD”, so the line's one “·” is the one before its date.
         case 1: place = rows[0].kindTitle.components(separatedBy: " · ").first ?? rows[0].kindTitle
         default: place = "\(rows.count.formatted()) IDs"
         }

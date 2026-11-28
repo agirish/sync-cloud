@@ -69,9 +69,9 @@ import Sync
     /// truncates; the strip bounds the name alone and composes the words around it.
     @Test func theIndicatorIsGivenTheNameAloneToBound() {
         #expect(pick().armedName == "Lease — Signed.pdf")
-        let long = ComparePick(armed: node("/left/Irrigation system check 10-10-2024 ( Clock C ) readvised new templet.3-18.pdf"),
+        let long = ComparePick(armed: node("/left/Sprinkler timer audits 11-14-2023 ( Valve B2 ) revised new schedules.4-27.pdf"),
                                armedPaneIsLeft: true)
-        #expect(long.armedName == "Irrigation system check 10-10-2024 ( Clock C ) readvised new templet.3-18.pdf",
+        #expect(long.armedName == "Sprinkler timer audits 11-14-2023 ( Valve B2 ) revised new schedules.4-27.pdf",
                 "the name arrived pre-shortened — truncation belongs to the view, which knows the width")
     }
 }

@@ -14,7 +14,7 @@ import Testing
     // MARK: What a card prints
 
     @Test func aDependentsCardGivesBothIDsAndNoGroupDatePhoneOrAmount() {
-        let card = ["Aetna", "Member Name: SIGRID BERG", "Member ID: W246813572", "Subscriber ID: W135724681",
+        let card = ["Vestra", "Member Name: SIGRID BERG", "Member ID: W246813572", "Subscriber ID: W135724681",
                     "Group Number: 2468135", "RxBIN 864209 RxPCN ADV RxGRP RX1234", "Effective 01/01/2025",
                     "Customer Service 1-800-555-0142", "Copay $25 ER $250"]
         #expect(Self.values(card) == [Self.pair("Member ID", "W246813572"), Self.pair("Subscriber ID", "W135724681"),
@@ -80,8 +80,8 @@ import Testing
 
     // MARK: Read once, kept for its size and date
 
-    static let path = "/Documents/Health/Aetna/card.pdf"
-    static let card = ["Aetna", "Member ID: W246813572", "Subscriber ID: W135724681"]
+    static let path = "/Documents/Health/Vestra/card.pdf"
+    static let card = ["Vestra", "Member ID: W246813572", "Subscriber ID: W135724681"]
 
     @Test func aCardIsReadOnceAndAgainOnlyOnceItChanges() async throws {
         let rig = try Rig(); defer { rig.cleanUp() }

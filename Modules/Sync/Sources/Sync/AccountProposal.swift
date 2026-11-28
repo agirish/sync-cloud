@@ -1,21 +1,21 @@
 import Foundation
 
 /// A statement from a bank the tree knows, for an account no folder holds yet: a new account folder
-/// named and placed like the accounts beside it (decision 7, design §2.8). Chase checking statements,
-/// with BofA's `Bank Accounts/Bank of America/Checking 6701` filed by year, become
-/// `Bank Accounts/Chase/Checking 0896/2026`. Always NEW, never above Medium, and the path is the
+/// named and placed like the accounts beside it (decision 7, design §2.8). Hollis checking statements,
+/// with BoW's `Bank Accounts/Bank of Westmark/Checking 6701` filed by year, become
+/// `Bank Accounts/Hollis/Checking 0896/2026`. Always NEW, never above Medium, and the path is the
 /// user's to edit before anything is created.
 public enum AccountProposal {
 
     public struct Proposal: Sendable, Equatable {
-        /// The new account folder, relative to the walked root (`Bank Accounts/Chase/Checking 0896`).
+        /// The new account folder, relative to the walked root (`Bank Accounts/Hollis/Checking 0896`).
         public let accountRoot: String
         /// Below it, the year folder when the accounts it copies file by year ("" otherwise).
         public let yearFolder: String
         /// The trailing segments that don't exist yet.
         public let newSegments: [String]
         public let ending: String
-        /// The account it was named after (`Bank Accounts/Bank of America/Checking 6701`), for the
+        /// The account it was named after (`Bank Accounts/Bank of Westmark/Checking 6701`), for the
         /// card's "named like" line; nil when it fell back to the bank's folder alone.
         public let namedLike: String?
 
@@ -25,7 +25,7 @@ public enum AccountProposal {
     /// The type and number a source folder names (`Checking 0896` → ("Checking", "0896")), from the
     /// deepest hint segment that has both; nil when none does.
     /// The type, number and name an inbox folder gives an account. Only the account-level folder
-    /// counts, the deepest one that isn't a year (a bank-level `ScholarShare 529` names none), and its
+    /// counts, the deepest one that isn't a year (a bank-level `ScholarPath 529` names none), and its
     /// own spelling is the name (`Credit 61009 (Mother)`, `401k 4847`).
     static func typeAndDigits(inHint hint: String) -> (type: String, digits: String, name: String)? {
         guard let seg = hint.split(separator: "/").map(String.init)
@@ -80,8 +80,8 @@ public enum AccountProposal {
         guard !accountName.isEmpty, !accountName.hasPrefix("."), FileSyncManager.validateItemName(accountName) == nil else { return nil }
         let accountRoot = parent + "/" + accountName
         // Inside it, the layout of the account it copies (`<year>`, `Statements/<year>`); with no
-        // account of its type to copy, of the bank's own live account beside it (`Fidelity/Brokerage
-        // 1746` laid out like `Fidelity/Roth IRA 5442`).
+        // account of its type to copy, of the bank's own live account beside it (`Fairmont/Brokerage
+        // 1746` laid out like `Fairmont/Roth IRA 5442`).
         var inside = ""
         let layout = model ?? index.accounts.first { a in
             !a.archived && a.institution == institution && (a.root as NSString).deletingLastPathComponent == parent

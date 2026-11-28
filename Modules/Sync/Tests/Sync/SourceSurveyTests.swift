@@ -326,14 +326,14 @@ import Testing
         _ = await f.manager.learnSourceSurvey(root: f.google.path)
         let id = try #require(SourceSurveyStore.entry(forRoot: f.google.path, in: f.profiles)?.profileId)
         let file = f.google.appendingPathComponent("scan.pdf").path
-        let page = "fragomen petition receipt notice uscis"
+        let page = "brennan petition receipt notice uscis"
         let before = await f.manager.whereToFile(file, snippet: page, isHidden: { _ in false })
         if case .suggested(let s) = before.outcome {
             #expect(s.first?.relativePath != "Work Authorization/H-1B", "premise: the folder names alone don't place it")
         }
 
         let memory = FilingMemory(profileId: id, salt: "s", folders: [
-            "Work Authorization/H-1B": FilingMemoryEntry(docs: 4, anchors: ["fragomen", "petition", "uscis"].map {
+            "Work Authorization/H-1B": FilingMemoryEntry(docs: 4, anchors: ["brennan", "petition", "uscis"].map {
                 FilingMemoryToken(token: $0, weight: 4.0)
             }, idHashes: []),
         ])

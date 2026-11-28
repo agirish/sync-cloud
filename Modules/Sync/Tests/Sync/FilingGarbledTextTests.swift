@@ -6,7 +6,7 @@ import Testing
 /// again with OCR. Each case is a shape measured on his tree, 15 Nov 2026.
 @Suite struct FilingGarbledTextTests {
 
-    /// The start of a live PG&E statement's PDFKit text (`2024/01. Jan 2024.pdf`): a font whose
+    /// The start of a live PV&E statement's PDFKit text (`2024/01. Jan 2024.pdf`): a font whose
     /// `ToUnicode` map is broken extracts as punctuation and digits, with no word in it.
     static let pgeSoup = """
         ") )
@@ -22,7 +22,7 @@ import Testing
     /// The same statement as OCR reads it.
     static let pgeRead = """
         ENERGY STATEMENT
-        www.pge.com/MyEnergy
+        www.pve.com/MyEnergy
         Questions about your bill?
         Account No: 1234567890-5
         Statement Date: 03/18/2024
@@ -30,7 +30,7 @@ import Testing
         Your Account Summary
         Amount Due on Previous Statement $351.24
         Payments Received Since Last Statement -351.24
-        Current PG&E Electric Delivery Charges $121.13
+        Current PV&E Electric Delivery Charges $121.13
         """
 
     @Test func aBrokenTextLayerIsGarbled() {

@@ -31,7 +31,7 @@ public struct FilingDestination: Identifiable, Sendable, Equatable, Hashable {
     public let confidence: FilingConfidence
     /// Human-readable "why this home" reasons.
     public let reasons: [String]
-    /// Trailing path segments that don't exist yet and would be created on apply (e.g. ["Tesla",
+    /// Trailing path segments that don't exist yet and would be created on apply (e.g. ["Toyota",
     /// "Insurance"]). Empty when the whole path exists.
     public let newSegments: [String]
     /// True when the deciding signal came from the file's contents, not its name. Such homes are
@@ -190,7 +190,7 @@ public struct FilingDestination: Identifiable, Sendable, Equatable, Hashable {
         }
         let parent = (path as NSString).deletingLastPathComponent
         let renamed = parent + "/" + trimmed
-        // The account folder itself renamed (`Checking 0896` → `Chase Checking`): its account
+        // The account folder itself renamed (`Checking 0896` → `Hollis Checking`): its account
         // follows, so what this teaches names the folder that is made.
         var acct = account
         if let a = account, a.root == path {
@@ -261,9 +261,9 @@ public struct FilingAccount: Sendable, Equatable, Hashable {
     public let root: String
     /// The last four digits of the statement's own number, as printed.
     public let ending: String
-    /// The institution folder's own name, for display (`Charles Schwab`).
+    /// The institution folder's own name, for display (`Halden Brookes`).
     public var institutionName: String = ""
-    /// The institution folder's name, lower-cased (`charles schwab`).
+    /// The institution folder's name, lower-cased (`halden brookes`).
     public let institution: String
     /// The account folder sits under an archive.
     public let archived: Bool
@@ -1151,7 +1151,7 @@ public enum FilingEngine {
 
     /// Builds a remembered rule from a correction: the file the user just filed and where they put
     /// it. The trigger prefers the distinctive anchor, tokens the filename shares with the
-    /// destination's folder names ("tesla" in `…/Tesla/Insurance`), so the rule generalizes without
+    /// destination's folder names ("toyota" in `…/Toyota/Insurance`), so the rule generalizes without
     /// keying on incidental words. Falls back to the file's salient tokens; nil when nothing usable
     /// remains.
     public static func rule(forFileNamed fileName: String, contentTokens: Set<String> = [],
@@ -1425,7 +1425,7 @@ public enum FilingEngine {
             // shortlist rule trusts the router because its High is calibrated; its Low is not a
             // claim worth defending. A file named `SON634127IMMZNRECORD.pdf` gives the router
             // nothing, so its weak `Finance/US/Social Security/2026` (from "Age" on the page) kept
-            // the card while Claude, having read the page, said `Health/Medical/Kaiser`. Anything
+            // the card while Claude, having read the page, said `Health/Medical/Corvane`. Anything
             // short of that (a medium or high home, a blind or low answer) keeps the card, and
             // the answer goes second, so Try Another Folder shows it next without asking again.
             if pastShortlist {
@@ -1619,7 +1619,7 @@ public enum FilingEngine {
         // **A folder is never the file itself, extension and all.** Models often answer with the
         // full path including the file, which would propose a folder called
         // `DetailedBillApr2025.pdf` holding that file. Drop the segment and keep the parent.
-        // Matched against the whole file name, never its stem: `tesla.pdf` → `Vehicles/Tesla` is a
+        // Matched against the whole file name, never its stem: `toyota.pdf` → `Vehicles/Toyota` is a
         // good new folder named for the vendor, and a shipped test pins it.
         if !fileName.isEmpty, let last = segments.last,
            last.compare(fileName, options: .caseInsensitive) == .orderedSame {

@@ -249,7 +249,7 @@ public enum FileNameDate {
     /// so a bare suffix would rename it `03. Mar 2023`. Inside one letter run only a change of case
     /// marks a word boundary, so two shapes qualify:
     ///
-    /// - a title-cased month (`…Bill|Apr`, `HDFC|Apr`, `IRS|Mar`): its own casing is the boundary.
+    /// - a title-cased month (`…Bill|Apr`, `HKMC|Apr`, `IRS|Mar`): its own casing is the boundary.
     /// - an all-caps month after a lowercase character. `KU|MAR` has none and is a surname.
     ///
     /// The cost is caseless runs: `detailedbillapr` and `BILLAPR` aren't read as months. Protecting
@@ -261,7 +261,7 @@ public enum FileNameDate {
         /// Whether `name` ends `run` at a word boundary, or is the whole run. A title-cased month
         /// carries its own boundary; an all-caps month needs a lowercase character in front of it.
         /// A capital alone isn't enough (`KUMAR` would be March), and requiring lowercase before
-        /// every month would lose `HDFCApr` and `IRSMar`.
+        /// every month would lose `HKMCApr` and `IRSMar`.
         func endsAtAWordBoundary(_ name: String) -> Bool {
             guard lower.hasSuffix(name) else { return false }
             guard name.count < run.count else { return true }

@@ -224,9 +224,9 @@ import Sync
         let text = DuplicateComparePrompt.informativeText(
             kind: .identical,
             copyName: "Lease Agreement.pdf",
-            copyLocation: "iCloud › Documents › Vehicles › Honda › Accord › Car Papers › Pilot",
+            copyLocation: "iCloud › Documents › Vehicles › Subaru › Accord › Car Papers › Pilot",
             keeperName: "Car Lease.pdf",
-            keeperLocation: "iCloud › Documents › Vehicles › Honda › Pilot › Papers",
+            keeperLocation: "iCloud › Documents › Vehicles › Subaru › Pilot › Papers",
             reclaimText: "11.8 MB")
         let trashing = try? #require(text.range(of: "Trashing “Lease Agreement.pdf”"))
         let keeping = try? #require(text.range(of: "Keeping “Car Lease.pdf”"))

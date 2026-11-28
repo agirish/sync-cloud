@@ -258,7 +258,7 @@ import Testing
     @Test func theListIsSealedAndHoldsNoNumberEvenFromATitleTypedWithOne() async throws {
         let (rig, activity, model) = try Self.rig(); defer { rig.cleanUp() }
         await model.opened()
-        let id = try #require(model.add(VaultModel.Draft(title: "Chase card 4417 9921 0038 5512", value: "4417 9921 0038 5512", category: .other)))
+        let id = try #require(model.add(VaultModel.Draft(title: "Hollis card 4417 9921 0038 5512", value: "4417 9921 0038 5512", category: .other)))
         #expect(await model.copy(id))
         let events = activity.load()
         #expect(events.count == 2, "\(events.map(\.line))")
@@ -268,7 +268,7 @@ import Testing
         let sealed = try Data(contentsOf: activity.fileURL)
         let text = String(decoding: sealed, as: UTF8.self)
         #expect(sealed.prefix(8) == Data("SCVACTV1".utf8))
-        #expect(!text.contains("Chase") && !text.contains("Copied"), "which IDs were used is private too")
+        #expect(!text.contains("Hollis") && !text.contains("Copied"), "which IDs were used is private too")
     }
 
     /// A title is not a path (VT72): a slash in it is part of it, and a number on either side of
@@ -276,7 +276,7 @@ import Testing
     @Test func aTitleWithASlashIsListedWholeAndStillMasked() async throws {
         let (rig, activity, model) = try Self.rig(); defer { rig.cleanUp() }
         await model.opened()
-        let plain = try #require(model.add(VaultModel.Draft(title: "Chase / Mortgage", value: "0482917365", category: .other)))
+        let plain = try #require(model.add(VaultModel.Draft(title: "Hollis / Mortgage", value: "0482917365", category: .other)))
         let form = try #require(model.add(VaultModel.Draft(title: "Form 1040 / 2023", value: "4417992100385512", category: .other)))
         let tight = try #require(model.add(VaultModel.Draft(title: "Loan 4417/9921/0038", value: "441799210038", category: .other)))
         let plate = try #require(model.add(VaultModel.Draft(title: "Plate MH12/AB/4417", value: "MH12AB4417", category: .other)))
@@ -285,7 +285,7 @@ import Testing
         #expect(await model.copy(form))
         #expect(await model.copy(tight))
         #expect(await model.copy(plate))
-        let titles = ["Plate ••••/••/4417", "Loan ••••/••••/0038", "Form 1040 / 2023", "Chase / Mortgage"]
+        let titles = ["Plate ••••/••/4417", "Loan ••••/••••/0038", "Form 1040 / 2023", "Hollis / Mortgage"]
         let events = activity.load()
         #expect(events.map(\.line) == ["Copied", "Added"].flatMap { did in titles.map { "\(did) \($0) · Household" } })
         for event in events {

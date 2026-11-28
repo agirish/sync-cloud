@@ -16,7 +16,7 @@ public struct FilingSubfolderQuestion: Hashable, Sendable {
     /// The count walk stopped at its cap, so `files` and `folders` are floors.
     public let atLeast: Bool
     /// The folders every subfolder file sits under (`["Finance"]`), and the largest folders one
-    /// level below them by file count (`["Charles Schwab", "Chase", "Bank of America"]`), with how
+    /// level below them by file count (`["Halden Brookes", "Hollis", "Bank of Westmark"]`), with how
     /// many more there are.
     public let commonPath: [String]
     public let largestGroups: [String]
@@ -42,7 +42,7 @@ public struct FilingSubfolderQuestion: Hashable, Sendable {
     static let namedGroups = 3
 
     /// The common path and the largest groups for `parents`, each a file's folder relative to the
-    /// picked folder (`Finance/Chase/Checking 1234/2026`), one entry per file.
+    /// picked folder (`Finance/Hollis/Checking 1234/2026`), one entry per file.
     static func groups(_ parents: [String]) -> (common: [String], largest: [String], others: Int) {
         let split = parents.map { $0.split(separator: "/").map(String.init) }
         guard var common = split.first else { return ([], [], 0) }
@@ -240,8 +240,8 @@ extension FileSyncManager {
 
     static let subfolderOfferProbeBudget = 20_000
 
-    /// The folders between the scanned folder and a file found below it: `Finance/Schwab/IRA 9312/2026`
-    /// for `TODO/Finance/Schwab/IRA 9312/2026/01. Jan 2026.pdf`. Empty for a file sitting directly
+    /// The folders between the scanned folder and a file found below it: `Finance/Brookes/IRA 9312/2026`
+    /// for `TODO/Finance/Brookes/IRA 9312/2026/01. Jan 2026.pdf`. Empty for a file sitting directly
     /// in the scanned folder. A hint that adds weight, never a mapping.
     public nonisolated static func sourceHint(forFile path: String, scannedFolder: String?) -> String {
         guard let scannedFolder else { return "" }

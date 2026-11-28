@@ -14,12 +14,12 @@ import UniformTypeIdentifiers
 @Suite struct ContentSignalExtractorTests {
 
     @Test func pullsCategoryKeywordsFromDocumentText() {
-        let text = "Declarations Page. Your GEICO auto insurance policy for your Tesla Model 3."
+        let text = "Declarations Page. Your PROGRESSIVE auto insurance policy for your Toyota Camry."
         let tokens = ContentSignalExtractor.tokens(fromText: text)
-        #expect(tokens.contains("tesla"))      // vehicle brand
+        #expect(tokens.contains("toyota"))      // vehicle brand
         #expect(tokens.contains("insurance"))  // insurance keyword
         #expect(tokens.contains("policy"))
-        #expect(tokens.contains("geico"))
+        #expect(tokens.contains("progressive"))
     }
 
     @Test func pullsTaxFormNumbersRaw() {
@@ -97,14 +97,14 @@ import UniformTypeIdentifiers
     @Test func plainTextFileYieldsItsContentAndTokens() async {
         let dir = FixtureDir()
         let path = dir.path("note.txt")
-        let content = "Your GEICO auto insurance policy renewal for the Tesla."
+        let content = "Your PROGRESSIVE auto insurance policy renewal for the Toyota."
         try? content.write(toFile: path, atomically: true, encoding: .utf8)
 
         let snippet = await ContentSignalExtractor.snippet(forFileAt: path)
         #expect(snippet == content)
         let tokens = await ContentSignalExtractor.tokens(forFileAt: path)
         #expect(tokens.contains("insurance"))
-        #expect(tokens.contains("geico"))
+        #expect(tokens.contains("progressive"))
     }
 
     @Test func plainTextReadIsBoundedTo64KB() async throws {
@@ -118,7 +118,7 @@ import UniformTypeIdentifiers
     @Test func unsupportedTypeYieldsNothing() async {
         let dir = FixtureDir()
         let path = dir.path("archive.zip")
-        try? "GEICO insurance policy".write(toFile: path, atomically: true, encoding: .utf8)
+        try? "PROGRESSIVE insurance policy".write(toFile: path, atomically: true, encoding: .utf8)
         #expect(await ContentSignalExtractor.snippet(forFileAt: path) == nil)
         #expect(await ContentSignalExtractor.tokens(forFileAt: path).isEmpty)
     }
@@ -126,9 +126,9 @@ import UniformTypeIdentifiers
     @Test func pdfTextIsExtractedViaPDFKit() async throws {
         let dir = FixtureDir()
         let path = dir.path("policy.pdf")
-        try Self.writePDF(lines: ["GEICO auto insurance policy declarations"], to: path)
+        try Self.writePDF(lines: ["PROGRESSIVE auto insurance policy declarations"], to: path)
         let snippet = try #require(await ContentSignalExtractor.snippet(forFileAt: path))
-        #expect(snippet.contains("GEICO"))
+        #expect(snippet.contains("PROGRESSIVE"))
         #expect(snippet.contains("insurance policy"))
         let tokens = await ContentSignalExtractor.tokens(forFileAt: path)
         #expect(tokens.contains("insurance"))
@@ -212,7 +212,7 @@ import UniformTypeIdentifiers
 
     /// A one-page PDF that draws `lines` in Helvetica while its text layer extracts as punctuation:
     /// the font's `ToUnicode` map sends every printable code to one of fifteen symbols, the way a
-    /// broken map garbles every live PG&E statement on his tree. Hand-written, since CoreGraphics
+    /// broken map garbles every live PV&E statement on his tree. Hand-written, since CoreGraphics
     /// always writes a correct map.
     private static func writeGarbledPDF(lines: [String], to path: String) throws {
         let symbols = Array("!\"#$%&'()*+,-./".unicodeScalars)
@@ -313,7 +313,7 @@ import UniformTypeIdentifiers
     @Test func aFileThatCannotBeReadSaysSoRatherThanReadingAsEmpty() async throws {
         let dir = FixtureDir()
         let path = dir.path("unreadable-notes.txt")
-        try "policy declarations geico".write(toFile: path, atomically: true, encoding: .utf8)
+        try "policy declarations progressive".write(toFile: path, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path) }
 
@@ -351,11 +351,11 @@ import UniformTypeIdentifiers
     @Test func aFileThatReadsFineIsSilent() async throws {
         let dir = FixtureDir()
         let path = dir.path("quiet-notes.txt")
-        try "Declarations Page. Your GEICO auto insurance policy."
+        try "Declarations Page. Your PROGRESSIVE auto insurance policy."
             .write(toFile: path, atomically: true, encoding: .utf8)
 
         let log = LogCapture()
-        #expect(ContentSignalExtractor.extractTextSync(URL(fileURLWithPath: path)).contains("GEICO"),
+        #expect(ContentSignalExtractor.extractTextSync(URL(fileURLWithPath: path)).contains("PROGRESSIVE"),
                 "the fixture did not read — a silent log would then prove nothing")
 
         // After the read, so a capture that holds it was listening throughout.

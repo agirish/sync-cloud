@@ -28,8 +28,8 @@ import Testing
 
     private func cache(_ path: String) -> FilingVerdictCache {
         var c = FilingVerdictCache()
-        c.record(FilingVerdict(relativePath: "Documents/Vehicles/Tesla", confidence: .high,
-                               reason: "Tesla paperwork", proposesNewFolder: true),
+        c.record(FilingVerdict(relativePath: "Documents/Vehicles/Toyota", confidence: .high,
+                               reason: "Toyota paperwork", proposesNewFolder: true),
                  for: key(path), providerRoot: "/root", existingRelative: ["Documents"], now: Date())
         return c
     }

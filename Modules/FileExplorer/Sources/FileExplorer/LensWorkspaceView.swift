@@ -1053,7 +1053,7 @@ public struct LensWorkspaceView: View {
             // The backlog borrows `.filing`'s lens but not its grammar, so not its placeholder
             // either: that one advertises `confidence:` and `to:` tokens this list doesn't bind.
             searchPlaceholder: showingRenameBacklog
-                ? "Search folders and names — PG&E, 2021…"
+                ? "Search folders and names — PV&E, 2021…"
                 : LensSearch.placeholder(for: effectiveLens),
             searchHelp: showingRenameBacklog
                 ? "Search the rename backlog by folder or by file name"
@@ -1364,7 +1364,7 @@ public struct LensWorkspaceView: View {
                 downloadAndReadButton(rows.filing)
             case .renames:
                 // The filtered plans, like the queue's readout and unlike the rail badge: a badge
-                // counts its whole list, a readout describes the rows on screen, so typing `PG&E`
+                // counts its whole list, a readout describes the rows on screen, so typing `PV&E`
                 // shows the count fall to what is left.
                 renameBacklogSummary(rows.renames)
             // Duplicates, rules and storage reach `lensSummary` through their own apparatus arms,

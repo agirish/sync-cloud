@@ -69,7 +69,7 @@ struct PrintedPage {
     /// "02 Oct 2024", "02OCT2024", "14/FEB/2023", and a passport's bilingual "14 FEB /FÉV 2023".
     private static let spelled = try! NSRegularExpression(
         pattern: #"(?<![0-9])([0-9]{1,2})[ \t/.-]?([A-Za-z]{3,9})\.?(?:[ \t]?/[ \t]?\p{L}{3,9}\.?)?[ \t/.-]?((?:19|20)[0-9]{2})(?![0-9])"#)
-    /// "Jun 12, 2026", "June 12 2026": the month first, as the US writes it out.
+    /// "Jun 18, 2026", "June 18 2026": the month first, as the US writes it out.
     private static let spelledMonthFirst = try! NSRegularExpression(
         pattern: #"(?<![A-Za-z])([A-Za-z]{3,9})\.?[ \t]+([0-9]{1,2}),?[ \t]+((?:19|20)[0-9]{2})(?![0-9])"#)
     /// "05/06/2018", "05-06-2018", "05.06.2018": which is the day is the caller's to say.
@@ -81,7 +81,7 @@ struct PrintedPage {
 
     /// "November 12, 2019": the month written out in full, a comma after the day, as an IRS
     /// notice prints its dates (the day and year may be on two lines). ``spelledMonthFirst`` also
-    /// takes "Jun 12 2026", on one line.
+    /// takes "Jun 18 2026", on one line.
     private static let fullMonthFirst = try! NSRegularExpression(
         pattern: #"\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+([0-9]{1,2}),\s+((?:19|20)[0-9]{2})\b"#)
 

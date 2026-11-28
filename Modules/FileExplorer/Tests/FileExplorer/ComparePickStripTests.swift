@@ -26,7 +26,7 @@ import Design
     /// A long real filename, against a short one: the bar may grow by at most the name column.
     @Test(.machinePinned(.layoutMetrics)) func aLongFilenameCannotStretchTheBarPastItsNameColumn() {
         let short = fittingWidth(strip("a.pdf"))
-        let real = fittingWidth(strip("Irrigation system check 10-10-2024 ( Clock C ) readvised new templet.3-18.pdf"))
+        let real = fittingWidth(strip("Sprinkler timer audits 11-14-2023 ( Valve B2 ) revised new schedules.4-27.pdf"))
         let absurd = fittingWidth(strip(String(repeating: "long-name-", count: 40) + ".pdf"))
 
         #expect(short > 200, "the fixture measured implausibly small — this check would be vacuous")

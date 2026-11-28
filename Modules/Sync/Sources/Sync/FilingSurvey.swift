@@ -178,7 +178,7 @@ public enum FilingSurvey {
     /// Whether an unchanged document is read again because an older reader left it blank and
     /// today's may not: a PDF recorded blank before ``FilingCorpusDocument/garbledLayerReader``,
     /// whose text layer may be glyph soup that OCR now reads (``isGarbled(_:)``). All 50 live
-    /// PG&E statements on his tree sat in the corpus that way, so their folders learned nothing.
+    /// PV&E statements on his tree sat in the corpus that way, so their folders learned nothing.
     ///
     /// Once: the read stamps today's reader, blank or not. Most such entries are scans with no
     /// layer at all, which cost one PDFKit open each and stay blank; a garbled one costs an OCR of
@@ -324,7 +324,7 @@ public enum FilingSurvey {
     ///
     /// Judged by the share of visible characters inside ASCII words of three letters or more, as
     /// ``isDecodable(_:)`` counts words. Measured 15 Nov 2026 over the 10,052 PDFs with text in
-    /// his `~/Documents`: 154 share 0.02 or less (138 glyph soup, all 50 live PG&E statements
+    /// his `~/Documents`: 154 share 0.02 or less (138 glyph soup, all 50 live PV&E statements
     /// among them; 15 pages of inline pictures, U+FFFC; one table of primes, where OCR costs only
     /// time), then nothing until two white papers at 0.06 and an amortization table at 0.07.
     /// Clean statements sit near 0.6. Not ``isDecodable(_:)``'s negation: that also fails 207

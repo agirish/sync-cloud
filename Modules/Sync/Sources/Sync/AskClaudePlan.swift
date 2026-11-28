@@ -113,7 +113,7 @@ public struct AskClaudePlan: Codable, Equatable, Sendable {
         /// The name a move lands under instead of its own (TE328), before a taken name is
         /// numbered; nil keeps its name. Made from inside the file, so held like content.
         public var newName: String?
-        /// Where the new name's style came from: "Named like 2024 Ally 1099-INT.pdf", "Your name".
+        /// Where the new name's style came from: "Named like 2024 Allway 1099-INT.pdf", "Your name".
         public var nameBasis: String?
         /// The name copies a file in a folder that doesn't share without asking: held until Share
         /// Names and Folders, though the files' folder shares (decision NF). Nil when not.

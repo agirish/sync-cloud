@@ -217,9 +217,9 @@ enum ScanFixture {
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         let calls = Calls()
         let read = try #require(await AskClaudeReading.read(url.path, extractWithin: ScanFixture.laneWait, firstPageOnly: true) { _ in
-            calls.next() == 1 ? "Ally Bank Form 1099-INT 2025" : "Another page"
+            calls.next() == 1 ? "Allway Bank Form 1099-INT 2025" : "Another page"
         })
-        #expect(calls.count == 1 && read.recognized == [0] && read.pages[0] == "Ally Bank Form 1099-INT 2025")
+        #expect(calls.count == 1 && read.recognized == [0] && read.pages[0] == "Allway Bank Form 1099-INT 2025")
     }
 
     /// A blank page and a failed reading are said as such, not as pages read by OCR.

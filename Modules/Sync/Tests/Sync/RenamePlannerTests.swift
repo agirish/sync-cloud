@@ -219,7 +219,7 @@ private func renamePlan(_ names: [String], naming: String?, year: String?, incom
         #expect(byNameNested.steps.isEmpty)
 
         // Non-vacuity, and the reason this matters: the very same files in an ordinary folder ARE
-        // renamed — including the AT&T bill, whose `attbill` token is what routes it. Renaming it
+        // renamed — including the AB&T bill, whose `attbill` token is what routes it. Renaming it
         // where it still needs routing would send it nowhere.
         let ordinary = plan(files, year: "2021")
         #expect(ordinary.steps.count == 3)
@@ -240,9 +240,9 @@ private func renamePlan(_ names: [String], naming: String?, year: String?, incom
     @Test("Copies in a Deleted folder keep the names they had")
     func neverRenamesInsideADeletedFolder() {
         let files = ["1. Jan 2021.pdf", "2. Feb 2021.pdf", "ATTBill_1897_Mar2021.pdf"]
-        #expect(plan(files, year: "2021", relativePath: "Home/Deleted/Utilities/AT&T/2021").steps.isEmpty)
+        #expect(plan(files, year: "2021", relativePath: "Home/Deleted/Utilities/AB&T/2021").steps.isEmpty)
         // Control: the same files where they lived are renamed.
-        #expect(plan(files, year: "2021", relativePath: "Home/Utilities/AT&T/2021").steps.count == 3)
+        #expect(plan(files, year: "2021", relativePath: "Home/Utilities/AB&T/2021").steps.count == 3)
     }
 
     @Test("An unsurveyed folder needs three conforming files before it is recruited")
@@ -333,7 +333,7 @@ private func renamePlan(_ names: [String], naming: String?, year: String?, incom
 
     @Test("A raw bill takes the next slot in a position-numbered folder")
     func placesIntoPositionFolder() {
-        // HDFC Credit/2010's real shape: Apr=01, Jul=02, Sep=03 — position, not month number.
+        // HKMC Credit/2010's real shape: Apr=01, Jul=02, Sep=03 — position, not month number.
         let p = plan(["01. Apr 2010.pdf", "02. Jul 2010.pdf", "03. Sep 2010.pdf",
                       "9954custbill10182010.pdf"], year: "2010")
         #expect(p.scheme == .position)
@@ -342,7 +342,7 @@ private func renamePlan(_ names: [String], naming: String?, year: String?, incom
 
     @Test("A raw bill takes its month's slot in a month-numbered folder")
     func placesIntoMonthNumberFolder() {
-        // PG&E/2021's real shape: Mar=03 … Nov=11, with slots 1 and 2 standing empty.
+        // PV&E/2021's real shape: Mar=03 … Nov=11, with slots 1 and 2 standing empty.
         let p = plan(["03. Mar 2021.pdf", "04. Apr 2021.pdf", "05. May 2021.pdf",
                       "9954custbill12182021.pdf"], year: "2021")
         #expect(p.scheme == .monthNumber)
@@ -358,7 +358,7 @@ private func renamePlan(_ names: [String], naming: String?, year: String?, incom
 
     @Test("Numbering is per extension — a csv/pdf pair shares one slot")
     func numbersPerExtension() throws {
-        // Apple Card/2022 holds both for every month. All twenty-four ordinals "duplicate", and all
+        // Pippin Card/2022 holds both for every month. All twenty-four ordinals "duplicate", and all
         // twenty-four are correct — nothing to propose.
         let settled = plan(["01. Jan 2022.csv", "01. Jan 2022.pdf",
                             "02. Feb 2022.csv", "02. Feb 2022.pdf",
@@ -399,7 +399,7 @@ private func renamePlan(_ names: [String], naming: String?, year: String?, incom
 
     @Test("A bill from a year the folder does not own is reported, not renamed")
     func refusesToStampTheWrongYear() throws {
-        // PG&E's January 2024 bill filed under 2023/ — the misfiling the survey found. Renaming it
+        // PV&E's January 2024 bill filed under 2023/ — the misfiling the survey found. Renaming it
         // `01. Jan 2023.pdf` would bury the evidence under a name that looks right.
         let p = plan(["11. Nov 2023.pdf", "12. Dec 2023.pdf", "9954custbill01182024.pdf"],
                      year: "2023")
@@ -428,7 +428,7 @@ private func renamePlan(_ names: [String], naming: String?, year: String?, incom
 
     @Test("A back-fill shifts every later file up, and arrives at slot 01")
     func backFillCascades() throws {
-        // `HDFC Credit/2010`'s shape: position-numbered, and February arrives before March.
+        // `HKMC Credit/2010`'s shape: position-numbered, and February arrives before March.
         let p = plan(["01. Mar 2021.pdf", "02. Apr 2021.pdf", "03. May 2021.pdf",
                       "9954custbill02182021.pdf"], year: "2021")
         #expect(targets(p) == ["9954custbill02182021.pdf": "01. Feb 2021.pdf",
@@ -496,7 +496,7 @@ private func renamePlan(_ names: [String], naming: String?, year: String?, incom
 
     @Test("A renumbering stands down when the folder holds a slot it cannot rank")
     func cascadeRefusesUnrankableSlots() throws {
-        // `SBI Savings/2007 - 2008` numbers fiscal-span files: `1. Apr 2007 to Aug 2007.pdf` names
+        // `SQI Savings/2007 - 2008` numbers fiscal-span files: `1. Apr 2007 to Aug 2007.pdf` names
         // two months and has no single date to sort by. Ranking around one could put a shifted file
         // on its slot, and since the two names differ the collision guard would never see it.
         let p = plan(["1. Feb 2021.pdf", "02. Mar 2021.pdf", "3. Jan 2008 to Mar 2008.pdf",
@@ -522,7 +522,7 @@ private func renamePlan(_ names: [String], naming: String?, year: String?, incom
 
     @Test("Two placements under month numbering cannot claim one slot")
     func monthNumberedPlacementsDoNotShareASlot() {
-        // A folder with no year of its own — `HDFC Forex 9754` — can take January of two years in
+        // A folder with no year of its own — `HKMC Forex 9754` — can take January of two years in
         // one pass. Read off an immutable `taken`, both would be told slot 01 is free.
         let p = plan(["03. Mar 2020.pdf", "05. May 2020.pdf", "07. Jul 2020.pdf",
                       "bill01152020.pdf", "bill01152021.pdf"])
@@ -581,9 +581,9 @@ private func renamePlan(_ names: [String], naming: String?, year: String?, incom
                       "Rewards.pdf"], year: "2025").skips.isEmpty)
     }
 
-    // MARK: PG&E — the worked failure case, end to end
+    // MARK: PV&E — the worked failure case, end to end
 
-    @Test("PG&E 2023, as the survey found it")
+    @Test("PV&E 2023, as the survey found it")
     func pgeTwentyTwentyThree() {
         // Jan–Aug renamed two-digit, the rest raw, plus a January 2024 bill filed here.
         let p = plan((1...8).map { String(format: "%02d. %@ 2023.pdf",
@@ -601,7 +601,7 @@ private func renamePlan(_ names: [String], naming: String?, year: String?, incom
         #expect(p.skips.first?.fileName == "9954custbill01182024.pdf")
     }
 
-    @Test("PG&E 2022, not renamed at all, is numbered end to end")
+    @Test("PV&E 2022, not renamed at all, is numbered end to end")
     func pgeTwentyTwentyTwo() {
         // Eleven raw bills and no conforming sibling: placed in date order only because placements
         // rank against each other; ranked against the original list, all eleven compute slot 1.
@@ -618,7 +618,7 @@ private func renamePlan(_ names: [String], naming: String?, year: String?, incom
         #expect(Set(p.steps.map(\.proposedName)).count == 11)
     }
 
-    @Test("PG&E 2021, fully renamed one-digit, is padded and not renumbered")
+    @Test("PV&E 2021, fully renamed one-digit, is padded and not renumbered")
     func pgeTwentyTwentyOne() {
         let p = plan((3...9).map { "\($0). \(OrdinalMonthName.monthAbbreviations[$0 - 1]) 2021.pdf" },
                      year: "2021")
@@ -655,7 +655,7 @@ private func renamePlan(_ names: [String], naming: String?, year: String?, incom
         #expect(OrdinalMonthName.parse("01. Jan 15 2026.pdf")?.day == 15)
         #expect(OrdinalMonthName.parse("01. Jun 6 2019.pdf")?.day == 6)
         #expect(OrdinalMonthName.parse("01. Jan 01 2019 (Labs).pdf")?.day == 1)
-        #expect(OrdinalMonthName.parse("02. Jun 21 2019 Sev.pdf")?.day == 21)
+        #expect(OrdinalMonthName.parse("02. Jun 23 2019 Sev.pdf")?.day == 23)
         // What the positional rule guards against: a reader taking any 1–2-digit number in the body
         // as the day would file the `Form I-20` files below as the 20th of their month.
         #expect(OrdinalMonthName.parse("1. Form I-20 - May 2012.pdf")?.day == nil)
@@ -678,7 +678,7 @@ private func renamePlan(_ names: [String], naming: String?, year: String?, incom
         // renderer would write `Jul`. Only the first is this pass's business — a body carrying a
         // day is never a bare date, so it is never re-rendered from parts.
         #expect(OrdinalMonthName.parse("13.July 15 2018.pdf")?.canonicalName == "13. July 15 2018.pdf")
-        #expect(OrdinalMonthName.parse("1. Feb 26 2019.pdf")?.canonicalName == "01. Feb 26 2019.pdf")
+        #expect(OrdinalMonthName.parse("1. Feb 24 2019.pdf")?.canonicalName == "01. Feb 24 2019.pdf")
     }
 
     @Test("A new day-keyed name pads the day")
