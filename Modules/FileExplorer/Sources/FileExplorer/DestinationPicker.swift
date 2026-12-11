@@ -43,13 +43,20 @@ public struct PendingDestination: Identifiable {
     public let request: DestinationRequest
     public let onCommit: (String) -> Void
     public let onOther: () -> String?
+    /// Makes the folder `name` in `parent` and files into it, for the picker's New Folder and its
+    /// suggested folder not made yet, so the folder is the transfer's own: undoable and in
+    /// History, and for a move (`moveIntoNewFolder`) made only once the move's checks pass and
+    /// taken back with it by one ⌘Z. Without it the card makes the folder itself, then commits.
+    public let onCommitIntoNewFolder: ((_ name: String, _ parent: String) -> Void)?
 
     public init(request: DestinationRequest,
                 onCommit: @escaping (String) -> Void,
-                onOther: @escaping () -> String?) {
+                onOther: @escaping () -> String?,
+                onCommitIntoNewFolder: ((_ name: String, _ parent: String) -> Void)? = nil) {
         self.request = request
         self.onCommit = onCommit
         self.onOther = onOther
+        self.onCommitIntoNewFolder = onCommitIntoNewFolder
     }
 }
 
@@ -95,9 +102,12 @@ public struct DestinationPicker: View {
     /// Hands off to the system panel for a destination outside the provider.
     let onChooseOther: () -> Void
     let onCancel: () -> Void
-    /// A folder the picker's New Folder made, told the moment it exists, whatever happens to the
-    /// transfer after it. A declined transfer refreshes no pane, so without this the new folder
-    /// would go unlisted.
+    /// Makes a new folder and files into it in one step (`PendingDestination.onCommitIntoNewFolder`),
+    /// or nil, when the card makes the folder itself and then commits.
+    let onCommitIntoNewFolder: ((_ name: String, _ parent: String) -> Void)?
+    /// A folder the picker's New Folder made itself (no `onCommitIntoNewFolder`), told the moment
+    /// it exists, whatever happens to the transfer after it. A declined transfer refreshes no pane,
+    /// so without this the new folder would go unlisted.
     let onFolderCreated: (String) -> Void
 
     // The whole Appearance model, read the same way every other surface reads it, so the picker
@@ -151,7 +161,9 @@ public struct DestinationPicker: View {
                 onCommit: @escaping (String) -> Void,
                 onChooseOther: @escaping () -> Void,
                 onCancel: @escaping () -> Void,
+                onCommitIntoNewFolder: ((_ name: String, _ parent: String) -> Void)? = nil,
                 onFolderCreated: @escaping (String) -> Void = { _ in }) {
+        self.onCommitIntoNewFolder = onCommitIntoNewFolder
         self.onFolderCreated = onFolderCreated
         self.request = request
         self.availableSize = availableSize
@@ -1170,18 +1182,36 @@ public struct DestinationPicker: View {
         let parent = (highlighted as NSString).deletingLastPathComponent
         let name = (highlighted as NSString).lastPathComponent
         // Made since the card opened (by another window, or by hand): there is nothing to make.
-        if !FileManager.default.fileExists(atPath: highlighted) {
-            guard makeFolder(named: name, in: parent) != nil else { return }
-        }
-        onCommit(highlighted)
+        guard !FileManager.default.fileExists(atPath: highlighted) else { onCommit(highlighted); return }
+        commitIntoNewFolder(named: name, in: parent)
     }
 
     private func createFolderAndCommit() {
         let name = newFolderName.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty, FileSyncManager.validateItemName(name) == nil, canMakeFolder else { return }
-        guard let created = makeFolder(named: name, in: newFolderParent) else { return }
         newFolderName = ""
-        onCommit(created)
+        commitIntoNewFolder(named: name, in: newFolderParent)
+    }
+
+    private func commitIntoNewFolder(named name: String, in parent: String) {
+        Self.commitIntoNewFolder(named: name, in: parent, hostMakesIt: onCommitIntoNewFolder,
+                                 make: { makeFolder(named: $0, in: $1) }, commit: onCommit)
+    }
+
+    /// Files into a folder not made yet. A host that makes the folder with its transfer does both,
+    /// and nothing is made here: a folder made first, outside the transfer, would be left behind,
+    /// empty and past ⌘Z, by a transfer refused after it. Otherwise `make` makes it and `commit`
+    /// files into it.
+    static func commitIntoNewFolder(named name: String, in parent: String,
+                                    hostMakesIt: ((_ name: String, _ parent: String) -> Void)?,
+                                    make: (_ name: String, _ parent: String) -> String?,
+                                    commit: (String) -> Void) {
+        if let hostMakesIt {
+            hostMakesIt(name, parent)
+            return
+        }
+        guard let created = make(name, parent) else { return }
+        commit(created)
     }
 
     /// Makes `name` in `parent` and tells the host, whatever happens to the transfer after it.

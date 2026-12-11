@@ -917,7 +917,16 @@ struct ContentView: View {
                 openAt: (first.id as NSString).deletingLastPathComponent
             ),
             onCommit: commit,
-            onOther: panel
+            onOther: panel,
+            // A folder the card offers to make is made with the transfer, undoably: a move refused
+            // leaves none behind, and one ⌘Z takes back the move and the folder.
+            onCommitIntoNewFolder: { name, parent in
+                if isMove {
+                    actionHandler?.moveItems(nodes, intoNewFolder: name, in: parent)
+                } else {
+                    actionHandler?.copyItems(nodes, intoNewFolder: name, in: parent)
+                }
+            }
         ))
     }
 
@@ -2731,10 +2740,19 @@ struct ContentView: View {
                 }
             },
             onCancel: { pendingDestination = nil },
-            // A new folder is on disk whether or not the transfer after it goes ahead, so the pane
-            // showing its parent lists it now, as ⌘N's new file is listed. Not compared at once in
-            // Compare: the transfer refreshes and compares both panes itself, and a rescan now
-            // would only be superseded.
+            onCommitIntoNewFolder: pending.onCommitIntoNewFolder.map { makeAndFile in
+                { name, parent in
+                    let destination = (parent as NSString).appendingPathComponent(name)
+                    DestinationRecents.record(destination, providerRoot: destinationRecentsRoot(
+                        for: destination, requestRoot: pending.request.providerRoot))
+                    makeAndFile(name, parent)
+                    pendingDestination = nil
+                }
+            },
+            // A new folder the card made itself (no `onCommitIntoNewFolder`) is on disk whether or
+            // not the transfer after it goes ahead, so the pane showing its parent lists it now, as
+            // ⌘N's new file is listed. Not compared at once in Compare: the transfer refreshes and
+            // compares both panes itself, and a rescan now would only be superseded.
             onFolderCreated: { rereadPanesAfterEditorWrite($0, writer: "The destination picker made", comparesInCompare: false) }
         )
         .contentSurface(hue: glassHue, tint: surfaceTint)

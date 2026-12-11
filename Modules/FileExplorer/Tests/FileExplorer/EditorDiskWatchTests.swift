@@ -1022,15 +1022,17 @@ import EventsTestSupport
         let told = try #require(maker.range(of: "onFolderCreated(created)"))
         let returned = try #require(maker.range(of: "return created"))
         #expect(told.lowerBound < returned.lowerBound)
+        // Both go through `commitIntoNewFolder`, which, with no host to make the folder with its
+        // transfer, makes it and commits only after it returns.
         let create = code[try #require(code.range(of: "private func createFolderAndCommit() {")).upperBound...]
-        // Bound by `guard let`: a call whose nil result were ignored would commit after a failure.
-        let made = try #require(create.range(of: "guard let created = makeFolder(named: name, in: newFolderParent) else { return }"))
-        let commit = try #require(create.range(of: "onCommit(created)"))
-        #expect(made.lowerBound < commit.lowerBound)
+        #expect(create.range(of: "commitIntoNewFolder(named: name, in: newFolderParent)") != nil)
         let suggested = code[try #require(code.range(of: "private func commit() {")).upperBound...]
-        let madeSuggested = try #require(suggested.range(of: "guard makeFolder(named: name, in: parent) != nil else { return }"))
-        let commitSuggested = try #require(suggested.range(of: "onCommit(highlighted)\n"))
-        #expect(madeSuggested.lowerBound < commitSuggested.lowerBound)
+        #expect(suggested.range(of: "commitIntoNewFolder(named: name, in: parent)") != nil)
+        let route = code[try #require(code.range(of: "static func commitIntoNewFolder(")).upperBound...]
+        // Bound by `guard let`: a call whose nil result were ignored would commit after a failure.
+        let made = try #require(route.range(of: "guard let created = make(name, parent) else { return }"))
+        let commit = try #require(route.range(of: "commit(created)"))
+        #expect(made.lowerBound < commit.lowerBound)
     }
 
     /// The first edit to a Windows file says it converted it, once, on the status line where

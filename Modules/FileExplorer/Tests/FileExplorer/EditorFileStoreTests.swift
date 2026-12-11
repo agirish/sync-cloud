@@ -543,6 +543,21 @@ import Foundation
         #expect(EditorFileStore.completedName("pasted\n") == "pasted.md")
     }
 
+    /// ⌘N's name obeys the rule rename and New Folder do (`validateItemName`): a ":" is refused, as
+    /// Finder refuses it, and so is a name past the disk's 255, both in the hint and at the create.
+    @Test func aNewFileNameFollowsTheAppsNameRule() throws {
+        let folder = try scratch()
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        #expect(EditorFileStore.refusal(forName: "a:b", in: folder.path) == "Names can’t contain “:”.")
+        let long = String(repeating: "x", count: 260)
+        #expect(EditorFileStore.refusal(forName: long, in: folder.path) == "Names can’t be longer than 255 characters.")
+        #expect(throws: EditorFileStore.Failure.self) {
+            _ = try EditorFileStore.createEmptyFile(named: "a:b", in: folder.path)
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
+    }
+
     /// A name can't walk out of the folder it is created in. `createEmptyFile` is `public`, so it
     /// checks itself rather than trusting the caller to ask `refusal`: `completedName` passes `..`
     /// through, and `resolvingSymlinksInPath` collapses `..` lexically even for a path that doesn't

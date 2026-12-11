@@ -342,6 +342,39 @@ import Settings
         #expect(manager.banner == nil)
     }
 
+    /// A folder and something inside it, both selected, are one item to the Trash: the prompt
+    /// counts and names the folder alone, in the selection's order, and the delete is handed only
+    /// the folder. The item that sorts first by length (`box`) is listed second, so an order taken
+    /// from the prune's sort would show.
+    @MainActor
+    @Test func aDeleteDropsWhatIsInsideAnotherSelectedFolder() async throws {
+        let dir = try makeTempDir("del-nested")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let trash = ScratchTrash(in: dir)
+        let manager = FileSyncManager(fileManager: trash)
+        manager.undoManager = UndoManager()
+        let box = dir.appendingPathComponent("box")
+        try FileManager.default.createDirectory(at: box, withIntermediateDirectories: true)
+        let inner = try makeFile(in: box, named: "b.txt")
+        let loose = try makeFile(in: dir, named: "a much longer name.txt")
+        var promptedNames: [String]?
+        let handler = scratchHandler(manager, deleteConfirmer: { names, _ in
+            promptedNames = names
+            return true
+        })
+
+        handler.confirmDelete([FileNode(id: loose.path, name: "a much longer name.txt", isDirectory: false),
+                               FileNode(id: inner.path, name: "b.txt", isDirectory: false),
+                               FileNode(id: box.path, name: "box", isDirectory: true)])
+        #expect(promptedNames == ["a much longer name.txt", "box"])
+
+        await waitUntil("the delete's banner") { manager.banner != nil }
+        await waitForOperationsToFinish(manager)
+        #expect(manager.banner?.message == "Moved 2 items to the Trash")
+        #expect(manager.currentError == nil)
+        #expect(Set(trash.names) == ["a much longer name.txt", "box"])
+    }
+
     /// A folder carries everything in it, so both the Trash prompt and a copy's result say how much
     /// the pane's type filter is hiding, the result in the banner the handler sets last (the one on
     /// screen).
@@ -517,7 +550,7 @@ import Settings
         let dir = try makeTempDir("newfolder-cancel")
         defer { try? FileManager.default.removeItem(at: dir) }
         var validateSeen = false
-        let handler = scratchHandler(manager, newFolderPrompter: { validate in
+        let handler = scratchHandler(manager, newFolderPrompter: { _, validate in
             validateSeen = validate("bad:name") != nil // engine validation is wired through
             return nil // user cancelled
         })
@@ -535,7 +568,7 @@ import Settings
         let manager = FileSyncManager()
         let dir = try makeTempDir("newfolder-ok")
         defer { try? FileManager.default.removeItem(at: dir) }
-        let handler = scratchHandler(manager, newFolderPrompter: { _ in "Fresh Folder" })
+        let handler = scratchHandler(manager, newFolderPrompter: { _, _ in "Fresh Folder" })
 
         handler.beginCreateFolder(in: dir.path)
 
@@ -548,6 +581,48 @@ import Settings
         var isDir: ObjCBool = false
         #expect(FileManager.default.fileExists(atPath: created.path, isDirectory: &isDir))
         #expect(isDir.boolValue)
+        #expect(manager.currentError == nil)
+    }
+
+    /// With "untitled folder" already there, New Folder offers Finder's next name, and its check
+    /// refuses a taken name, so the prompt re-asks with what was typed instead of the create
+    /// failing after the dialog has gone. Where case doesn't count, a case-only clash is taken.
+    @MainActor
+    @Test func newFolderOffersAFreeNameAndRefusesATakenOne() async throws {
+        let manager = FileSyncManager()
+        let dir = try makeTempDir("newfolder-taken")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("untitled folder"),
+                                                withIntermediateDirectories: false)
+        var offered: String?
+        var takenReason: String?
+        var caseVariantReason: String?
+        var freeReason: String? = "unasked"
+        var colonReason: String?
+        let handler = scratchHandler(manager, newFolderPrompter: { initial, validate in
+            offered = initial
+            takenReason = validate("untitled folder")
+            caseVariantReason = validate("Untitled Folder")
+            freeReason = validate("Receipts")
+            colonReason = validate("a:b")
+            return initial
+        })
+
+        handler.beginCreateFolder(in: dir.path)
+
+        #expect(offered == "untitled folder 2")
+        #expect(takenReason == "An item named “untitled folder” already exists in this folder.")
+        if FileSyncManager.volumeSupportsCaseSensitiveNames(for: dir) {
+            #expect(caseVariantReason == nil)
+        } else {
+            #expect(caseVariantReason == "An item named “Untitled Folder” already exists in this folder.")
+        }
+        #expect(freeReason == nil)
+        #expect(colonReason == "Names can’t contain “:”.")
+
+        let created = dir.appendingPathComponent("untitled folder 2")
+        await waitUntil("the offered folder to be made") { FileManager.default.fileExists(atPath: created.path) }
+        await waitForOperationsToFinish(manager)
         #expect(manager.currentError == nil)
     }
 
@@ -603,6 +678,83 @@ import Settings
 
         #expect(prompts == 1, "only the one-folder selection is asked about")
         #expect(Set(try FileManager.default.contentsOfDirectory(atPath: dir.path)) == ["a.txt", "sub"])
+    }
+
+    // MARK: - The destination picker's new folder
+
+    /// The picker's Create & Move Here makes its folder with the move: a move refused leaves no
+    /// folder, and a move made comes back, folder and all, with one ⌘Z.
+    @MainActor
+    @Test func thePickersNewFolderIsMadeWithTheMoveAndUndoneWithIt() async throws {
+        let dir = try makeTempDir("picker-new-folder")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let manager = FileSyncManager(fileManager: ScratchTrash(in: dir))
+        manager.undoManager = UndoManager()
+        let a = try makeFile(in: dir, named: "a.txt")
+        let node = FileNode(id: a.path, name: "a.txt", isDirectory: false)
+        let handler = scratchHandler(manager)
+        let folder = dir.appendingPathComponent("2026")
+
+        manager.oneWaySyncRefusal = { _ in "a.txt is synced one way" }
+        handler.moveItems([node], intoNewFolder: "2026", in: dir.path)
+        await waitUntil("the refusal") { manager.banner != nil }
+        await waitForOperationsToFinish(manager)
+        #expect(!FileManager.default.fileExists(atPath: folder.path), "a refused move left its folder behind")
+        #expect(FileManager.default.fileExists(atPath: a.path))
+
+        manager.oneWaySyncRefusal = nil
+        manager.banner = nil
+        handler.moveItems([node], intoNewFolder: "2026", in: dir.path)
+        await waitUntil("the move's banner") { manager.banner?.severity == .success }
+        await waitForOperationsToFinish(manager)
+        #expect(manager.banner?.message == "Moved “a.txt” into the new folder “2026”")
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("a.txt").path))
+
+        manager.undoManager?.undo()
+        await waitUntil("the undo to put a.txt back") { FileManager.default.fileExists(atPath: a.path) }
+        await waitForOperationsToFinish(manager)
+        #expect(!FileManager.default.fileExists(atPath: folder.path), "one ⌘Z leaves the emptied folder")
+        #expect(manager.undoManager?.canUndo == false, "the folder and the move are one step")
+    }
+
+    /// Create & Copy Here makes the folder as New Folder does, undoably, then copies in; a name
+    /// already there is refused, and nothing is copied into what was there.
+    @MainActor
+    @Test func thePickersNewFolderForACopyIsUndoableAndNeverAnExistingOne() async throws {
+        let dir = try makeTempDir("picker-new-folder-copy")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let manager = FileSyncManager(fileManager: ScratchTrash(in: dir))
+        manager.undoManager = UndoManager()
+        let a = try makeFile(in: dir, named: "a.txt")
+        let node = FileNode(id: a.path, name: "a.txt", isDirectory: false)
+        let handler = scratchHandler(manager)
+        let taken = dir.appendingPathComponent("Taken")
+        try FileManager.default.createDirectory(at: taken, withIntermediateDirectories: false)
+
+        handler.copyItems([node], intoNewFolder: "Taken", in: dir.path)
+        await waitUntil("the refusal") { manager.currentError != nil }
+        await waitForOperationsToFinish(manager)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: taken.path).isEmpty,
+                "a copy went into a folder that was already there")
+
+        manager.currentError = nil
+        let folder = dir.appendingPathComponent("2026")
+        handler.copyItems([node], intoNewFolder: "2026", in: dir.path)
+        await waitUntil("the copy to land") {
+            FileManager.default.fileExists(atPath: folder.appendingPathComponent("a.txt").path)
+        }
+        await waitForOperationsToFinish(manager)
+        #expect(FileManager.default.fileExists(atPath: a.path))
+        #expect(manager.currentError == nil)
+
+        manager.undoManager?.undo()
+        await waitUntil("the copy's undo") {
+            !FileManager.default.fileExists(atPath: folder.appendingPathComponent("a.txt").path)
+        }
+        await waitForOperationsToFinish(manager)
+        manager.undoManager?.undo()
+        await waitUntil("the folder's undo") { !FileManager.default.fileExists(atPath: folder.path) }
+        #expect(FileManager.default.fileExists(atPath: a.path))
     }
 
     // MARK: - Every operation runs on the manager's own file manager
@@ -672,7 +824,7 @@ import Settings
                                      settings: paneRoute ? panes.settings : scratchSettings(providers: []),
                                      label: "fm-\(route.rawValue)",
                                      renamePrompter: { _, _ in "new-name.txt" },
-                                     newFolderPrompter: { _ in "Recorded Folder" })
+                                     newFolderPrompter: { _, _ in "Recorded Folder" })
         func node(_ name: String) throws -> FileNode {
             let file = try makeFile(in: panes.left, named: name)
             return FileNode(id: file.path, name: name, isDirectory: false)

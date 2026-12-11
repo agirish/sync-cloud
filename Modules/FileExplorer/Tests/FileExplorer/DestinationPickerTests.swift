@@ -166,6 +166,39 @@ import Sync
         #expect(!DestinationPicker.picksNewFolder(highlighted: "/p/2026", suggestion: nil))
     }
 
+    /// A host that makes the folder and transfers as one step is handed the name and parent, and
+    /// the card makes nothing itself: a folder made here first would be left behind, empty and
+    /// past ⌘Z, by a transfer refused or declined after it. Without such a host the card makes
+    /// the folder and commits to it, as before.
+    @MainActor
+    @Test func aNewFolderIsLeftToAHostThatMakesItWithTheTransfer() {
+        var made: [String] = []
+        var committed: [String] = []
+        var handedToHost: [String] = []
+        let make: (String, String) -> String? = { name, parent in
+            made.append(name)
+            return (parent as NSString).appendingPathComponent(name)
+        }
+
+        DestinationPicker.commitIntoNewFolder(named: "2026", in: "/p", hostMakesIt: { name, parent in
+            handedToHost.append((parent as NSString).appendingPathComponent(name))
+        }, make: make, commit: { committed.append($0) })
+        #expect(handedToHost == ["/p/2026"])
+        #expect(made.isEmpty, "the card made the folder before the transfer's own checks")
+        #expect(committed.isEmpty)
+
+        DestinationPicker.commitIntoNewFolder(named: "2026", in: "/p", hostMakesIt: nil,
+                                              make: make, commit: { committed.append($0) })
+        #expect(made == ["2026"])
+        #expect(committed == ["/p/2026"])
+
+        made = []
+        committed = []
+        DestinationPicker.commitIntoNewFolder(named: "2026", in: "/p", hostMakesIt: nil,
+                                              make: { _, _ in nil }, commit: { committed.append($0) })
+        #expect(committed.isEmpty, "a folder the card couldn't make is no destination")
+    }
+
     /// A file named like the suggested new folder refuses Move: the listing shows folders only, so
     /// the name looks free and Move would aim at the file. A folder of that name, or nothing
     /// there, is no reason to refuse.

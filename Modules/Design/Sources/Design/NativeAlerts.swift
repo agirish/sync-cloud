@@ -222,14 +222,17 @@ public struct NativeAlerts {
 
     /// Presents a native macOS prompt requesting a name for a new folder.
     /// When `validate` rejects the entered name, explains why and re-presents, like Finder.
-    /// - Parameter validate: Returns a human-readable failure reason for an unusable name, nil when acceptable.
+    /// - Parameters:
+    ///   - initialValue: The name pre-filled and selected: Finder's "untitled folder", or the first
+    ///     "untitled folder 2", 3, … free in the folder, which the caller knows.
+    ///   - validate: Returns a human-readable failure reason for an unusable name, nil when acceptable.
     /// - Returns: The new user-provided folder name, or nil if cancelled.
-    public static func promptForNewFolder(validate: (String) -> String?) -> String? {
+    public static func promptForNewFolder(initialValue: String, validate: (String) -> String?) -> String? {
         promptForName(
             title: "New Folder",
             prompt: "Enter a name for the new folder:",
             buttonTitle: "Create",
-            initialValue: "untitled folder",
+            initialValue: initialValue,
             selectAllInitially: true,
             validate: validate
         )

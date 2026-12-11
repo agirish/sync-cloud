@@ -21,7 +21,7 @@ public class FileActionHandler {
     /// The modal prompts and confirmation behind rename / new-folder / delete. They default to
     /// the real `NativeAlerts`; tests substitute closures because the real ones block on NSAlert.
     private let renamePrompter: (_ currentName: String, _ validate: (String) -> String?) -> String?
-    private let newFolderPrompter: (_ validate: (String) -> String?) -> String?
+    private let newFolderPrompter: (_ initialName: String, _ validate: (String) -> String?) -> String?
     private let newFolderWithSelectionPrompter: (_ itemCount: Int, _ initialName: String,
                                                  _ validate: (String) -> String?) -> String?
     private let deleteConfirmer: (_ itemNames: [String], _ hiddenByFilter: Int) -> Bool
@@ -33,8 +33,8 @@ public class FileActionHandler {
         pasteboard: NSPasteboard,
         renamePrompter: @escaping (_ currentName: String, _ validate: (String) -> String?) -> String? =
             { NativeAlerts.promptForRename(currentName: $0, validate: $1) },
-        newFolderPrompter: @escaping (_ validate: (String) -> String?) -> String? =
-            { NativeAlerts.promptForNewFolder(validate: $0) },
+        newFolderPrompter: @escaping (_ initialName: String, _ validate: (String) -> String?) -> String? =
+            { NativeAlerts.promptForNewFolder(initialValue: $0, validate: $1) },
         newFolderWithSelectionPrompter: @escaping (_ itemCount: Int, _ initialName: String,
                                                    _ validate: (String) -> String?) -> String? =
             { NativeAlerts.promptForNewFolderWithSelection(itemCount: $0, initialValue: $1, validate: $2) },
@@ -226,6 +226,40 @@ public class FileActionHandler {
         }
     }
 
+    /// The destination picker's Create & Move Here, and its suggested folder not made yet: makes
+    /// `name` in `parent` and moves the items in as one step (`moveIntoNewFolder`), so a move
+    /// refused leaves no folder behind and one ⌘Z moves the items back and removes the folder.
+    public func moveItems(_ nodes: [FileNode], intoNewFolder name: String, in parent: String) {
+        guard !refusedWhileRunning() else { return }
+        Logger.shared.info("User initiated move of \(nodes.count) item(s) into a new folder '\(name)' from the destination picker")
+        let hidden = syncManager.typeFilterHiddenCounts(inside: nodes)
+        Task {
+            let receipt = SyncRunReceipt()
+            // Named for what Edit ▸ Undo takes back: the picker's own words, not New Folder with
+            // Selection's.
+            guard let made = await syncManager.moveIntoNewFolder(nodes, named: name, in: parent,
+                                                                 fileManager: syncManager.fileManager, receipt: receipt,
+                                                                 undoActionName: "Create & Move Here")
+            else { return }
+            setNewFolderBanner(made.moved, folderName: name, hiddenByFilter: hidden, run: receipt.runId)
+        }
+    }
+
+    /// The destination picker's Create & Copy Here: makes `name` in `parent` as New Folder does,
+    /// undoable and in History, then copies the items in. Two steps, as a copy has no one-step
+    /// make-and-copy, so a copy declined at its prompt leaves the empty folder, which ⌘Z removes.
+    /// A name already taken there is refused by `createFolder`, and nothing is copied into what
+    /// was there, even a folder made there by someone else since the card asked.
+    public func copyItems(_ nodes: [FileNode], intoNewFolder name: String, in parent: String) {
+        guard !refusedWhileRunning() else { return }
+        let fm = syncManager.fileManager
+        let folder = ((parent as NSString).expandingTildeInPath as NSString).appendingPathComponent(name)
+        Task {
+            guard await syncManager.createFolder(named: name, in: parent, fileManager: fm) else { return }
+            pasteItems(nodes, toPath: folder, isCut: false)
+        }
+    }
+
     public func pasteItems(_ nodes: [FileNode], to targetDir: FileNode, isCut: Bool) {
         let validDestinationPath = targetDir.isDirectory ? targetDir.id : URL(fileURLWithPath: targetDir.id).deletingLastPathComponent().path
         pasteItems(nodes, toPath: validDestinationPath, isCut: isCut)
@@ -376,6 +410,10 @@ public class FileActionHandler {
         }
     }
     
+    /// New Folder: asks for a name, pre-filled with Finder's ("untitled folder", or "untitled
+    /// folder 2" and on when that is taken), and makes the folder. The prompt re-asks for a name
+    /// already taken there, keeping what was typed, so the folder is never refused after the
+    /// dialog has closed and taken the typed name with it.
     public func beginCreateFolder(in path: String) {
         guard !refusedWhileRunning() else { return }
         // "" is the root of a pane whose provider vanished from settings (`settings.rootPath(for:)`
@@ -388,7 +426,11 @@ public class FileActionHandler {
                 message: "The pane’s folder is no longer available. Rescan before continuing."))
             return
         }
-        if let folderName = newFolderPrompter(FileSyncManager.validateItemName) {
+        // Expanded as `createFolder` expands it, so the name is checked where it will be made.
+        let parent = (path as NSString).expandingTildeInPath
+        let fm = syncManager.fileManager
+        if let folderName = newFolderPrompter(Self.untitledFolderName(in: parent, fileManager: fm),
+                                              Self.newFolderNameCheck(in: parent, fileManager: fm)) {
             Logger.shared.info("User initiated create folder: '\(folderName)'")
             Task {
                 await syncManager.createFolder(named: folderName, in: path, fileManager: syncManager.fileManager)
@@ -396,6 +438,24 @@ public class FileActionHandler {
         }
     }
     
+    /// Finder's name for a new folder in `parent`: "untitled folder", or "untitled folder 2" and on
+    /// when that is taken.
+    static func untitledFolderName(in parent: String, fileManager fm: FileManaging) -> String {
+        FileSyncManager.generateUniqueURL(for: URL(fileURLWithPath: parent).appendingPathComponent("untitled folder"),
+                                          fileManager: fm).lastPathComponent
+    }
+
+    /// The name prompts' check for a new folder in `parent`: the app's rule for a name, then a name
+    /// already there. `fileExists` answers as the volume does, so where case doesn't count,
+    /// "Taxes" is taken by "taxes" too.
+    static func newFolderNameCheck(in parent: String, fileManager fm: FileManaging) -> (String) -> String? {
+        { name in
+            if let reason = FileSyncManager.validateItemName(name) { return reason }
+            return fm.fileExists(atPath: (parent as NSString).appendingPathComponent(name))
+                ? "An item named “\(name)” already exists in this folder." : nil
+        }
+    }
+
     /// New Folder with Selection: asks for a name ("New Folder With Items" to start, as Finder
     /// names it), then makes the folder beside the items and moves them in, one ⌘Z for both. The
     /// prompt re-asks for a name already taken there, so the folder is never refused after the
@@ -406,27 +466,29 @@ public class FileActionHandler {
         let items = nodes.pruneNestedNodes()
         guard let parent = FileSyncManager.newFolderWithSelectionParent(items) else { return }
         let fm = syncManager.fileManager
-        let validate: (String) -> String? = { name in
-            if let reason = FileSyncManager.validateItemName(name) { return reason }
-            return fm.fileExists(atPath: (parent as NSString).appendingPathComponent(name))
-                ? "An item named “\(name)” already exists in this folder." : nil
-        }
         guard let name = newFolderWithSelectionPrompter(
-            items.count, FileSyncManager.newFolderWithSelectionName(in: parent, fileManager: fm), validate)
+            items.count, FileSyncManager.newFolderWithSelectionName(in: parent, fileManager: fm),
+            Self.newFolderNameCheck(in: parent, fileManager: fm))
         else { return }
         Logger.shared.info("User initiated New Folder with Selection: '\(name)' with \(items.count) item(s)")
         let hidden = syncManager.typeFilterHiddenCounts(inside: items)
         Task {
             let receipt = SyncRunReceipt()
             guard let made = await syncManager.moveIntoNewFolder(items, named: name, in: parent,
-                                                                 fileManager: fm, receipt: receipt),
-                  !made.moved.isEmpty else { return }
-            let includes = Self.filterHidingClause(made.moved.reduce(0) { $0 + (hidden[$1.id] ?? 0) })
-            syncManager.banner = .success((made.moved.count == 1
-                ? "Moved “\(made.moved[0].name)” into the new folder “\(name)”"
-                : "Moved \(made.moved.count) items into the new folder “\(name)”") + includes, undoable: true)
-                .reporting(run: receipt.runId)
+                                                                 fileManager: fm, receipt: receipt) else { return }
+            setNewFolderBanner(made.moved, folderName: name, hiddenByFilter: hidden, run: receipt.runId)
         }
+    }
+
+    /// Success banner after `moveIntoNewFolder`; none when nothing moved in.
+    private func setNewFolderBanner(_ moved: [FileNode], folderName name: String,
+                                    hiddenByFilter hidden: [String: Int], run: UUID?) {
+        guard !moved.isEmpty else { return }
+        let includes = Self.filterHidingClause(moved.reduce(0) { $0 + (hidden[$1.id] ?? 0) })
+        syncManager.banner = .success((moved.count == 1
+            ? "Moved “\(moved[0].name)” into the new folder “\(name)”"
+            : "Moved \(moved.count) items into the new folder “\(name)”") + includes, undoable: true)
+            .reporting(run: run)
     }
 
     /// Deletes after the confirmation alert, or at once when "Confirm before deleting" is off
@@ -437,8 +499,14 @@ public class FileActionHandler {
     ///   passes it: it sits beside reversible controls, where a stray click is a different risk
     ///   from a menu item chosen by name, which is what the setting is about. Per call and off by
     ///   default, so the row menu and ⌘⌫ keep honouring the preference.
+    ///
+    /// An item inside another selected folder goes with that folder, so it is dropped here, before
+    /// the prompt counts and names the items: folder A with A/b.txt is one item, not two. The rest
+    /// keep the selection's order, which the prompt names them in.
     public func confirmDelete(_ nodes: [FileNode], alwaysConfirm: Bool = false) {
         guard !refusedWhileRunning() else { return }
+        let outermost = Set(nodes.pruneNestedNodes().map(\.id))
+        let nodes = nodes.filter { outermost.contains($0.id) }
         // A folder goes with everything in it, including what the type filter hides. The prompt
         // says so; with no prompt, the result banner has to.
         var unsaidHidden: [String: Int] = [:]

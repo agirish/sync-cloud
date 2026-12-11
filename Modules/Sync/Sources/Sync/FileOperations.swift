@@ -911,7 +911,8 @@ extension FileSyncManager {
     @discardableResult
     public func moveIntoNewFolder(_ nodes: [FileNode], named name: String, in parent: String,
                                   fileManager fm: FileManaging = FileManager.default,
-                                  receipt: SyncRunReceipt? = nil) async -> (folder: String, moved: [FileNode])? {
+                                  receipt: SyncRunReceipt? = nil,
+                                  undoActionName: String = newFolderWithSelectionActionName) async -> (folder: String, moved: [FileNode])? {
         guard !nodes.isEmpty else { return nil }
         // Refused before the folder is made, so a refusal leaves nothing behind. The transfer
         // asks both again; by then they answer the same.
@@ -957,7 +958,7 @@ extension FileSyncManager {
             targetURL: { node in folder.appendingPathComponent(node.name) },
             fileManager: fm,
             receipt: receipt,
-            madeFolder: MadeFolder(url: folder, undoActionName: Self.newFolderWithSelectionActionName)
+            madeFolder: MadeFolder(url: folder, undoActionName: undoActionName)
         )
         guard !moved.isEmpty else {
             // In the queue, behind anything the transfer left there.
@@ -1051,12 +1052,14 @@ extension FileSyncManager {
         }
     }
     
-    /// Creates a new empty directory on disk.
-    public func createFolder(named name: String, in path: String, fileManager fm: FileManaging = FileManager.default) async {
-        if refusedDuringVerifyAll("Wait for Verify All to finish before making a folder") { return }
+    /// Creates a new empty directory on disk. Returns whether this call made it: false when it
+    /// was refused, failed, or the name was already taken.
+    @discardableResult
+    public func createFolder(named name: String, in path: String, fileManager fm: FileManaging = FileManager.default) async -> Bool {
+        if refusedDuringVerifyAll("Wait for Verify All to finish before making a folder") { return false }
         if let reason = Self.validateItemName(name) {
             present(SyncError(title: "Couldn’t Create Folder", message: reason, path: path))
-            return
+            return false
         }
         // As in transferItems, an empty parent path (a provider gone from settings) stays empty:
         // URL(fileURLWithPath: "") would resolve against the process CWD.
@@ -1065,7 +1068,7 @@ extension FileSyncManager {
             : URL(fileURLWithPath: (path as NSString).expandingTildeInPath).path
         guard !parentPath.isEmpty else {
             present(.createFolderFailed(reason: FileOperationError.destinationRootUnavailable.localizedDescription, path: path))
-            return
+            return false
         }
         let createdURL = URL(fileURLWithPath: parentPath).appendingPathComponent(name)
 
@@ -1088,13 +1091,14 @@ extension FileSyncManager {
         
         if let err = error {
             present(.createFolderFailed(reason: err.localizedDescription, path: path))
-        } else {
-            Logger.shared.info("Created folder \(name) at \(path)")
-            noteOwnWrite(atPath: createdURL.path)
-            self.registerCreateFolderUndo(url: createdURL, fileManager: fm)
-            // In History, in the registration's own turn.
-            recordSyncHistory([SyncHistoryRecord(runId: UUID(), action: .newFolder, sourcePath: createdURL.path)])
+            return false
         }
+        Logger.shared.info("Created folder \(name) at \(path)")
+        noteOwnWrite(atPath: createdURL.path)
+        self.registerCreateFolderUndo(url: createdURL, fileManager: fm)
+        // In History, in the registration's own turn.
+        recordSyncHistory([SyncHistoryRecord(runId: UUID(), action: .newFolder, sourcePath: createdURL.path)])
+        return true
     }
 
     /// Whether a trash failure is macOS refusing this app permission, as opposed to the item

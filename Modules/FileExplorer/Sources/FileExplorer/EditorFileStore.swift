@@ -713,6 +713,9 @@ public enum EditorFileStore {
         guard !name.isEmpty else { return "Type a name for the file." }
         guard !name.contains("/") else { return "A file name can’t contain a slash." }
         guard name != ".", name != ".." else { return "That isn’t a file name." }
+        // The rest of the app's rule for a name, as rename and New Folder ask it: ":" (Finder's
+        // "/"), a NUL, past the disk's 255.
+        if let reason = FileSyncManager.validateItemName(name) { return reason }
         let path = (folder as NSString).appendingPathComponent(name)
         guard !fileManager.fileExists(atPath: path) else { return "“\(name)” already exists here." }
         return nil

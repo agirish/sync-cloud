@@ -17,7 +17,7 @@ import Settings
         FileActionHandler(syncManager: manager, settings: scratchSettings(),
                           defaults: ScratchDefaults("FileActionHandler"), pasteboard: scratchPasteboard(),
                           renamePrompter: { _, _ in asked.count += 1; return nil },
-                          newFolderPrompter: { _ in asked.count += 1; return nil },
+                          newFolderPrompter: { _, _ in asked.count += 1; return nil },
                           deleteConfirmer: { _, _ in asked.count += 1; return false })
     }
 

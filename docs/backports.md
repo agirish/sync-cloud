@@ -16787,3 +16787,27 @@ for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s verifier=%s folderFirst=
 |---|---|---|
 | `v6.x` / `v5.x` | The per-action verifier, and a failed filing's leftover folders | RECORDED — not owed |
 | `v4.x` / `v3.x` / `v2.x` | A failed filing's leftover folders; no reorganization landing | RECORDED — not owed |
+
+## New Folder's free name, the picker's folder made with its move, Delete's count, ⌘N's names — main only, recorded, not owed
+
+2026-12-11 (FR60.7, FR60.8, FR60.9). New Folder offered "untitled folder" even where one existed
+and checked no taken name, so the create failed after the dialog closed; it now offers the first
+free name and re-asks. The destination picker's Create & Move Here made its folder with a raw
+`createDirectory` before the move's checks, so a refused move left an empty folder ⌘Z couldn't
+remove; the panes' picker now makes it with the transfer (`moveIntoNewFolder`). Delete counted a
+folder and an item inside it as two. The editor's ⌘N accepted ":" and overlong names.
+
+```sh
+for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s untitled=%s pickerMkdir=%s editor=%s\n' $l \
+  "$(git show origin/$l:Modules/Design/Sources/Design/NativeAlerts.swift | grep -c 'initialValue: "untitled folder"')" \
+  "$(git show origin/$l:Modules/FileExplorer/Sources/FileExplorer/DestinationPicker.swift | grep -c 'FileManager.default.createDirectory')" \
+  "$(git show origin/$l:Modules/FileExplorer/Sources/FileExplorer/EditorFileStore.swift 2>/dev/null | grep -c 'static func refusal(forName')"; done
+# measured 2026-12-11, before this landed:
+# main / v6.x / v5.x  untitled=1 pickerMkdir=1 editor=1
+# v4.x / v3.x / v2.x  untitled=1 pickerMkdir=1 editor=0
+```
+
+| Line | Carries | Status |
+|---|---|---|
+| `v6.x` / `v5.x` | All four; the picker fix needs `moveIntoNewFolder`, which only `main` has | RECORDED — not owed |
+| `v4.x` / `v3.x` / `v2.x` | New Folder's name, the picker's folder, Delete's count; no editor ⌘N | RECORDED — not owed |
