@@ -961,7 +961,7 @@ extension FileSyncManager {
         )
         guard !moved.isEmpty else {
             // In the queue, behind anything the transfer left there.
-            await enqueueFileOperation { Self.removeIfEmpty([folder.path]) }
+            await enqueueFileOperation { Self.removeIfEmpty([folder.path], fileManager: fm) }
             return (folder.path, [])
         }
         // The pane's selection still names the old paths until the rescan publishes the new tree

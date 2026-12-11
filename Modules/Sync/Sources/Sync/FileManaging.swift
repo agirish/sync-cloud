@@ -25,6 +25,11 @@ public protocol FileManaging: Sendable {
     func moveItem(at srcURL: URL, to dstURL: URL) throws
     func trashItem(at url: URL, resultingItemURL outResultingURL: AutoreleasingUnsafeMutablePointer<NSURL?>?) throws
     func removeItem(at URL: URL) throws
+    /// Removes the folder at `url` only if it is empty, as `rmdir(2)` does: a folder holding
+    /// anything at all, a `.DS_Store` included, is refused and left whole. Unlike `removeItem`,
+    /// which deletes a folder's contents with it, so an item written there after a caller checked
+    /// it was empty is never lost. The default is `rmdir` on the real disk.
+    func removeEmptyDirectory(at url: URL) throws
     /// Atomically installs `stagedURL` (already on the same volume) at `destinationURL`, keeping
     /// any prior item as a sibling named `backupItemName`. Returns the backup's URL, or `nil` when
     /// the destination did not exist. Atomic so a crash mid-replace can't leave the old file in the
@@ -74,6 +79,12 @@ extension FileManaging {
     }
 
     public var datalessFolderReads: FileSyncManager.DatalessFolderReads { .shared }
+
+    public func removeEmptyDirectory(at url: URL) throws {
+        guard rmdir(url.path) == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: url.path])
+        }
+    }
 }
 
 // The real disk.

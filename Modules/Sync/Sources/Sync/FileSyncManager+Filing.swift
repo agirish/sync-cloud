@@ -2147,29 +2147,45 @@ extension FileSyncManager {
                 if let document = Self.newPackageSegment(of: destFolder, fileManager: fm) {
                     throw FileOperationError.destinationIsADocument(name: document)
                 }
-                try fm.createDirectory(at: destFolder, withIntermediateDirectories: true)
-                // Renamed only if the card offered a rename. The scan's proposal is what the user
-                // saw and agreed to; without this gate, any destination that numbers its files
-                // would turn a requested move into a silent move-and-rename.
-                //
-                // Given that consent, the slot is re-derived against the destination as it stands
-                // now, since a folder gains files while a queue is open: the card decides whether,
-                // the disk decides which. So are the statements a governed folder renumbers to make
-                // room (``StatementOrdinals``), renamed here first, in the same operation.
-                let landing = Self.filingLanding(fileName: suggestion.fileName, destination: destination,
-                                                 folder: destFolder, providerRoot: suggestion.providerRoot,
-                                                 profile: profile, fileManager: fm)
-                let renumbered = try Self.renumber(landing.renumbers, in: destFolder, fileManager: fm)
-                var dst = destFolder.appendingPathComponent(landing.name)
-                if fm.fileExists(atPath: dst.path) {
-                    dst = FileSyncManager.generateUniqueURL(for: dst, fileManager: fm)
+                // The folders this filing makes, deepest first. A filing that fails takes them away
+                // again, or a new account's or year's folder would stay behind, empty, with no undo
+                // to remove it. The anchor exists (above), so the walk ends at it or below.
+                var made: [String] = []
+                var missing = destFolder
+                while !fm.fileExists(atPath: missing.path), missing.pathComponents.count > 1 {
+                    made.append(missing.path)
+                    missing = missing.deletingLastPathComponent()
                 }
                 do {
-                    let overwritten = try FileSyncManager.safeMoveItem(at: src, to: dst, fileManager: fm)
-                    return .moved(to: dst, overwritten: overwritten, renumbered: renumbered)
+                    try fm.createDirectory(at: destFolder, withIntermediateDirectories: true)
+                    // Renamed only if the card offered a rename. The scan's proposal is what the
+                    // user saw and agreed to; without this gate, any destination that numbers its
+                    // files would turn a requested move into a silent move-and-rename.
+                    //
+                    // Given that consent, the slot is re-derived against the destination as it
+                    // stands now, since a folder gains files while a queue is open: the card
+                    // decides whether, the disk decides which. So are the statements a governed
+                    // folder renumbers to make room (``StatementOrdinals``), renamed here first,
+                    // in the same operation.
+                    let landing = Self.filingLanding(fileName: suggestion.fileName, destination: destination,
+                                                     folder: destFolder, providerRoot: suggestion.providerRoot,
+                                                     profile: profile, fileManager: fm)
+                    let renumbered = try Self.renumber(landing.renumbers, in: destFolder, fileManager: fm)
+                    var dst = destFolder.appendingPathComponent(landing.name)
+                    if fm.fileExists(atPath: dst.path) {
+                        dst = FileSyncManager.generateUniqueURL(for: dst, fileManager: fm)
+                    }
+                    do {
+                        let overwritten = try FileSyncManager.safeMoveItem(at: src, to: dst, fileManager: fm)
+                        return .moved(to: dst, overwritten: overwritten, renumbered: renumbered)
+                    } catch {
+                        // Not filed, so its neighbours keep the numbers they had.
+                        Self.putBack(renumbered, in: destFolder, fileManager: fm)
+                        throw error
+                    }
                 } catch {
-                    // Not filed, so its neighbours keep the numbers they had.
-                    Self.putBack(renumbered, in: destFolder, fileManager: fm)
+                    // Only while still empty: something that landed in one meanwhile keeps it.
+                    Self.removeIfEmpty(made, fileManager: fm)
                     throw error
                 }
             } catch {

@@ -415,6 +415,22 @@ public final class MockFileManager: FileManaging, @unchecked Sendable {
         }
     }
 
+    /// `rmdir`: refuses a folder with anything beneath it. Asked of the paths, not the folder's
+    /// `contents`, which a write into it may not have updated.
+    public func removeEmptyDirectory(at url: URL) throws {
+        try sync {
+            let path = url.path
+            guard let stub = virtualDisk[path] else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(ENOENT))
+            }
+            guard stub.isDirectory else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTDIR)) }
+            guard !virtualDisk.keys.contains(where: { $0.hasPrefix(path + "/") }) else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTEMPTY))
+            }
+            virtualDisk.removeValue(forKey: path)
+        }
+    }
+
     public var calledReplaceItem: Bool = false
 
     /// Models `FileManager.replaceItemAt` atomically: the prior destination becomes the sibling

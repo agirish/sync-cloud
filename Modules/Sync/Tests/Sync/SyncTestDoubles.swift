@@ -5,11 +5,12 @@ import Testing
 /// A `FileManaging` that hands every call to `inner`. A test double subclasses it and overrides
 /// only the calls it intercepts.
 ///
-/// It declares all sixteen members, the five the protocol extension defaults included, because
+/// It declares all seventeen members, the six the protocol extension defaults included, because
 /// Swift calls a subclass's override through the protocol only when the base class declares the
-/// member. Those five keep the protocol's default behaviour (they call `self`, not `inner`), as
+/// member. Five of those keep the protocol's default behaviour (they call `self`, not `inner`), as
 /// every hand-written forwarder had: forwarding them would give a double over `FileManager.default`
-/// the real observed copy and metadata-taking replace.
+/// the real observed copy and metadata-taking replace. `removeEmptyDirectory` forwards: its
+/// default is the real disk's `rmdir`, which a double over `MockFileManager` must not reach.
 class ForwardingFileManaging<Inner: FileManaging>: FileManaging, @unchecked Sendable {
     let inner: Inner
 
@@ -30,6 +31,7 @@ class ForwardingFileManaging<Inner: FileManaging>: FileManaging, @unchecked Send
         try inner.trashItem(at: u, resultingItemURL: o)
     }
     func removeItem(at u: URL) throws { try inner.removeItem(at: u) }
+    func removeEmptyDirectory(at u: URL) throws { try inner.removeEmptyDirectory(at: u) }
     func replaceItem(at d: URL, withItemAt s: URL, backupItemName n: String) throws -> URL? {
         try inner.replaceItem(at: d, withItemAt: s, backupItemName: n)
     }

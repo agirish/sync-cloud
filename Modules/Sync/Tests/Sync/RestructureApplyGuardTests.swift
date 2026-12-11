@@ -69,6 +69,108 @@ import Testing
                 "the verifier must look where the collision landed, not where the plan aimed")
     }
 
+    /// A folder move naming no destination can't be modelled, and is still reported, as the
+    /// per-action verifier reported it, never passed over in silence.
+    @Test func aFolderMoveWithNoDestinationIsStillReported() throws {
+        let root = try Self.scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let broken = [RestructureManifest.Action(action: .renameDir, src: "Old", dst: nil, evidence: "e")]
+        #expect(FileSyncManager.verifyRestructureLanding(broken, root: root.path, fm: FileManager.default)
+                    == ["Old is missing after its move"])
+    }
+
+    // MARK: - The verifier judges the net effect
+
+    private static func rename(_ src: String, _ dst: String) -> RestructureManifest.Action {
+        RestructureManifest.Action(action: .renameDir, src: src, dst: dst, evidence: "e")
+    }
+
+    /// A swap lands as `A → A.restructure-swap`, `B → A`, then the temp `→ B`, as the planner
+    /// writes it. Run through the real mover, both names stand at the end and the temp is gone,
+    /// so the verifier must find nothing, though each rename's source "still exists". Then the
+    /// swap's last step is undone on disk, a real failure, and it must be named.
+    @Test func aSwapLandsCleanAndAStrandedTempIsStillNamed() throws {
+        let root = try Self.scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fm = FileManager.default
+        try fm.createDirectory(at: root.appendingPathComponent("A"),
+                               withIntermediateDirectories: true)
+        try Data("a".utf8).write(to: root.appendingPathComponent("A/a.txt"))
+        try fm.createDirectory(at: root.appendingPathComponent("B"),
+                               withIntermediateDirectories: true)
+        try Data("b".utf8).write(to: root.appendingPathComponent("B/b.txt"))
+        let temp = RestructurePlanner.temporaryName(for: "A", avoiding: ["A", "B"])
+        let swap = [Self.rename("A", temp), Self.rename("B", "A"), Self.rename(temp, "B")]
+
+        let execution = FileSyncManager.executeRestructureActions(swap, root: root.path, fm: fm)
+        #expect(execution.performed.count == 3, "\(execution.skipped)")
+        #expect(fm.fileExists(atPath: root.appendingPathComponent("A/b.txt").path))
+        #expect(fm.fileExists(atPath: root.appendingPathComponent("B/a.txt").path))
+        #expect(FileSyncManager.verifyRestructureLanding(execution.performed, root: root.path,
+                                                         fm: fm) == [])
+
+        try fm.moveItem(at: root.appendingPathComponent("B"),
+                        to: root.appendingPathComponent(temp))
+        let stranded = FileSyncManager.verifyRestructureLanding(execution.performed,
+                                                                root: root.path, fm: fm)
+        #expect(stranded == ["\(temp) still exists after its move", "B is missing after its move"])
+    }
+
+    /// A chain (`B → C`, then `A → B`) leaves `A` gone and `B`, `C` present; a file moved into a
+    /// folder that is then renamed is checked where the rename carried it. Then a source is left
+    /// behind and a landed file goes missing, and both must be named.
+    @Test func aChainAndAMoveIntoARenamedFolderLandCleanAndALeftoverIsStillNamed() throws {
+        let root = try Self.scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fm = FileManager.default
+        for folder in ["A", "B", "In", "Forms"] {
+            try fm.createDirectory(at: root.appendingPathComponent(folder),
+                                   withIntermediateDirectories: true)
+        }
+        try Data("f".utf8).write(to: root.appendingPathComponent("In/f.pdf"))
+        let actions = [
+            Self.rename("B", "C"), Self.rename("A", "B"),
+            RestructureManifest.Action(action: .moveFile, src: "In/f.pdf", dst: "Forms/f.pdf",
+                                       evidence: "e"),
+            Self.rename("Forms", "Tax Forms"),
+        ]
+
+        let execution = FileSyncManager.executeRestructureActions(actions, root: root.path, fm: fm)
+        #expect(execution.performed.count == 4, "\(execution.skipped)")
+        #expect(FileSyncManager.verifyRestructureLanding(execution.performed, root: root.path,
+                                                         fm: fm) == [])
+
+        try fm.createDirectory(at: root.appendingPathComponent("A"),
+                               withIntermediateDirectories: true)
+        try fm.moveItem(at: root.appendingPathComponent("Tax Forms/f.pdf"),
+                        to: root.appendingPathComponent("In/f.pdf"))
+        let broken = FileSyncManager.verifyRestructureLanding(execution.performed,
+                                                              root: root.path, fm: fm)
+        #expect(broken == ["A still exists after its move", "In/f.pdf still exists after its move",
+                           "Tax Forms/f.pdf is missing after its move"])
+    }
+
+    /// A plain move: clean when it landed, named both ways when it didn't.
+    @Test func aPlainMoveIsCleanWhenItLandedAndNamedWhenItDidNot() throws {
+        let root = try Self.scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fm = FileManager.default
+        for folder in ["In", "Out"] {
+            try fm.createDirectory(at: root.appendingPathComponent(folder),
+                                   withIntermediateDirectories: true)
+        }
+        let move = [RestructureManifest.Action(action: .moveFile, src: "In/f.pdf",
+                                               dst: "Out/f.pdf", evidence: "e")]
+        try Data("f".utf8).write(to: root.appendingPathComponent("Out/f.pdf"))
+        #expect(FileSyncManager.verifyRestructureLanding(move, root: root.path, fm: fm) == [])
+
+        try fm.moveItem(at: root.appendingPathComponent("Out/f.pdf"),
+                        to: root.appendingPathComponent("In/f.pdf"))
+        #expect(FileSyncManager.verifyRestructureLanding(move, root: root.path, fm: fm)
+                    == ["In/f.pdf still exists after its move",
+                        "Out/f.pdf is missing after its move"])
+    }
+
     // MARK: - Inverse on disk first, at the call sites
 
     /// The engine refuses the whole landing when the ledger write fails. Tested at `applyPlan`,

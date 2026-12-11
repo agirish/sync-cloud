@@ -1464,46 +1464,81 @@ extension FileSyncManager {
 
     /// The independent verifier: re-checks the touched paths against what the performed actions
     /// claim, sharing none of the mover's arithmetic.
+    ///
+    /// It judges the net effect, not each action against the final tree. The actions replay in
+    /// order over a model of paths, and the latest one to touch a path decides whether it must be
+    /// there or gone: a swap (`A → A.restructure-swap`, `B → A`, the temp `→ B`) and a chain
+    /// (`B → C`, then `A → B`) each end with both names present and the temp gone, though every
+    /// rename's source "still exists". A folder that moves takes along what was said of the paths
+    /// inside it. Paths are case-folded, as the planner's occupancy tests are, so a case-only
+    /// rename leaves its one name present: a case-insensitive volume answers for both spellings.
     nonisolated static func verifyRestructureLanding(
         _ performed: [RestructureManifest.Action], root: String, fm: FileManaging) -> [String] {
-        var mismatches: [String] = []
-        func exists(_ relative: String?) -> Bool {
-            guard let relative else { return false }
-            return fm.fileExists(atPath: (root as NSString).appendingPathComponent(relative))
+        /// What the actions so far leave at one path, and the sentence a disagreement earns.
+        struct Expectation {
+            var path: String
+            var present: Bool
+            var sentence: String
+        }
+        // Keyed by the folded path; `order` keeps the sentences in the order the actions ran.
+        var model: [String: Expectation] = [:]
+        var order: [String] = []
+        /// A folder move naming no source or no destination, which no model can place.
+        var malformed: [String] = []
+        func expect(_ path: String?, present: Bool, _ sentence: String) {
+            guard let path else { return }
+            let key = path.lowercased()
+            if model[key] == nil { order.append(key) }
+            model[key] = Expectation(path: path, present: present, sentence: sentence)
+        }
+        /// A folder moved whole: what was said of the paths inside the source now holds inside
+        /// the destination. The mover only lands a folder on a free name, so anything said of the
+        /// inside of the destination was about an earlier occupant, now moved or removed.
+        func carry(from src: String, to dst: String) {
+            let srcKey = src.lowercased() + "/", dstKey = dst.lowercased() + "/"
+            if srcKey != dstKey {
+                for key in order where key.hasPrefix(dstKey) { model[key] = nil }
+            }
+            for key in order where key.hasPrefix(srcKey) {
+                guard let moved = model.removeValue(forKey: key) else { continue }
+                expect(dst + moved.path.dropFirst(src.count), present: moved.present,
+                       moved.sentence)
+            }
         }
         for action in performed {
             switch action.action {
             case .renameDir, .moveDir:
-                // A case-only rename's source "exists" on a case-insensitive volume, because the
-                // destination answers for both spellings, so asking would flag every one.
-                let caseOnly = action.src?.lowercased() == action.dst?.lowercased()
-                if !caseOnly, exists(action.src) {
-                    mismatches.append("\(action.src ?? "?") still exists after its move")
+                guard let src = action.src, let dst = action.dst else {
+                    // Nothing to model; said, as the per-action check said it.
+                    malformed.append("\(action.dst ?? action.src ?? "?") is missing after its move")
+                    continue
                 }
-                if !exists(action.dst) {
-                    mismatches.append("\(action.dst ?? "?") is missing after its move")
-                }
+                expect(src, present: false, "still exists after its move")
+                carry(from: src, to: dst)
+                expect(dst, present: true, "is missing after its move")
             case .moveFile:
-                let landed = action.collidedInto ?? action.dst
-                if !exists(landed) {
-                    mismatches.append("\(landed ?? "?") is missing after its move")
-                }
-                if exists(action.src) {
-                    mismatches.append("\(action.src ?? "?") still exists after its move")
-                }
+                expect(action.src, present: false, "still exists after its move")
+                expect(action.collidedInto ?? action.dst, present: true,
+                       "is missing after its move")
             case .createDir:
-                if !exists(action.dst) {
-                    mismatches.append("\(action.dst ?? "?") was created and is not there")
-                }
+                expect(action.dst, present: true, "was created and is not there")
             case .removeEmptyDir:
-                if exists(action.src) {
-                    mismatches.append("\(action.src ?? "?") was removed and is still there")
-                }
+                expect(action.src, present: false, "was removed and is still there")
             case .keep:
                 break
             }
         }
-        return mismatches
+        var mismatches: [String] = []
+        var checked: Set<String> = []
+        for key in order where checked.insert(key).inserted {
+            guard let expectation = model[key] else { continue }
+            let exists = fm.fileExists(
+                atPath: (root as NSString).appendingPathComponent(expectation.path))
+            if exists != expectation.present {
+                mismatches.append("\(expectation.path) \(expectation.sentence)")
+            }
+        }
+        return mismatches + malformed
     }
 
     // MARK: - Step 7's carriage

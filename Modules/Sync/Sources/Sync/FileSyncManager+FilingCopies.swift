@@ -210,7 +210,8 @@ extension FileSyncManager {
             guard !target.undoReplayBlockedByLanding("Filing folders") else { return }
             target.registerRecreateFolders(folders)
             let slot = target.claimFileOperationSlot()
-            Task { await target.enqueueFileOperation(slot: slot) { Self.removeIfEmpty(folders) } }
+            let fm = target.fileManager
+            Task { await target.enqueueFileOperation(slot: slot) { Self.removeIfEmpty(folders, fileManager: fm) } }
         }
     }
 
@@ -219,27 +220,42 @@ extension FileSyncManager {
             guard !target.undoReplayBlockedByLanding("Filing folders") else { return }
             target.registerRemoveCreatedFolders(folders)
             let slot = target.claimFileOperationSlot()
+            // The disk the undo removed them from (`registerRemoveCreatedFolders`).
+            let fm = target.fileManager
             Task {
                 await target.enqueueFileOperation(slot: slot) {
                     // Shallowest first, each only under a parent that is there: a folder whose own
                     // move refused to redo is not made empty beside where it should be.
                     for f in folders.sorted(by: { $0.count < $1.count }) {
                         var isDir: ObjCBool = false
-                        guard FileManager.default.fileExists(atPath: (f as NSString).deletingLastPathComponent, isDirectory: &isDir),
+                        guard fm.fileExists(atPath: (f as NSString).deletingLastPathComponent, isDirectory: &isDir),
                               isDir.boolValue else { continue }
-                        try? FileManager.default.createDirectory(atPath: f, withIntermediateDirectories: false)
+                        try? fm.createDirectory(at: URL(fileURLWithPath: f), withIntermediateDirectories: false)
                     }
                 }
             }
         }
     }
 
-    nonisolated static func removeIfEmpty(_ folders: [String]) {
-        let fm = FileManager.default
+    /// Removes each of `folders`, deepest first, that holds nothing but Finder's `.DS_Store`, which
+    /// is view settings Finder writes into any folder it shows, never the user's data: a folder
+    /// kept for it alone would be the empty folder this removal exists to take away. The removal
+    /// is `rmdir` (`removeEmptyDirectory`), never a recursive delete, so an item that lands between
+    /// the listing and the removal keeps its folder. A folder that can't be listed is kept.
+    nonisolated static func removeIfEmpty(_ folders: [String],
+                                          fileManager fm: FileManaging = FileManager.default) {
         for f in folders.sorted(by: { $0.count > $1.count }) {
-            guard let items = try? fm.contentsOfDirectory(atPath: f) else { continue }
-            guard items.allSatisfy({ $0 == ".DS_Store" }) else { continue }
-            try? fm.removeItem(atPath: f)
+            let folder = URL(fileURLWithPath: f)
+            guard let items = directoryNames(at: f, fm: fm),
+                  items.allSatisfy({ $0 == ".DS_Store" }) else { continue }
+            if !items.isEmpty {
+                let store = folder.appendingPathComponent(".DS_Store")
+                var isDirectory: ObjCBool = false
+                guard fm.fileExists(atPath: store.path, isDirectory: &isDirectory),
+                      !isDirectory.boolValue else { continue }
+                try? fm.removeItem(at: store)
+            }
+            try? fm.removeEmptyDirectory(at: folder)
         }
     }
 

@@ -16763,3 +16763,27 @@ for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s oneWay=%s\n' $l \
 | Line | Carries | Status |
 |---|---|---|
 | `v6.x` / `v5.x` / `v4.x` / `v3.x` / `v2.x` | No one-way sync | CLOSED — does not apply |
+
+## A reorganization's landing judged by its net effect, and a failed filing's folders taken away — main only, recorded, not owed
+
+2026-12-11 (FR60.5, FR60.6). `verifyRestructureLanding` checked each action against the final
+tree, so every swap (`A → A.restructure-swap`, `B → A`, the temp `→ B`) and rename chain was
+reported as failed: false WARN lines and a "verifier failed" Applied card. It now replays the
+actions over a model and checks the end state. A filing that failed after making its account or
+year folder left them behind, empty and past undo; it now removes the ones it made while still
+empty, and `removeIfEmpty` removes with `rmdir` (new `FileManaging.removeEmptyDirectory`), never a
+recursive delete after a separate check.
+
+```sh
+for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s verifier=%s folderFirst=%s\n' $l \
+  "$(git show origin/$l:Modules/Sync/Sources/Sync/FileSyncManager+RestructureApply.swift 2>/dev/null | grep -c 'let caseOnly = action.src?.lowercased() == action.dst?.lowercased()')" \
+  "$(git show origin/$l:Modules/Sync/Sources/Sync/FileSyncManager+Filing.swift | grep -c 'try fm.createDirectory(at: destFolder, withIntermediateDirectories: true)')"; done
+# measured 2026-12-11, before this landed:
+# main / v6.x / v5.x  verifier=1 folderFirst=1
+# v4.x / v3.x / v2.x  verifier=0 folderFirst=1
+```
+
+| Line | Carries | Status |
+|---|---|---|
+| `v6.x` / `v5.x` | The per-action verifier, and a failed filing's leftover folders | RECORDED — not owed |
+| `v4.x` / `v3.x` / `v2.x` | A failed filing's leftover folders; no reorganization landing | RECORDED — not owed |
