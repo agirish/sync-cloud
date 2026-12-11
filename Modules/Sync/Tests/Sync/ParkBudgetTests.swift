@@ -283,13 +283,15 @@ import Testing
             "OneWaySyncWritersTests.swift": [
                 "DispatchQueue.global().async { done.resume(returning: read.wait(timeout: .now() + 30) == .success) }",
             ],
-            // The coordination deadline: a detached Thread (not the pool) holds a coordinated write
-            // until released, bounded at 60 s; the test's own two waits are bounded at 30 s and it
-            // declares `.parksAThread`, since a coordinated read blocks its thread too.
+            // The coordination deadline, and Stop during a hash's download wait: a detached Thread
+            // (not the pool) holds a coordinated write until released, bounded at 60 s and 40 s;
+            // the tests' own two waits are bounded at 30 s and each declares `.parksAThread`, since
+            // a coordinated read blocks its thread too.
             "OneWaySyncWriterTests.swift": [
                 "#expect(holding.wait(timeout: .now() + 30) == .success)",
                 "#expect(done.wait(timeout: .now() + 30) == .success)",
                 "_ = release.wait(timeout: .now() + 60)",
+                "_ = release.wait(timeout: .now() + 40)",
             ],
             // A hung upload read: it runs on `OneWaySyncUploads.readQueue`, a dispatch queue, never
             // the pool; bounded at 30 s and released by the test. The other wait is on

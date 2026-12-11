@@ -388,6 +388,36 @@ import Testing
         #expect(world.read(.dropbox, "Finance/c.pdf") == "b's copy, moved to c")
     }
 
+    // MARK: An offloaded package
+
+    /// iCloud's offloaded package is listed apart and leaves its folder fully listed, so it holds
+    /// back nothing but itself; one in Dropbox, which keeps every file here, still leaves its
+    /// folder not fully listed.
+    @Test func anOffloadedICloudPackageLeavesItsFolderFullyListed() throws {
+        let world = try OneWayDiskWorld()
+        defer { world.remove() }
+        for side in [OneWaySyncSide.iCloud, .dropbox] {
+            try world.write(side, "Finance/Deck.key/Index.zip", "deck")
+            try world.write(side, "Finance/a.pdf", "a")
+        }
+        let deck = world.iCloud.appendingPathComponent("Finance/Deck.key")
+        try #require(try deck.resourceValues(forKeys: [.isPackageKey]).isPackage == true, "a .key folder isn't a package here")
+        let offloaded: @Sendable (URL, UInt32) -> Bool = { url, _ in url.lastPathComponent == "Deck.key" }
+
+        var iCloud = OneWaySyncLister(side: .iCloud, parent: world.iCloud)
+        iCloud.isDataless = offloaded
+        let listing = iCloud.list(syncedFolders: ["Finance"]).listing
+        #expect(listing.incompleteFolders.isEmpty)
+        #expect(listing.offloadedPackages.map(\.path) == ["Finance/Deck.key"])
+        #expect(listing.items.filter { $0.kind == .file }.map(\.path) == ["Finance/a.pdf"])
+
+        var dropbox = OneWaySyncLister(side: .dropbox, parent: world.dropbox)
+        dropbox.isDataless = offloaded
+        let dropboxListing = dropbox.list(syncedFolders: ["Finance"]).listing
+        #expect(dropboxListing.incompleteFolders == ["Finance"])
+        #expect(dropboxListing.offloadedPackages.isEmpty)
+    }
+
     @Test func parkedNamesAreReadBack() {
         #expect(OneWaySyncPlanner.parkedOriginal(".SyncCloud-swap-12-My file-2.pdf") == "My file-2.pdf")
         #expect(OneWaySyncPlanner.parkedOriginal(".SyncCloud-swap--a.pdf") == nil)

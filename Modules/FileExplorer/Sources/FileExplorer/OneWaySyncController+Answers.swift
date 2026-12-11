@@ -197,10 +197,15 @@ extension OneWaySyncController {
         case .moveToSyncCloudRemoved:
             guard let look = await freshLook() else { return }
             nonisolated(unsafe) var result: (OneWaySyncRecord, failed: [String])?
+            // Refused, nothing moved, when iCloud's folder is back or can't be checked: the
+            // warning names why, and the pass after it brings the row up to date.
             _ = await answer("moved \(folder)’s synced files to SyncCloud Removed", then: false) { writer in
-                result = OneWaySyncAnswers.moveFolderToRemoved(folder, look: look, writer: writer)
+                result = try OneWaySyncAnswers.moveFolderToRemoved(folder, look: look, writer: writer)
             }
-            guard let result else { return }
+            guard let result else {
+                syncNow()
+                return
+            }
             _ = saving("record \(folder)’s files as removed", { try save(result.0) })
             if result.failed.isEmpty {
                 clearRows(ofFolder: folder)

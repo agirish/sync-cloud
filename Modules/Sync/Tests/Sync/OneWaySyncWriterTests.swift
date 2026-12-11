@@ -112,6 +112,47 @@ import Testing
         #expect(world.read(.dropbox, "Finance/busy.pdf") == "busy")
     }
 
+    /// Stop gives up the wait for an offloaded file to download for hashing: nil within moments,
+    /// not at the 10-minute deadline, and nothing read. A writer holding the file stands in for
+    /// iCloud still downloading it; no test can offload a file.
+    @Test(.parksAThread) func stopGivesUpTheWaitToDownloadAFileToHash() throws {
+        let world = try OneWayDiskWorld()
+        defer { world.remove() }
+        let source = try world.write(.iCloud, "Finance/busy.pdf", "busy")
+        let holding = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let done = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            NSFileCoordinator().coordinate(writingItemAt: source, options: [], error: nil) { _ in
+                holding.signal()
+                _ = release.wait(timeout: .now() + 40)
+            }
+            done.signal()
+        }
+        #expect(holding.wait(timeout: .now() + 30) == .success)
+        let stop = StopSwitch()
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { stop.flip() }
+        let start = ContinuousClock.now
+        let hash = OneWaySyncContents.hash(at: source.path, download: true, deadline: 10 * 60, isCancelled: { stop.isOn },
+                                           isCloudOnly: { _ in true })
+        #expect(hash == nil)
+        // Back at Stop, not when the writer let go.
+        #expect(ContinuousClock.now - start < .seconds(20))
+        release.signal()
+        #expect(done.wait(timeout: .now() + 30) == .success)
+
+        // With nothing in its way and no Stop, the same file hashes.
+        #expect(OneWaySyncContents.hash(at: source.path, download: true, deadline: 30, isCancelled: { false },
+                                        isCloudOnly: { _ in true }) != nil)
+    }
+
+    final class StopSwitch: @unchecked Sendable {
+        private let lock = NSLock()
+        private var on = false
+        var isOn: Bool { lock.withLock { on } }
+        func flip() { lock.withLock { on = true } }
+    }
+
     @Test func anOffloadedFileIsOffloadedAgainAfterItsCopy() throws {
         let world = try OneWayDiskWorld()
         defer { world.remove() }

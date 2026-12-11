@@ -116,7 +116,7 @@ import Testing
         try FileManager.default.removeItem(at: world.iCloud.appendingPathComponent("Old"))
         let look = sync.look()
         #expect(look.plan.waits.map(\.reason) == [.syncedFolderMovedOrDeletedInICloud])
-        let (record, failed) = OneWaySyncAnswers.moveFolderToRemoved("Old", look: look, writer: try world.writer())
+        let (record, failed) = try OneWaySyncAnswers.moveFolderToRemoved("Old", look: look, writer: try world.writer())
         #expect(failed.isEmpty)
         #expect(record.syncedFolders.isEmpty)
         #expect(record.files.isEmpty)
@@ -125,6 +125,64 @@ import Testing
         #expect(world.read(.dropbox, "Old/mine.txt") == "only in Dropbox")
         let kept = try world.writer().removed.items().map { world.read(account: $0.path) }
         #expect(kept == ["a"])
+    }
+
+    /// A synced folder deleted in iCloud, as the row was raised for it.
+    func deletedInICloud(_ world: OneWayDiskWorld) async throws -> (Sync, OneWaySyncLook) {
+        try run.write(world, .iCloud, "Old/a.pdf", "a")
+        let sync = try Sync(world: world, folders: ["Old"])
+        try await sync.run()
+        try FileManager.default.removeItem(at: world.iCloud.appendingPathComponent("Old"))
+        let look = sync.look()
+        try #require(look.plan.waits.map(\.reason) == [.syncedFolderMovedOrDeletedInICloud])
+        return (sync, look)
+    }
+
+    /// Back in iCloud after the row was raised (iCloud blipped): the answer, acting on that
+    /// stale look, moves nothing, and the folder keeps syncing.
+    @Test func moveToSyncCloudRemovedRefusesAFolderBackInICloud() async throws {
+        let world = try OneWayDiskWorld()
+        defer { world.remove() }
+        let (_, stale) = try await deletedInICloud(world)
+        try run.write(world, .iCloud, "Old/a.pdf", "a")
+        #expect(throws: OneWaySyncFolderRemovalRefusal.notGone("Old")) {
+            try OneWaySyncAnswers.moveFolderToRemoved("Old", look: stale, writer: try world.writer())
+        }
+        #expect(world.read(.dropbox, "Old/a.pdf") == "a")
+        #expect(try world.writer().removed.items().isEmpty)
+    }
+
+    /// Back under a new name: a fresh look finds it renamed, not gone, though nothing is at its
+    /// old name.
+    @Test func moveToSyncCloudRemovedRefusesAFolderAFreshLookFindsRenamed() async throws {
+        let world = try OneWayDiskWorld()
+        defer { world.remove() }
+        try run.write(world, .iCloud, "Old/a.pdf", "a")
+        let sync = try Sync(world: world, folders: ["Old"])
+        try await sync.run()
+        try run.move(world, .iCloud, "Old", "Older")
+        let look = sync.look()
+        try #require(look.plan.waits.map(\.reason) == [.syncedFolderRenamedInICloud(to: "Older")])
+        #expect(throws: OneWaySyncFolderRemovalRefusal.notGone("Old")) {
+            try OneWaySyncAnswers.moveFolderToRemoved("Old", look: look, writer: try world.writer())
+        }
+        #expect(world.read(.dropbox, "Old/a.pdf") == "a")
+    }
+
+    /// iCloud's parent unreadable: whether the folder is gone isn't known, and unknown is not gone.
+    @Test func moveToSyncCloudRemovedRefusesWhenICloudCantBeRead() async throws {
+        let world = try OneWayDiskWorld()
+        defer { world.remove() }
+        let (_, look) = try await deletedInICloud(world)
+        let writer = try world.writer()
+        try #require(chmod(world.iCloud.path, 0) == 0)
+        defer { chmod(world.iCloud.path, 0o755) }
+        #expect(throws: OneWaySyncFolderRemovalRefusal.iCloudUnreadable("Old")) {
+            try OneWaySyncAnswers.moveFolderToRemoved("Old", look: look, writer: writer)
+        }
+        chmod(world.iCloud.path, 0o755)
+        #expect(world.read(.dropbox, "Old/a.pdf") == "a")
+        #expect(try world.writer().removed.items().isEmpty)
     }
 
     @Test func reverseInICloudUndoesARenameAndBringsBackADeletion() async throws {

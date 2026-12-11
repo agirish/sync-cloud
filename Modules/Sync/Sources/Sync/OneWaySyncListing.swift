@@ -87,10 +87,28 @@ public struct OneWaySyncListing: Equatable, Sendable {
     /// matched or acted on, and nothing anywhere is called gone, on either side, while any are
     /// listed.
     public var incompleteFolders: Set<String>
+    /// iCloud packages in the synced folders that iCloud offloaded from this Mac: their size can't
+    /// be read without downloading them, so they aren't in `items`. Each waits on its own, and so
+    /// does whatever a record or Dropbox holds at its path or under its ID; everything else in its
+    /// folder syncs, and removals elsewhere go ahead.
+    public var offloadedPackages: [OneWaySyncOffloadedPackage]
 
-    public init(items: [OneWaySyncItem], incompleteFolders: Set<String> = []) {
+    public init(items: [OneWaySyncItem], incompleteFolders: Set<String> = [], offloadedPackages: [OneWaySyncOffloadedPackage] = []) {
         self.items = items
         self.incompleteFolders = incompleteFolders
+        self.offloadedPackages = offloadedPackages
+    }
+}
+
+/// An iCloud package the lister found offloaded and didn't read, with the document ID it has, if
+/// any, so a record of it is held under a new name too.
+public struct OneWaySyncOffloadedPackage: Equatable, Sendable {
+    public var path: String
+    public var documentID: UInt64?
+
+    public init(path: String, documentID: UInt64? = nil) {
+        self.path = path
+        self.documentID = documentID
     }
 }
 

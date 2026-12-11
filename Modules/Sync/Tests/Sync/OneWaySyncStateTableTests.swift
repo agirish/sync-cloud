@@ -296,6 +296,42 @@ import Testing
         #expect(world.plan().goneSince.isEmpty)
     }
 
+    /// An offloaded iCloud package (an old Keynote file) can't be read without downloading it, so
+    /// it waits alone: its own removal is held, and every other one, in its folder or another,
+    /// goes ahead.
+    @Test func anOffloadedPackageHoldsOnlyItsOwnRemoval() {
+        // The package sorts first, so a plan that stopped at it would show.
+        let deck = "Finance/Deck.key", legal = "Legal/l.pdf"
+        var world = OneWayWorld(folders: ["Finance", "Legal"], files: [deck, Self.a, legal])
+        for path in [deck, Self.a, legal] {
+            world.delete(.iCloud, path)
+            world.setGoneSince(path, OneWayWorld.t0)
+        }
+        world.iCloudOffloaded = [OneWaySyncOffloadedPackage(path: deck, documentID: 1)]
+        let plan = world.plan()
+        #expect(plan.notFullyListed.isEmpty)
+        #expect(plan.actions == [Self.removedAction, .moveToRemoved(dropboxPath: legal, cause: .deletedInICloud)])
+        // Now lists it as a file that couldn't be read, and its clock is kept.
+        #expect(plan.waits == [OneWaySyncWait(subject: .file(iCloudPath: deck, dropboxPath: deck), reason: .contentsNotRead)])
+        #expect(plan.goneSince[1] == Int64(OneWayWorld.t0.timeIntervalSince1970))
+        #expect(plan.dropboxOnly.isEmpty)
+    }
+
+    /// Renamed and then offloaded: held under its ID, and an unrecorded Dropbox file inside its
+    /// path is neither removed nor listed as Dropbox's own.
+    @Test func anOffloadedPackageIsHeldUnderANewNameAndAtItsPath() {
+        let deck = "Finance/Deck.key"
+        var world = OneWayWorld(files: [deck, Self.a])
+        world.delete(.iCloud, deck)
+        world.setGoneSince(deck, OneWayWorld.t0)
+        world.iCloudOffloaded = [OneWaySyncOffloadedPackage(path: "Finance/Old Deck.key", documentID: 1)]
+        world.add(.dropbox, OneWayWorld.file("Finance/Old Deck.key/Index.zip", id: 77, hash: "i"))
+        let plan = world.plan()
+        #expect(plan.actions.isEmpty)
+        #expect(plan.dropboxOnly.isEmpty)
+        #expect(plan.waits == [OneWaySyncWait(subject: .file(iCloudPath: "Finance/Old Deck.key", dropboxPath: deck), reason: .contentsNotRead)])
+    }
+
     @Test func reappearingBeforeRemovalIsNoChange() {
         var world = OneWayWorld(files: [Self.a])
         world.setGoneSince(Self.a, OneWayWorld.t0)

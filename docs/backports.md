@@ -16745,3 +16745,21 @@ for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s perFile=%s parentFirst=%
 |---|---|---|
 | `v6.x` / `v5.x` | Per-file bulk undo, the guard on two handlers, the stray parent folder, the missing outcome line | RECORDED — not owed |
 | `v4.x` / `v3.x` / `v2.x` | Per-file bulk undo, the stray parent folder, the missing outcome line; no landing, so no guard to add | RECORDED — not owed |
+
+## One-way sync: an offloaded package waits alone, a stale Removed answer refused, Stop during a download — main only, not owed
+
+2026-12-11 (FR60.3, FR60.4). One iCloud package offloaded from this Mac marked its synced folder
+not fully listed, which held every removal in every folder for as long as it stayed offloaded; it
+now waits alone, with what is at or under its path. *Move to SyncCloud Removed* now checks, just
+before it moves, that iCloud's folder is still gone, and refuses when it is back or can't be read.
+Stop now ends the wait for a file downloading to be hashed, which could run 10 minutes.
+
+```sh
+for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s oneWay=%s\n' $l \
+  "$(git ls-tree -r --name-only origin/$l -- Modules/Sync/Sources/Sync/OneWaySyncLister.swift | wc -l | tr -d ' ')"; done
+# measured 2026-12-11: main oneWay=1; every maintenance line oneWay=0
+```
+
+| Line | Carries | Status |
+|---|---|---|
+| `v6.x` / `v5.x` / `v4.x` / `v3.x` / `v2.x` | No one-way sync | CLOSED — does not apply |

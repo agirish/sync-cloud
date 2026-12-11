@@ -55,6 +55,8 @@ public struct OneWaySyncSideListing: Equatable, Sendable {
 ///   an ID found there means the file was moved into it, which counts as a move out.
 /// - A synced folder holding a folder still cloud-only (iCloud hasn't listed it here) is
 ///   incomplete: nothing in it is decided, and nothing anywhere is called gone.
+/// - An iCloud package offloaded from this Mac is listed apart, in `offloadedPackages`, and waits
+///   alone: to the sync a package is one file, so it hides nothing else from the listing.
 /// - Finder's and Dropbox's own files, Office lock files and SyncCloud's temporary names are
 ///   never listed.
 public struct OneWaySyncLister: Sendable {
@@ -65,6 +67,9 @@ public struct OneWaySyncLister: Sendable {
     /// `ubiquitousItemIsShared`.
     public var isShared: @Sendable (URL) -> Bool = OneWaySyncLister.reportsShared
     public var isCancelled: @Sendable () -> Bool = { false }
+    /// Whether the item is offloaded (dataless), from its `lstat` flags. A test's way in; the real
+    /// one reads the flags.
+    var isDataless: @Sendable (_ url: URL, _ flags: UInt32) -> Bool = { MaterializationStatus.isDataless(flags: $1) }
 
     public init(side: OneWaySyncSide, parent: URL) {
         self.side = side
@@ -99,6 +104,7 @@ public struct OneWaySyncLister: Sendable {
         var skipped: [OneWaySyncSkippedItem] = []
         var shared: [String] = []
         var parked: [String] = []
+        var offloaded: [OneWaySyncOffloadedPackage] = []
         var incomplete = Set<String>()
         let syncedKeys = Set(syncedFolders.map(side.nameKey))
         let alsoKeys = Set(alsoInside.map(side.nameKey))
@@ -114,25 +120,30 @@ public struct OneWaySyncLister: Sendable {
             items.append(folderItem(name, info: info, excluded: isSharedFolder || managed))
             let key = side.nameKey(name)
             guard !managed else { continue }
-            if MaterializationStatus.isDataless(flags: info.st_flags) {
+            if isDataless(url, info.st_flags) {
                 if syncedKeys.contains(key) { incomplete.insert(name) }
             } else if syncedKeys.contains(key) {
-                if !walk(name, excluded: isSharedFolder, into: &items, skipped: &skipped, parked: &parked) { incomplete.insert(name) }
+                if !walk(name, excluded: isSharedFolder, into: &items, skipped: &skipped, parked: &parked, offloaded: &offloaded) {
+                    incomplete.insert(name)
+                }
             } else if alsoKeys.contains(key) {
                 var ignored: [OneWaySyncSkippedItem] = []
                 var ignoredParked: [String] = []
-                _ = walk(name, excluded: true, into: &items, skipped: &ignored, parked: &ignoredParked)
+                var ignoredOffloaded: [OneWaySyncOffloadedPackage] = []
+                _ = walk(name, excluded: true, into: &items, skipped: &ignored, parked: &ignoredParked, offloaded: &ignoredOffloaded)
             }
         }
         return OneWaySyncSideListing(
-            listing: OneWaySyncListing(items: items, incompleteFolders: incomplete), skipped: skipped, sharedFolders: shared.sorted(),
-            parked: side == .dropbox ? parked.sorted() : [])
+            listing: OneWaySyncListing(items: items, incompleteFolders: incomplete, offloadedPackages: offloaded), skipped: skipped,
+            sharedFolders: shared.sorted(), parked: side == .dropbox ? parked.sorted() : [])
     }
 
-    /// Lists `relative`'s contents into `items`. False when the folder couldn't be read whole: a
-    /// read failed, a folder below is still cloud-only, or the pass was cancelled.
+    /// Lists `relative`'s contents into `items`, and iCloud's offloaded packages into `offloaded`.
+    /// False when the folder couldn't be read whole: a read failed, a folder below is still
+    /// cloud-only, Dropbox holds an offloaded package, or the pass was cancelled.
     private func walk(_ relative: String, excluded: Bool, into items: inout [OneWaySyncItem],
-                      skipped: inout [OneWaySyncSkippedItem], parked: inout [String]) -> Bool {
+                      skipped: inout [OneWaySyncSkippedItem], parked: inout [String],
+                      offloaded: inout [OneWaySyncOffloadedPackage]) -> Bool {
         var complete = true
         var pending = [(relative, excluded)]
         while let (folder, folderExcluded) = pending.popLast() {
@@ -159,9 +170,18 @@ public struct OneWaySyncLister: Sendable {
                 switch info.st_mode & S_IFMT {
                 case S_IFLNK:
                     if !folderExcluded { skipped.append(OneWaySyncSkippedItem(path: path, reason: "a symlink")) }
-                case S_IFDIR where isPackage(url) && MaterializationStatus.isDataless(flags: info.st_flags):
-                    // An offloaded package: its size can't be read without reading inside it.
-                    if !folderExcluded { complete = false }
+                case S_IFDIR where isPackage(url) && isDataless(url, info.st_flags):
+                    // An offloaded package: its size can't be read without reading inside it. In
+                    // iCloud it waits alone; Dropbox keeps every file on this Mac, so one there
+                    // leaves the folder not fully listed.
+                    guard !folderExcluded else { continue }
+                    if side == .iCloud {
+                        let id = (try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.documentIdentifierKey]))?
+                            .documentIdentifier.flatMap { $0 > 0 ? UInt64($0) : nil }
+                        offloaded.append(OneWaySyncOffloadedPackage(path: path, documentID: id))
+                    } else {
+                        complete = false
+                    }
                 case S_IFDIR where isPackage(url):
                     if Self.liveLibraryExtensions.contains((name as NSString).pathExtension.lowercased()) {
                         if !folderExcluded { skipped.append(OneWaySyncSkippedItem(path: path, reason: "a live library")) }
@@ -183,7 +203,7 @@ public struct OneWaySyncLister: Sendable {
                     // A folder iCloud hasn't listed here yet: reading it would download its listing,
                     // and until then what it holds is unknown.
                     // Never read, even outside the sync.
-                    if MaterializationStatus.isDataless(flags: info.st_flags) {
+                    if isDataless(url, info.st_flags) {
                         if !folderExcluded { complete = false }
                         items.append(folderItem(path, info: info, excluded: folderExcluded))
                         continue
@@ -242,13 +262,21 @@ public struct OneWaySyncLister: Sendable {
 
 /// The contents hash the record keeps: SHA-256 of a file's bytes, read 4 MB at a time, or for a
 /// package, of each file inside it in path order with its relative path. Nil when it can't be
-/// read whole, or an offloaded file would have to download and `download` is false.
+/// read whole, an offloaded file would have to download and `download` is false, or `isCancelled`
+/// (Stop) turned true, while it downloaded too.
 public enum OneWaySyncContents {
     public static func hash(at path: String, download: Bool = false, deadline: TimeInterval = 10 * 60,
-                            isCancelled: @Sendable () -> Bool = { false }) -> String? {
+                            isCancelled: @escaping @Sendable () -> Bool = { false }) -> String? {
+        hash(at: path, download: download, deadline: deadline, isCancelled: isCancelled,
+             isCloudOnly: { MaterializationStatus.isCloudOnly(atPath: $0) })
+    }
+
+    /// `isCloudOnly` is a test's way in: no test can offload a file.
+    static func hash(at path: String, download: Bool, deadline: TimeInterval, isCancelled: @escaping @Sendable () -> Bool,
+                     isCloudOnly: (String) -> Bool) -> String? {
         guard let kind = OneWaySyncDisk.kind(at: path), kind != .symlink else { return nil }
         let url = URL(fileURLWithPath: path)
-        let dataless = MaterializationStatus.isCloudOnly(atPath: path)
+        let dataless = isCloudOnly(path)
         if dataless && !download { return nil }
         func read() -> String? {
             var hasher = SHA256()
@@ -270,8 +298,9 @@ public enum OneWaySyncContents {
             return hasher.finalize().map { String(format: "%02x", $0) }.joined()
         }
         guard dataless else { return read() }
-        // Downloaded inside a coordinated read, only to compare, then offloaded again.
-        let result = try? OneWaySyncDisk.coordinatedRead(url, deadline: deadline) { _ in read() }
+        // Downloaded inside a coordinated read, only to compare, then offloaded again. Stop gives
+        // up the wait for the download at once.
+        let result = try? OneWaySyncDisk.coordinatedRead(url, deadline: deadline, isCancelled: isCancelled) { _ in read() }
         try? FileManager.default.evictUbiquitousItem(at: url)
         return result ?? nil
     }

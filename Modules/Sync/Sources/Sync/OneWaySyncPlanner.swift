@@ -319,6 +319,10 @@ private struct PlanBuilder {
     var heldDropbox = Set<String>()
     /// Synced folder names (Dropbox key, which also covers iCloud's) not fully listed.
     var incomplete = Set<String>()
+    /// iCloud's offloaded packages, by Dropbox key (which also covers iCloud's), and their IDs:
+    /// each holds what is at or below its path on either side, and the record of its ID.
+    var offloaded = Set<String>()
+    var offloadedIDs = Set<UInt64>()
     /// Synced folders on their first run, by Dropbox key.
     var firstRun = Set<String>()
     /// Synced folder record keys by Dropbox name key.
@@ -359,8 +363,11 @@ private struct PlanBuilder {
             }
         }
         incomplete = Set((pass.iCloud.incompleteFolders.union(pass.dropbox.incompleteFolders)).map { dKey($0) })
+        offloaded = Set(pass.iCloud.offloadedPackages.map { dKey($0.path) })
+        offloadedIDs = Set(pass.iCloud.offloadedPackages.compactMap(\.documentID))
 
         planSyncedFolders()
+        planOffloadedPackages()
         planSubfolderMoves()
         for file in record.files.sorted(by: { ($0.iCloudPath, $0.key) < ($1.iCloudPath, $1.key) }) {
             planRecordedFile(file)
@@ -401,12 +408,38 @@ private struct PlanBuilder {
 
     func isHeld(iCloudPath path: String) -> Bool {
         let top = OneWaySyncPath.top(path)
-        return heldICloud.contains(iKey(top)) || incomplete.contains(dKey(top))
+        return heldICloud.contains(iKey(top)) || incomplete.contains(dKey(top)) || isOffloaded(path)
     }
 
     func isHeld(dropboxPath path: String) -> Bool {
         let top = OneWaySyncPath.top(path)
-        return heldDropbox.contains(dKey(top)) || incomplete.contains(dKey(top))
+        return heldDropbox.contains(dKey(top)) || incomplete.contains(dKey(top)) || isOffloaded(path)
+    }
+
+    /// Whether `path`, on either side, is one of iCloud's offloaded packages or inside one.
+    func isOffloaded(_ path: String) -> Bool {
+        guard !offloaded.isEmpty else { return false }
+        var prefix = ""
+        for part in OneWaySyncPath.components(dKey(path)) {
+            prefix = OneWaySyncPath.join(prefix, part)
+            if offloaded.contains(prefix) { return true }
+        }
+        return false
+    }
+
+    /// Each offloaded iCloud package waits, as a file whose contents weren't read, until it is on
+    /// this Mac again: Now lists it, and the record of it stays as it is. Not in a folder that
+    /// waits as a whole already.
+    mutating func planOffloadedPackages() {
+        for package in pass.iCloud.offloadedPackages {
+            let top = OneWaySyncPath.top(package.path)
+            guard !heldICloud.contains(iKey(top)), !incomplete.contains(dKey(top)) else { continue }
+            let recorded = record.files.first { file in
+                (package.documentID != nil && file.iCloudID == package.documentID)
+                    || iKey(matches.iCloud.followingFolders(file.iCloudPath)) == iKey(package.path)
+            }
+            waits.append(OneWaySyncWait(subject: .file(iCloudPath: package.path, dropboxPath: recorded?.dropboxPath), reason: .contentsNotRead))
+        }
     }
 
     func isFirstRun(_ path: String) -> Bool { firstRun.contains(dKey(OneWaySyncPath.top(path))) }
@@ -548,9 +581,13 @@ private struct PlanBuilder {
         let firstOp = ops.count
         defer { for index in firstOp..<ops.count { ops[index].record = file.key } }
 
+        // An offloaded package is held where it is now: under its ID, or at its path below a
+        // folder renamed in iCloud.
         let held = isHeld(iCloudPath: file.iCloudPath) || isHeld(dropboxPath: file.dropboxPath)
             || iMatch.item.map { isHeld(iCloudPath: $0.path) } == true
             || dMatch.item.map { isHeld(dropboxPath: $0.path) } == true
+            || file.iCloudID.map(offloadedIDs.contains) == true
+            || isOffloaded(matches.iCloud.followingFolders(file.iCloudPath))
         if case .gone = iMatch {
             // The deletion clock starts at the first complete check that finds the file gone. A
             // pass that decides nothing about it keeps the clock as it was; a start in the future

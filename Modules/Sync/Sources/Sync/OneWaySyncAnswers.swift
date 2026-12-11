@@ -26,6 +26,23 @@ public struct OneWaySyncVersions: Equatable, Sendable {
     public var canCopyDropboxsIntoICloud: Bool { dropbox != nil && (iCloud?.isDownloaded ?? true) }
 }
 
+/// Why *Move to SyncCloud Removed* moved nothing for a synced folder: it isn't known to be gone
+/// from iCloud any more.
+public enum OneWaySyncFolderRemovalRefusal: Error, Equatable, LocalizedError {
+    /// iCloud has something at the folder's name again, or a fresh look no longer finds it moved
+    /// or deleted.
+    case notGone(String)
+    /// iCloud's parent couldn't be read, so whether the folder is gone isn't known.
+    case iCloudUnreadable(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .notGone(let name): return "\(name) isn’t gone from iCloud now, so its Dropbox copy stays"
+        case .iCloudUnreadable(let name): return "iCloud couldn’t be read to check that \(name) is still gone, so nothing moved"
+        }
+    }
+}
+
 /// One removal or replacement waiting on the removal limit, as *Review…* lists it.
 public struct OneWaySyncPendingRemoval: Equatable, Sendable, Identifiable {
     public enum Kind: Equatable, Sendable {
@@ -270,10 +287,19 @@ public enum OneWaySyncAnswers {
     /// *Move to SyncCloud Removed* for a synced folder moved or deleted in iCloud: every synced
     /// file in Dropbox's copy goes there, and the folder's record with them. The folder itself
     /// stays while it holds files only in Dropbox; emptied, it goes.
-    public static func moveFolderToRemoved(_ name: String, look: OneWaySyncLook, writer: OneWaySyncWriter) -> (OneWaySyncRecord, failed: [String]) {
+    ///
+    /// Throws `OneWaySyncFolderRemovalRefusal`, moving nothing, unless the folder is still gone:
+    /// `look` still finds it moved or deleted, and iCloud's parent, read just before the move,
+    /// has nothing at its name. A parent that can't be read counts as not knowing, not as gone.
+    public static func moveFolderToRemoved(_ name: String, look: OneWaySyncLook, writer: OneWaySyncWriter) throws -> (OneWaySyncRecord, failed: [String]) {
         let key = OneWaySyncSide.dropbox.nameKey
         var record = look.pass.record
         guard let folder = record.syncedFolders.first(where: { key($0.iCloudPath) == key(name) }) else { return (record, []) }
+        let stillGone = look.plan.waits.contains {
+            $0.subject == .folder(folder.iCloudPath) && $0.reason == .syncedFolderMovedOrDeletedInICloud
+        }
+        guard stillGone else { throw OneWaySyncFolderRemovalRefusal.notGone(folder.iCloudPath) }
+        try checkGoneFromICloud(folder.iCloudPath, iCloudParent: writer.places.iCloudParent)
         var failed: [String] = []
         for file in record.files where key(OneWaySyncPath.top(file.dropboxPath)) == key(folder.dropboxPath) {
             guard let d = look.plan.matches.dropbox.files[file.key]?.item else { continue }
@@ -293,6 +319,20 @@ public enum OneWaySyncAnswers {
             if let url = try? OneWaySyncDisk.url(folder.dropboxPath, in: writer.places.dropboxParent) { removeEmptyFolders(url) }
         }
         return (record, failed)
+    }
+
+    /// Throws unless iCloud's parent reads, and holds nothing at `name`.
+    static func checkGoneFromICloud(_ name: String, iCloudParent: URL) throws {
+        let parent = URL(fileURLWithPath: OneWaySyncDisk.canonicalPath(iCloudParent), isDirectory: true)
+        guard (try? FileManager.default.contentsOfDirectory(atPath: parent.path)) != nil,
+              let url = try? OneWaySyncDisk.url(name, in: parent) else {
+            throw OneWaySyncFolderRemovalRefusal.iCloudUnreadable(name)
+        }
+        var info = stat()
+        // errno read at once, before anything else can set it.
+        let status = lstat(url.path, &info), code = errno
+        if status == 0 { throw OneWaySyncFolderRemovalRefusal.notGone(name) }
+        guard code == ENOENT else { throw OneWaySyncFolderRemovalRefusal.iCloudUnreadable(name) }
     }
 
     /// Removes `url` and the folders inside it that hold nothing but empty folders and Finder's

@@ -401,8 +401,11 @@ public enum OneWaySyncDisk {
     /// Runs `body` inside a coordinated read of `url`, giving up once `deadline` passes before the
     /// read is granted: another process writing it, or iCloud still downloading it. A read
     /// without options asks other writers to save first, and downloads an offloaded iCloud file.
-    public static func coordinatedRead<T>(_ url: URL, deadline: TimeInterval, _ body: (URL) throws -> T) throws -> T {
-        let session = Coordination(deadline: deadline)
+    /// `isCancelled` (Stop) gives up the wait too, throwing `CancellationError`, within
+    /// `Coordination.stopCheckInterval`; a download already under way is left to iCloud.
+    public static func coordinatedRead<T>(_ url: URL, deadline: TimeInterval, isCancelled: (@Sendable () -> Bool)? = nil,
+                                          _ body: (URL) throws -> T) throws -> T {
+        let session = Coordination(deadline: deadline, isCancelled: isCancelled)
         defer { session.end() }
         var result: Result<T, Error>?
         var error: NSError?
@@ -424,17 +427,36 @@ public enum OneWaySyncDisk {
         return try session.finish(result, error, url.path)
     }
 
-    /// One coordinated access with a deadline. The coordinator is cancelled if the deadline passes
-    /// before access is granted; once granted, the body runs to the end, since cancelling then
-    /// would cut nothing short.
+    /// One coordinated access with a deadline. The coordinator is cancelled if the deadline passes,
+    /// or `isCancelled` turns true, before access is granted; once granted, the body runs to the
+    /// end, since cancelling then would cut nothing short.
     private final class Coordination: @unchecked Sendable {
+        /// How often a wait checks `isCancelled`.
+        static let stopCheckInterval: DispatchTimeInterval = .milliseconds(200)
+
         let coordinator = NSFileCoordinator(filePresenter: nil)
         private let lock = NSLock()
         private var entered = false
         private var cancelled = false
+        private var stopped = false
         private var timer: DispatchWorkItem?
+        private var stopCheck: DispatchSourceTimer?
 
-        init(deadline: TimeInterval) {
+        init(deadline: TimeInterval, isCancelled: (@Sendable () -> Bool)? = nil) {
+            if let isCancelled {
+                let check = DispatchSource.makeTimerSource(queue: .global(qos: .userInitiated))
+                check.schedule(deadline: .now() + Self.stopCheckInterval, repeating: Self.stopCheckInterval)
+                check.setEventHandler { [weak self] in
+                    guard let self, isCancelled() else { return }
+                    lock.lock(); defer { lock.unlock() }
+                    guard !entered, !cancelled else { return }
+                    cancelled = true
+                    stopped = true
+                    coordinator.cancel()
+                }
+                stopCheck = check
+                check.resume()
+            }
             // Weak: a cancelled work item keeps its block until its time comes, which for a
             // download is minutes.
             let timer = DispatchWorkItem { [weak self] in
@@ -448,18 +470,24 @@ public enum OneWaySyncDisk {
             DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + deadline, execute: timer)
         }
 
-        /// Whether the body may run: false once the deadline has cancelled the access.
+        /// Whether the body may run: false once the deadline, or Stop, has cancelled the access.
         func enter() -> Bool {
             lock.lock(); defer { lock.unlock() }
             entered = true
             return !cancelled
         }
 
-        func end() { timer?.cancel(); timer = nil }
+        func end() {
+            timer?.cancel()
+            timer = nil
+            stopCheck?.cancel()
+            stopCheck = nil
+        }
 
         func finish<T>(_ result: Result<T, Error>?, _ error: NSError?, _ path: String) throws -> T {
             if let result { return try result.get() }
-            lock.lock(); let timedOut = cancelled; lock.unlock()
+            lock.lock(); let timedOut = cancelled, wasStopped = stopped; lock.unlock()
+            if wasStopped { throw CancellationError() }
             // A real error is reported as itself, even if the deadline passed as it arrived.
             if let error, !(error.domain == NSCocoaErrorDomain && error.code == NSUserCancelledError) {
                 let underlying = (error.userInfo[NSUnderlyingErrorKey] as? NSError)?.code

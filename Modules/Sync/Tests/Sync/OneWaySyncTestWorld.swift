@@ -18,6 +18,7 @@ struct OneWayWorld {
     var dropbox: [OneWaySyncItem] = []
     var iCloudIncomplete: Set<String> = []
     var dropboxIncomplete: Set<String> = []
+    var iCloudOffloaded: [OneWaySyncOffloadedPackage] = []
 
     init(folders: [String] = ["Finance"], subfolders: [String] = [], files: [String] = [], firstRun: Bool = false) {
         record = OneWaySyncRecord(
@@ -119,7 +120,7 @@ struct OneWayWorld {
     ) -> OneWaySyncPass {
         OneWaySyncPass(
             record: record,
-            iCloud: OneWaySyncListing(items: iCloud, incompleteFolders: iCloudIncomplete),
+            iCloud: OneWaySyncListing(items: iCloud, incompleteFolders: iCloudIncomplete, offloadedPackages: iCloudOffloaded),
             dropbox: OneWaySyncListing(items: dropbox, incompleteFolders: dropboxIncomplete),
             settings: settings, window: window, confirmed: confirmed, now: now)
     }
