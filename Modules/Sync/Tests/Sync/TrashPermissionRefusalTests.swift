@@ -403,8 +403,8 @@ import Testing
         #expect(fm.virtualDisk["/dst/data.bin"]?.attributes?[FileAttributeKey.size] as? Int == 100)
     }
 
-    /// The retry declines a busy source, which is not a permission refusal, so a move that hits a
-    /// transient error runs its ordinary cleanup.
+    /// The retry declines a busy source, which is not a permission refusal: the move that hit it
+    /// reverts instead (`MoveRenameRefusalTests`).
     @Test func theSourceCleanupRetryDeclinesAnythingButAPermissionRefusal() {
         let fm = MockFileManager()
         fm.virtualDisk["/src/a.pdf"] = MockFileManager.FileStub(

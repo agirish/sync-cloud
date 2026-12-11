@@ -148,14 +148,23 @@ extension String {
     /// `directories.contains { hasPrefix($0 + "/") }` but O(path depth) instead of O(set size),
     /// so selection pruning stays linear-ish over large selections.
     func isInsideDirectory(anyOf directories: Set<String>) -> Bool {
-        guard !directories.isEmpty else { return false }
+        enclosingDirectory(in: directories) != nil
+    }
+
+    /// The member of `directories` this path lies inside (``isInsideDirectory(anyOf:)``), the
+    /// shallowest when several enclose it; nil when none does.
+    ///
+    /// The member as the set spells it, not this path's prefix: `String` equality is canonical,
+    /// so an NFD member matches an NFC prefix, and the caller needs the spelling it put in.
+    func enclosingDirectory(in directories: Set<String>) -> String? {
+        guard !directories.isEmpty else { return nil }
         var searchStart = startIndex
         while let slash = self[searchStart...].firstIndex(of: "/") {
-            if directories.contains(String(self[..<slash])) {
-                return true
+            if let member = directories.firstIndex(of: String(self[..<slash])) {
+                return directories[member]
             }
             searchStart = index(after: slash)
         }
-        return false
+        return nil
     }
 }

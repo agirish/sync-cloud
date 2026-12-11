@@ -16696,3 +16696,27 @@ for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s reads=%s concurrentQueue
 |---|---|---|
 | `v6.x` / `v5.x` | The concurrent queue, so a busy pool can call a healthy folder unanswered, and 64 dead listings stop every deadline | RECORDED — not owed |
 | `v4.x` / `v3.x` / `v2.x` | No `DatalessFolderReads` | CLOSED — does not apply |
+
+## A refused move never deletes its original, and delete pruning in one pass — main only, recorded, not owed
+
+2026-12-11 (FR60.1, FR60.11). A move whose rename failed for any reason, a permission refusal or
+an item in use included, fell back to copy, Trash, then a permanent `removeItem` of the original:
+a same-volume move Finder would refuse emptied the original folder for good. Only EXDEV now takes
+the copy path; every other rename error fails the move with nothing changed. A cross-volume move
+whose original the Trash refuses (in use, or for permission past the retry) is reverted instead. Separately,
+`deleteItems` pruned nested paths with a scan of the kept set per path, quadratic on the main
+actor (10,000 paths: 73.7 s), now one lookup per prefix.
+
+```sh
+for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s catchAll=%s quadratic=%s\n' $l \
+  "$(git show origin/$l:Modules/Sync/Sources/Sync/FileOperations+Primitives.swift | grep -A1 -E 'keepingNameOf: sourceURL, fileManager: fileManager\)$|moveItem\(at: sourceURL, to: destinationURL\)$' | grep -c '} catch {$')" \
+  "$(git show origin/$l:Modules/Sync/Sources/Sync/FileOperations.swift | grep -c 'acceptedPaths.first(where:')"; done
+# measured 2026-12-11, before this landed:
+# main / v6.x / v5.x / v4.x  catchAll=1 quadratic=1
+# v3.x / v2.x                catchAll=1 quadratic=0
+```
+
+| Line | Carries | Status |
+|---|---|---|
+| `v6.x` / `v5.x` / `v4.x` | The catch-all move fallback that can permanently remove a refused original, and the quadratic pruning | RECORDED — not owed |
+| `v3.x` / `v2.x` | The catch-all move fallback; pruning already linear | RECORDED — not owed |

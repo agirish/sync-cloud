@@ -496,9 +496,12 @@ extension FileSyncManager {
         do {
             if crossVolume { throw POSIXError(.EXDEV) }
             try land(sourceURL, at: destinationURL, keepingNameOf: sourceURL, fileManager: fileManager)
-        } catch {
-            // Cross-volume (EXDEV) or a failed rename: stage into a temp beside the destination, so
-            // on its volume, then rename into place, so no half-written file ever lands.
+        } catch let renameError where isCrossDeviceRenameFailure(renameError) {
+            // Cross-volume only: stage into a temp beside the destination, so on its volume, then
+            // rename into place, so no half-written file ever lands. Any other rename failure
+            // (permission, in use, name taken, source gone) leaves the `do` above with the source
+            // untouched and nothing at the destination, as Finder refuses it: copying and then
+            // removing the original would turn a refusal into a deletion.
             let targetDirectory = destinationURL.deletingLastPathComponent()
             let tempURL = targetDirectory.appendingPathComponent(".tmp_\(UUID().uuidString)")
 
@@ -519,6 +522,18 @@ extension FileSyncManager {
                 if !FileSyncManager.retriedSourceCleanupTrash(
                     sourceURL, after: error, fileManager: fileManager,
                     context: "Cross-volume move") {
+                    // **An original the Trash refuses for now is never removed.** Busy (something
+                    // may be writing it, so the copy may already be stale) or refused even after
+                    // the retry above: a later try could still trash it. Only a volume with no
+                    // Trash goes on to the removal. The move fails, reverted: this operation's own
+                    // copy goes, the original stays.
+                    if isTransientTrashFailure(error) {
+                        let reverted = (try? fileManager.removeItem(at: destinationURL)) != nil
+                        Logger.shared.warning(reverted
+                            ? "Cross-volume move of \(sourceURL.path) reverted: the original could not be moved to the Trash (in use or refused), so it was left in place and the copy at \(destinationURL.path) was removed — \(trashFailureDiagnosis(error))"
+                            : "Cross-volume move of \(sourceURL.path) failed: the original could not be moved to the Trash (in use or refused), so it was left in place, and the copy at \(destinationURL.path) could not be removed — both remain — \(trashFailureDiagnosis(error))")
+                        throw error
+                    }
                     // Read before the removal: a folder's can stop part-way.
                     let sourceIsFolder = entryKind(at: sourceURL, fileManager: fileManager) == .typeDirectory
                     do {
@@ -569,13 +584,15 @@ extension FileSyncManager {
         defer { if !tempHoldsOnlyCopyOfSource { removeStaging(tempURL, fileManager: fileManager) } }
 
         // Stage the source on the destination's volume. Same volume: a rename consumes it. Cross
-        // volume (decided up front, since `moveItem` there copies and unlinks rather than throwing)
-        // or a failed rename: copy, and remember the original still needs cleaning up.
+        // volume (decided up front, since `moveItem` there copies and unlinks rather than throwing,
+        // or a rename that fails with EXDEV): copy, and remember the original still needs cleaning
+        // up. Any other rename failure throws with the source and the destination untouched, as
+        // the plain move's does.
         var sourceConsumed = true
         do {
             if crossVolume { throw POSIXError(.EXDEV) }
             try fileManager.moveItem(at: sourceURL, to: tempURL)
-        } catch {
+        } catch let stagingError where isCrossDeviceRenameFailure(stagingError) {
             // Unlocked, like the plain move's: no lock to restore.
             try stage(sourceURL, to: tempURL, fileManager: fileManager, observer: observer)
             sourceConsumed = false
@@ -630,7 +647,7 @@ extension FileSyncManager {
         }
 
         // Cross-volume: the source was copied, not consumed, so remove the original now the
-        // destination holds its data. Trash first, then a permanent remove.
+        // destination holds its data. Trash first, a permanent remove if the volume has no Trash.
         if !sourceConsumed {
             do {
                 try fileManager.trashItem(at: sourceURL, resultingItemURL: nil)
@@ -640,6 +657,23 @@ extension FileSyncManager {
                 if !FileSyncManager.retriedSourceCleanupTrash(
                     sourceURL, after: error, fileManager: fileManager,
                     context: "Cross-volume replace") {
+                    // An original the Trash refuses for now is never removed, as in the plain
+                    // cross-volume move: the replace is reverted (`revertReplace` logs a revert
+                    // that fails) and the move fails with the original in place. With no backup
+                    // (the destination went before the install), the copy is removed instead.
+                    if isTransientTrashFailure(error) {
+                        let undone: String
+                        if let backupURL {
+                            revertReplace(destinationURL: destinationURL, from: backupURL, fileManager: fileManager)
+                            undone = "the item it replaced was put back"
+                        } else if (try? fileManager.removeItem(at: destinationURL)) != nil {
+                            undone = "the copy at \(destinationURL.path) was removed"
+                        } else {
+                            undone = "the copy at \(destinationURL.path) could not be removed — both remain"
+                        }
+                        Logger.shared.warning("Cross-volume replace of \(destinationURL.path) reverted: the original at \(sourceURL.path) could not be moved to the Trash (in use or refused), so it was left in place and \(undone) — \(trashFailureDiagnosis(error))")
+                        throw error
+                    }
                     let sourceIsFolder = entryKind(at: sourceURL, fileManager: fileManager) == .typeDirectory
                     do {
                         try fileManager.removeItem(at: sourceURL)
@@ -701,11 +735,33 @@ extension FileSyncManager {
     /// True when `source` and `destination` sit on different volumes, so a move is a copy and a
     /// delete rather than a rename. Asked of each entry's parent (a link lives where its parent
     /// is, not where it points), walking up to the nearest existing folder. False when either side
-    /// can't be asked: `moveItem` is tried first, and a failed rename still takes the staged path.
+    /// can't be asked: `moveItem` is tried first, and a rename that fails with EXDEV still takes
+    /// the staged path (``isCrossDeviceRenameFailure(_:)``).
     nonisolated static func isCrossVolumeMove(from source: URL, to destination: URL) -> Bool {
         guard let from = volumeIdentifier(near: source.deletingLastPathComponent()),
               let to = volumeIdentifier(near: destination.deletingLastPathComponent()) else { return false }
         return !from.isEqual(to)
+    }
+
+    /// Whether a failed rename failed only because its two ends are on different file systems
+    /// (EXDEV, anywhere in the underlying-error chain): the one failure a move answers with a copy
+    /// and a removal of the original.
+    ///
+    /// Nothing else qualifies. EACCES/EPERM is a refusal (a folder that forbids renames, a share
+    /// that denies one), and the copy fallback would delete what the user wasn't allowed to move.
+    /// EBUSY is an item in use, whose newer content the removal could destroy. EEXIST and
+    /// ENOTEMPTY mean the name was taken since the check, ENOENT that the source is gone; EROFS,
+    /// ENOSPC and ENAMETOOLONG fail the copy as they fail the rename. Each is the move's answer.
+    nonisolated static func isCrossDeviceRenameFailure(_ error: Error) -> Bool {
+        // Walked as `isPermissionRefusal` walks: FileManager wraps the POSIX cause in a Cocoa
+        // error. Bounded so a cycle can't spin.
+        var current = error as NSError
+        for _ in 0...4 {
+            if current.domain == NSPOSIXErrorDomain, current.code == Int(EXDEV) { return true }
+            guard let underlying = current.userInfo[NSUnderlyingErrorKey] as? NSError else { return false }
+            current = underlying
+        }
+        return false
     }
 
     private nonisolated static func volumeIdentifier(near url: URL) -> NSObjectProtocol? {

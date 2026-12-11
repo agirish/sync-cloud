@@ -1281,8 +1281,10 @@ extension FileSyncManager {
     /// the original instead of trashing it.
     ///
     /// Returns `true` when the caller must not fall back: the source reached the Trash, or it is
-    /// parked and `removeItem` would hit an empty path. Only for a permission refusal; a busy item
-    /// gets the caller's own retry, as in `deleteItems`.
+    /// parked and `removeItem` would hit an empty path. Only for a permission refusal. When this
+    /// returns `false` for a transient failure, a busy item or a refusal the retry couldn't get
+    /// past (``isTransientTrashFailure(_:)``), nothing is removed: the caller reverts the move and
+    /// throws, leaving the original in place for the user to try again.
     nonisolated static func retriedSourceCleanupTrash(_ sourceURL: URL,
                                                       after refusal: Error,
                                                       fileManager fm: FileManaging,
@@ -1356,11 +1358,37 @@ extension FileSyncManager {
         URL(fileURLWithPath: path).path
     }
 
+    /// `deleteItems`' pruning: the paths to remove, shortest first, with every path inside
+    /// another dropped as `swallowed` beside the kept ancestor that takes it down.
+    ///
+    /// One lookup per prefix of each path against the whole kept set, not a scan of the set per
+    /// path: it runs on the main actor, and the scan is quadratic over a large selection. Kept
+    /// paths never nest (shorter paths come first, so an ancestor is kept before anything inside
+    /// it), so at most one encloses a path, the one a scan would have found.
+    nonisolated static func pruneNestedRemovalPaths(_ paths: [String])
+        -> (kept: [String], swallowed: [(path: String, ancestor: String)]) {
+        let sortedPaths = paths.sorted { $0.count < $1.count }
+        var prunedPaths: [String] = []
+        var acceptedPaths = Set<String>()
+        var swallowed: [(path: String, ancestor: String)] = []
+        for path in sortedPaths {
+            if let ancestor = path.enclosingDirectory(in: acceptedPaths) {
+                swallowed.append((path: path, ancestor: ancestor))
+            } else {
+                prunedPaths.append(path)
+                acceptedPaths.insert(path)
+            }
+        }
+        return (prunedPaths, swallowed)
+    }
+
     /// Moves the given paths to the Trash, falling back to a confirmed permanent delete only on
-    /// Trash-less volumes. Returns the number of items removed (0 when everything failed or a
-    /// permanent delete was declined, short of the batch after a cancel), so callers never report
-    /// a false success. Nested paths pruned in favour of an ancestor count once, via it.
-    @discardableResult
+    /// Trash-less volumes. Returns a ``DeleteOutcome`` saying what happened to each item: trashed,
+    /// permanently deleted, declined or refused by the gate, and whether a Stop cut the batch
+    /// short. Its `removed` is 0 when everything failed or a permanent delete was declined, so
+    /// callers never report a false success. Nested paths pruned in favour of an ancestor count
+    /// once, via it.
+    ///
     /// - Parameter reportsNothingToDo: Whether to raise a banner when none of the paths were still
     ///   on disk. True for the user's own delete, where silence looks like an ignored click. False
     ///   for internal callers (duplicates, the review's trash), which post their own message.
@@ -1386,6 +1414,7 @@ extension FileSyncManager {
     ///   delete takes its progress down, for a run that contains the delete (the merge).
     ///   `activeProgress` is the write lock, the capsule and the ⌘Z gate at once. Named, not
     ///   remembered: restoring whatever was replaced could revive a finished run's lock forever.
+    @discardableResult
     public func deleteItems(at paths: [String], fileManager fm: FileManaging = FileManager.default,
                             reportsNothingToDo: Bool = false,
                             removalGate: (@Sendable ([String]) async -> Set<String>)? = nil,
@@ -1409,18 +1438,7 @@ extension FileSyncManager {
         // gate, and a refusal of it must refuse the ancestor. `swallowed` keeps the (child,
         // ancestor) pairs for that. The shipped duplicate finder never nests groups, but
         // `applyRecommendedDuplicates` is `public` and takes caller-supplied groups.
-        let sortedPaths = paths.sorted { $0.count < $1.count }
-        var prunedPaths: [String] = []
-        var acceptedPaths = Set<String>()
-        var swallowed: [(path: String, ancestor: String)] = []
-        for path in sortedPaths {
-            if let ancestor = acceptedPaths.first(where: { path.isInsideDirectory(anyOf: [$0]) }) {
-                swallowed.append((path: path, ancestor: ancestor))
-            } else {
-                prunedPaths.append(path)
-                acceptedPaths.insert(path)
-            }
-        }
+        let (prunedPaths, swallowed) = Self.pruneNestedRemovalPaths(paths)
         // Keyed on the ancestor, so each gate call can add the children its own targets will take
         // down with them.
         let swallowedByAncestor = Dictionary(grouping: swallowed) {
