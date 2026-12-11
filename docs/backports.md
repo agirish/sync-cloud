@@ -16720,3 +16720,28 @@ for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s catchAll=%s quadratic=%s
 |---|---|---|
 | `v6.x` / `v5.x` / `v4.x` | The catch-all move fallback that can permanently remove a refused original, and the quadratic pruning | RECORDED — not owed |
 | `v3.x` / `v2.x` | The catch-all move fallback; pruning already linear | RECORDED — not owed |
+
+## Undo: a bulk run as one step, the landing guard on every handler — main only, recorded, not owed
+
+2026-12-11 (FR60.2, FR60.10, FR60.12, FR60.13). A bulk Sync run registered one undo per file, so
+undoing 3,000 files was 3,000 queued operations, 3,000 refreshes of both panes and over 6,000 log
+lines; it now registers once per run. The reorganization-landing guard, which stops a ⌘Z racing a
+landing, was on 2 undo handlers; it is on every one whose change a landing reads, with a scan test. A
+refused delete-undo no longer makes the original's parent folder first, and declining a copy
+undo's permanent delete still writes the run's outcome line.
+
+```sh
+for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s perFile=%s parentFirst=%s landing=%s\n' $l \
+  "$(git show origin/$l:Modules/Sync/Sources/Sync/FileSyncManager+BulkSync.swift | grep -c 'let actionName = "Sync \\(diff.relativePath')" \
+  "$(git show origin/$l:Modules/Sync/Sources/Sync/FileSyncManager+Undo.swift | grep -c 'try? fm.createDirectory(at: item.original.deletingLastPathComponent()')" \
+  "$(git ls-tree -r --name-only origin/$l -- Modules/Sync/Sources/Sync/FileSyncManager+Restructure.swift | wc -l | tr -d ' ')"; done
+# measured 2026-12-11, before this landed:
+# main / v6.x        perFile=1 parentFirst=1 landing=1
+# v5.x               perFile=2 parentFirst=1 landing=1
+# v4.x / v3.x / v2.x perFile=2 parentFirst=1 landing=0
+```
+
+| Line | Carries | Status |
+|---|---|---|
+| `v6.x` / `v5.x` | Per-file bulk undo, the guard on two handlers, the stray parent folder, the missing outcome line | RECORDED — not owed |
+| `v4.x` / `v3.x` / `v2.x` | Per-file bulk undo, the stray parent folder, the missing outcome line; no landing, so no guard to add | RECORDED — not owed |

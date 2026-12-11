@@ -1958,8 +1958,7 @@ extension FileSyncManager {
                                      actionName: actionName, fileManager: fm)
             }
             // No `setActionName` here: each registrar above names the step after the `actionName`
-            // it was handed, and both got the same one, so the call would be inert. (Bulk sync
-            // needs one because its per-file registrations carry per-file names.)
+            // it was handed, and both got the same one, so the call would be inert.
             if grouped { undoManager?.endUndoGrouping() }
         }
 

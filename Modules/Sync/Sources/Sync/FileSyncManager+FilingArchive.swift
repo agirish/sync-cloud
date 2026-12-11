@@ -218,6 +218,7 @@ extension FileSyncManager {
     /// stayed where it was (its move-back refused). Registers its own redo.
     func registerRepointUndo(from new: String, to old: String, root: String, intoArchive: Bool) {
         undoManager?.registerUndo(withTarget: self) { target in
+            guard !target.undoReplayBlockedByLanding("Filing account folder") else { return }
             target.registerRepointUndo(from: old, to: new, root: root, intoArchive: !intoArchive)
             // The slot is claimed in a task, not here: after every other action of the same ⌘Z
             // or ⇧⌘Z has claimed its own, whichever order they run in, so the folder has moved.

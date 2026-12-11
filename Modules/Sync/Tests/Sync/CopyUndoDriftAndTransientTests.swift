@@ -248,6 +248,41 @@ import EventsTestSupport
         #expect(promptFired == false)
     }
 
+    // MARK: Declined permanent delete
+
+    /// FR60.13: declining the permanent-delete prompt still ends the run with its summary, so the
+    /// copy it removed before the prompt is on record, and says, at INFO (a user's choice), which
+    /// copy it kept. The Trash refuses only the first copy (`trashErrorOnce`), so the second is
+    /// removed before the prompt.
+    @MainActor
+    @Test func decliningThePermanentDeleteStillWritesTheRunsOutcome() async throws {
+        let log = LogCapture()
+        let manager = makeManager()                                     // declines the prompt
+        let mockFM = MockFileManager()
+        try mockFM.createDirectory(at: URL(fileURLWithPath: "/dst"), withIntermediateDirectories: true)
+        mockFM.virtualDisk["/dst/declined-kept.txt"] = .file(5)
+        mockFM.virtualDisk["/dst/declined-removed.txt"] = .file(6)
+        let actionName = "Copy 2 Items (declined prompt)"
+        await manager.registerCopyUndo(items: [
+            (source: URL(fileURLWithPath: "/src/declined-kept.txt"),
+             destination: URL(fileURLWithPath: "/dst/declined-kept.txt"), overwritten: nil),
+            (source: URL(fileURLWithPath: "/src/declined-removed.txt"),
+             destination: URL(fileURLWithPath: "/dst/declined-removed.txt"), overwritten: nil),
+        ], actionName: actionName, fileManager: mockFM).value
+        mockFM.trashErrorOnce = NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTSUP))   // non-transient
+
+        manager.undoManager?.undo()
+        await waitUntil("undo op drains") { manager.activeFileOperationsCount == 0 }
+
+        #expect(mockFM.virtualDisk["/dst/declined-kept.txt"] != nil, "the user declined to delete it")
+        #expect(mockFM.virtualDisk["/dst/declined-removed.txt"] == nil)
+        let summary = await log.line(containing: "Undo (\(actionName)): removed")
+        #expect(summary?.contains("removed 1 of 2 copied item(s)") == true, "\(summary ?? "no summary line")")
+        #expect(summary?.contains("1 kept (permanent delete declined)") == true, "\(summary ?? "no summary line")")
+        #expect(await log.holds(.info, containing:
+            "Undo (\(actionName)): \"declined-kept.txt\" could not be moved to the Trash and the user declined to delete it permanently"))
+    }
+
     // MARK: Create-folder undo
 
     /// Undoing New Folder on a transiently busy folder doesn't offer the permanent-delete prompt

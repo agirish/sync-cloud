@@ -127,6 +127,7 @@ extension FileSyncManager {
         applyMissingChoices(store.missing)
         invalidateUndoableBanner()
         undoManager?.registerUndo(withTarget: self) { target in
+            guard !target.undoReplayBlockedByLanding(actionName) else { return }
             target.restoreMissingChoices(before, in: store, actionName: actionName)
         }
         undoManager?.setActionName(actionName)
@@ -146,6 +147,7 @@ extension FileSyncManager {
         applyMissingChoices(store.missing)
         invalidateUndoableBanner()
         undoManager?.registerUndo(withTarget: self) { target in
+            guard !target.undoReplayBlockedByLanding(actionName) else { return }
             target.restoreMissingChoices(before, in: store, actionName: actionName)
         }
         undoManager?.setActionName(actionName)

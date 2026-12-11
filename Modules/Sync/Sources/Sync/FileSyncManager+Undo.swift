@@ -777,6 +777,7 @@ extension FileSyncManager {
         invalidateUndoableBanner()
         let confirmPermanentDelete = permanentDeleteConfirmer
         undoManager?.registerUndo(withTarget: self) { target in
+            guard !target.undoReplayBlockedByLanding(actionName) else { return }
             Logger.shared.info("User triggered Undo: \(actionName)")
             let logger = Logger.shared // captured on the main actor; its methods are nonisolated
             let run = UndoRunLog("Undo", actionName)
@@ -800,6 +801,8 @@ extension FileSyncManager {
                         var restoreFailures = 0
                         var leftInPlace = 0
                         var vanished = 0
+                        // Copies the Trash refused that the user chose not to delete permanently.
+                        var declined = 0
                         var undoneCopies: [(source: URL, destination: URL)] = []
                         /// Each undone copy with what this undo left at its destination, read after
                         /// every restore, since that is what the redo will find.
@@ -963,11 +966,16 @@ extension FileSyncManager {
                             let confirmed = await MainActor.run {
                                 confirmPermanentDelete(promptPaths)
                             }
-                            guard confirmed else {
-                                await redoParamResolver.resolve(redoParams())
-                                return
+                            // Declined: those copies stay, each said so (a user's choice, INFO),
+                            // and the run still ends with its summary below, so what it did undo
+                            // before the prompt is on record.
+                            if !confirmed {
+                                declined = promptPaths.count
+                                for path in promptPaths where run.admit(.info, kind: "kept, permanent delete declined", name: path) {
+                                    logger.info("Undo (\(actionName)): \"\((path as NSString).lastPathComponent)\" could not be moved to the Trash and the user declined to delete it permanently — it is still on disk at \(path)")
+                                }
                             }
-                            for item in confirmableFailures {
+                            for item in confirmableFailures where confirmed {
                                 // The main loop's duplicate guard. Without a Trash both
                                 // registrations of a path land here, and the second removeItem would
                                 // permanently delete the original the first just restored.
@@ -1006,7 +1014,9 @@ extension FileSyncManager {
                         }
 
                         await redoParamResolver.resolve(redoParams())
-                        logger.info("Undo (\(actionName)): removed \(removed) of \(items.count) copied item(s), \(vanished) already gone, \(duplicateRegistrations) duplicate registration(s) skipped, restored \(restored) overwritten original(s), \(restoreFailures) restore failure(s), \(leftInPlace) left in place (changed or busy)" + run.summaryNote)
+                        logger.info("Undo (\(actionName)): removed \(removed) of \(items.count) copied item(s), \(vanished) already gone, \(duplicateRegistrations) duplicate registration(s) skipped, restored \(restored) overwritten original(s), \(restoreFailures) restore failure(s), \(leftInPlace) left in place (changed or busy)"
+                                    + (declined > 0 ? ", \(declined) kept (permanent delete declined)" : "")
+                                    + run.summaryNote)
                 }
             }
         }
@@ -1016,6 +1026,7 @@ extension FileSyncManager {
     func registerCopyRedo(paramResolver: AsyncValueResolver<[CopyRedoParam]>, actionName: String, fileManager fm: FileManaging = FileManager.default) {
         invalidateUndoableBanner()
         undoManager?.registerUndo(withTarget: self) { target in
+            guard !target.undoReplayBlockedByLanding(actionName) else { return }
             Logger.shared.info("User triggered Redo: \(actionName)")
             let logger = Logger.shared // captured on the main actor; its methods are nonisolated
             let run = UndoRunLog("Redo", actionName)
@@ -1261,6 +1272,7 @@ extension FileSyncManager {
     func registerMoveRedo(paramResolver: AsyncValueResolver<[MoveRedoParam]>, actionName: String, fileManager fm: FileManaging = FileManager.default) {
         invalidateUndoableBanner()
         undoManager?.registerUndo(withTarget: self) { target in
+            guard !target.undoReplayBlockedByLanding(actionName) else { return }
             Logger.shared.info("User triggered Redo: \(actionName)")
             let logger = Logger.shared // captured on the main actor; its methods are nonisolated
             let run = UndoRunLog("Redo", actionName)
@@ -1487,6 +1499,7 @@ extension FileSyncManager {
     func registerCreateFolderRedo(url: URL, fileManager fm: FileManaging = FileManager.default) {
         invalidateUndoableBanner()
         undoManager?.registerUndo(withTarget: self) { target in
+            guard !target.undoReplayBlockedByLanding("New Folder") else { return }
             Logger.shared.info("User triggered Redo: New Folder")
             let run = UndoRunLog("Redo", "New Folder")
             target.registerCreateFolderUndo(url: url, fileManager: fm)
@@ -1512,6 +1525,7 @@ extension FileSyncManager {
     func registerTrashItems(itemsResolver: AsyncValueResolver<[TrashRedoItemState]>, actionName: String, fileManager fm: FileManaging = FileManager.default) {
         invalidateUndoableBanner()
         undoManager?.registerUndo(withTarget: self) { target in
+            guard !target.undoReplayBlockedByLanding(actionName) else { return }
             Logger.shared.info("User triggered Redo: \(actionName)")
             let logger = Logger.shared // captured on the main actor; its methods are nonisolated
             let run = UndoRunLog("Redo", actionName)
@@ -1573,6 +1587,7 @@ extension FileSyncManager {
     func registerRestoreItems(stateResolver: AsyncValueResolver<[RestoreItemState]>, actionName: String, fileManager fm: FileManaging = FileManager.default) {
         invalidateUndoableBanner()
         undoManager?.registerUndo(withTarget: self) { target in
+            guard !target.undoReplayBlockedByLanding(actionName) else { return }
             Logger.shared.info("User triggered Undo: \(actionName)")
             let logger = Logger.shared // captured on the main actor; its methods are nonisolated
             let run = UndoRunLog("Undo", actionName)
@@ -1588,7 +1603,6 @@ extension FileSyncManager {
                     var restoreFailures = 0
                     var restoredItems: [FileSyncManager.TrashRedoItemState] = []
                     for item in items {
-                        try? fm.createDirectory(at: item.original.deletingLastPathComponent(), withIntermediateDirectories: true)
                         // Read once, so the refusal reports the verdict that chose it.
                         let backupVerdict = FileSyncManager.trashBackupVerdict(
                             recorded: item.backupIdentity, at: item.trashedBackup, fileManager: fm)
@@ -1607,6 +1621,9 @@ extension FileSyncManager {
                                 verdict: backupVerdict, run: run, on: target)
                         } else {
                             do {
+                                // Recreate the original's parent only here, once the restore is
+                                // certain: a refused item must leave the disk as it found it.
+                                try? fm.createDirectory(at: item.original.deletingLastPathComponent(), withIntermediateDirectories: true)
                                 _ = try FileSyncManager.safeMoveItem(at: item.trashedBackup, to: item.original, fileManager: fm)
                                 restored += 1
                                 // Only a real restore is redoable. It is identified after the move, so

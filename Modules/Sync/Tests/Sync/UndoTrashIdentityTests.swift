@@ -67,6 +67,38 @@ import Foundation
         }
     }
 
+    /// FR60.12: a refused restore leaves the disk as it found it. The deleted item's folder is gone
+    /// too, and the item at its Trash path is a stranger, so the undo refuses, and must not make
+    /// the folder before deciding to. The control (`strangerInTrash: false`): the restore goes
+    /// ahead and remakes the folder it needs.
+    @MainActor
+    @Test(arguments: [true, false])
+    func aRefusedDeleteUndoMakesNoFolderForTheItemItLeft(strangerInTrash: Bool) async throws {
+        let root = try makeCanonicalTempRoot(prefix: "undo-trash-identity-no-parent\(strangerInTrash ? "" : "-control")")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let trash = ScratchTrash(in: root)
+        let folder = root.appendingPathComponent("gone")
+        let original = folder.appendingPathComponent("report.txt")
+        try writeText("the report", original)
+        var trashedURL: NSURL?
+        try trash.trashItem(at: original, resultingItemURL: &trashedURL)
+        let backup = try #require(trashedURL as URL?)
+        try FileManager.default.removeItem(at: folder)
+
+        let m = manager()
+        await m.registerRestoreItems(urls: [original], trashedItems: [backup], actionName: "Delete 1 Item", fileManager: trash).value
+        if strangerInTrash { try replaceInTrash(backup) }
+
+        await undoAndDrain(m)
+
+        if strangerInTrash {
+            #expect(!entryExists(folder), "the refused restore left an empty folder where the item was")
+            #expect(readText(backup) == "an unrelated file the user trashed later")
+        } else {
+            #expect(readText(original) == "the report")
+        }
+    }
+
     /// A deleted folder that Finder wrote a `.DS_Store` into while it sat in the Trash (the user
     /// opened it there) is still the folder the delete put there, and comes back. A folder of the
     /// same name with different contents does not.

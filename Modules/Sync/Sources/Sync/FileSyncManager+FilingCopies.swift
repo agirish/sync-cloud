@@ -176,8 +176,10 @@ extension FileSyncManager {
     /// again.
     func registerRestoreFilingCards(_ cards: [FilingCardPosition]) {
         undoManager?.registerUndo(withTarget: self) { target in
+            guard !target.undoReplayBlockedByLanding("Filing cards") else { return }
             target.restoreFilingCards(cards)
             target.undoManager?.registerUndo(withTarget: target) { t in
+                guard !t.undoReplayBlockedByLanding("Filing cards") else { return }
                 let ids = Set(cards.map(\.suggestion.id))
                 t.filingSuggestions.removeAll { ids.contains($0.id) }
                 t.registerRestoreFilingCards(cards)
@@ -189,8 +191,10 @@ extension FileSyncManager {
     func registerForgetCopySets(_ copies: [CopyItemState]) {
         let keys = Set(Dictionary(grouping: copies, by: \.source).map { Self.copySetKey(landed: $0.key, copies: $0.value) })
         undoManager?.registerUndo(withTarget: self) { target in
+            guard !target.undoReplayBlockedByLanding("Filing copies kept separate") else { return }
             target.ignoredDuplicateKeys.subtract(keys)
             target.undoManager?.registerUndo(withTarget: target) { t in
+                guard !t.undoReplayBlockedByLanding("Filing copies kept separate") else { return }
                 t.ignoredDuplicateKeys.formUnion(keys)
                 t.registerForgetCopySets(copies)
             }
@@ -203,6 +207,7 @@ extension FileSyncManager {
     func registerRemoveCreatedFolders(_ folders: [String]) {
         guard !folders.isEmpty else { return }
         undoManager?.registerUndo(withTarget: self) { target in
+            guard !target.undoReplayBlockedByLanding("Filing folders") else { return }
             target.registerRecreateFolders(folders)
             let slot = target.claimFileOperationSlot()
             Task { await target.enqueueFileOperation(slot: slot) { Self.removeIfEmpty(folders) } }
@@ -211,6 +216,7 @@ extension FileSyncManager {
 
     private func registerRecreateFolders(_ folders: [String]) {
         undoManager?.registerUndo(withTarget: self) { target in
+            guard !target.undoReplayBlockedByLanding("Filing folders") else { return }
             target.registerRemoveCreatedFolders(folders)
             let slot = target.claimFileOperationSlot()
             Task {

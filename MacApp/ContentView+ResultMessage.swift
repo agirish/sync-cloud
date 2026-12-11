@@ -100,6 +100,7 @@ extension ContentView {
             actions.append(.init(title: "Undo", help: runWriteLockReason ?? ShortcutHint.tooltip("Undo this operation", "⌘Z"),
                                  isEnabled: runWriteLockReason == nil) {
                 guard !refusedWhileRunLocked() else { return }
+                guard !refusedWhileLanding() else { return }
                 undoManager?.undo()
                 syncManager.banner = nil
             })
@@ -259,6 +260,7 @@ extension ContentView {
             onUndo: {
                 // Greyed during a run; refused here too, should a press slip past the grey.
                 guard !refusedWhileRunLocked() else { return }
+                guard !refusedWhileLanding() else { return }
                 // The same reversal ⌘Z performs: this operation registered one grouped undo step and
                 // its banner is the newest, so that step is on top. Clear the banner so it doesn't
                 // linger after the undo.

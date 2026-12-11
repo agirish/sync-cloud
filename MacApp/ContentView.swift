@@ -623,6 +623,14 @@ struct ContentView: View {
         syncManager.banner = .refusal(reason, log: .warn)
         return true
     }
+    /// A result message's Undo while a reorganization lands. The undo handlers refuse then too
+    /// (`undoReplayBlockedByLanding`), but by then the step is consumed and gone, and the button
+    /// clears the banner that says so. Refused before `undo()`, the step stays for later.
+    func refusedWhileLanding() -> Bool {
+        guard syncManager.restructureLandingInProgress else { return false }
+        syncManager.banner = .refusal("A reorganization is landing right now — Undo once it finishes.", log: .info)
+        return true
+    }
     /// What is typed in the toolbar's Go-to field. Held here rather than in the panel's state so
     /// the field can redraw (its trailing key becomes a clear button), and in an object this view
     /// holds but does not observe, so a keystroke redraws the field and not the window.

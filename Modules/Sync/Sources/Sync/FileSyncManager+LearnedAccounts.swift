@@ -165,6 +165,7 @@ extension FileSyncManager {
     /// a file later renamed or moved in Finder says nothing about where statements go.
     func registerLessonUndo(taught: LearnedAccount, previous: LearnedAccount?, batch: [LearnedAccount.Teaching]) {
         undoManager?.registerUndo(withTarget: self) { target in
+            guard !target.undoReplayBlockedByLanding("Filing lesson") else { return }
             target.registerLessonRedo(taught: taught, previous: previous, batch: batch)
             Task { @MainActor in
                 let slot = target.claimFileOperationSlot()
@@ -183,6 +184,7 @@ extension FileSyncManager {
 
     private func registerLessonRedo(taught: LearnedAccount, previous: LearnedAccount?, batch: [LearnedAccount.Teaching]) {
         undoManager?.registerUndo(withTarget: self) { target in
+            guard !target.undoReplayBlockedByLanding("Filing lesson") else { return }
             target.registerLessonUndo(taught: taught, previous: previous, batch: batch)
             Task { @MainActor in
                 let slot = target.claimFileOperationSlot()

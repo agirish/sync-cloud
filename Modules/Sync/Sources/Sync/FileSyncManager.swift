@@ -1209,6 +1209,9 @@ public class FileSyncManager: ObservableObject {
     /// walks the tree for seconds, and with no busy state it reads as a dead button and gets
     /// clicked again.
     @Published public internal(set) var restructureLandingInProgress = false
+    /// Set while one ⌘Z or ⇧⌘Z's refusal under a landing has been said, so a group of several
+    /// handlers says it once (`undoReplayBlockedByLanding`).
+    var landingReplayRefusalNoted = false
 
     /// What ⌘Q's guard counts as in flight: the queued file operations, plus a Restructure landing
     /// as one more while it runs. `activeFileOperationsCount` alone is zero through a landing's

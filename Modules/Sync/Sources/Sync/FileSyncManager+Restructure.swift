@@ -24,16 +24,37 @@ extension FileSyncManager {
         }
     }
 
-    /// The undo handlers' side of the landing flag. A session ⌘Z/⌘⇧Z group stays live on the
-    /// stack while a landing suspends, and a replay fired then would race the landing's own moves
-    /// and walks. Registration can't close that window (the group must exist on early returns),
-    /// so the handlers check this when they fire and give up their turn. The group is consumed
-    /// either way; the ledger's Undo This Reorganization… stays the durable way back, and the
-    /// refusal is logged.
+    /// The undo handlers' side of the landing flag. A ⌘Z/⌘⇧Z group stays live on the stack while
+    /// a landing runs, and a landing's re-derive holds no file-operation slot, so a replay fired
+    /// then would race its moves and walks. Registration can't close that window (the group must
+    /// exist on early returns), so **every session undo and redo handler on this manager checks
+    /// this first when it fires**, before it registers its inverse, and gives up its turn: a group
+    /// refuses whole, nothing of it reaches the redo stack, and the step is gone. A landing's own
+    /// step keeps the ledger's Undo This Reorganization… as its durable way back.
+    /// `UndoReplayLandingGuardScanTests` fails for a handler that doesn't check it.
+    ///
+    /// One WARN line and one banner per ⌘Z or ⇧⌘Z, however many handlers its group holds: the
+    /// first handler to refuse notes it, and the note clears on the next main-actor turn, after
+    /// the group's handlers have all fired. The line names the step as Edit ▸ Undo showed it,
+    /// which NSUndoManager still reports while the step's handlers fire; `actionName` (the
+    /// handler's own part of the step) stands in when it doesn't.
+    ///
+    /// A refused redo leaves an empty step of that name on the undo stack, since NSUndoManager
+    /// keeps the group a redo opens even when nothing registers into it; its ⌘Z does nothing.
     func undoReplayBlockedByLanding(_ actionName: String) -> Bool {
         guard restructureLandingInProgress else { return false }
-        Logger.shared.warning("Undo/Redo (\(actionName)) fired while a reorganisation is "
-            + "landing — ignored; the ledger's Undo This Reorganization… is the durable way back")
+        guard !landingReplayRefusalNoted else { return true }
+        landingReplayRefusalNoted = true
+        Task { @MainActor [weak self] in self?.landingReplayRefusalNoted = false }
+        let redoing = undoManager?.isRedoing == true
+        let step = redoing ? "Redo" : "Undo"
+        let shown = redoing ? undoManager?.redoActionName : undoManager?.undoActionName
+        let name = shown.flatMap { $0.isEmpty ? nil : $0 } ?? actionName
+        Logger.shared.warning("\(step) (\(name)) fired while a reorganization is landing — "
+            + "ignored, and the step is no longer in the undo history; a reorganization’s own step "
+            + "can still be taken back with the ledger’s Undo This Reorganization…")
+        banner = .warning("\(step) didn’t run while a reorganization was landing — that step is no longer in the undo history",
+                          log: .loggedAtSite)
         return true
     }
 
@@ -352,6 +373,7 @@ extension FileSyncManager {
         store.suppress(key)
         invalidateUndoableBanner()
         undoManager?.registerUndo(withTarget: self) { target in
+            guard !target.undoReplayBlockedByLanding("Never Suggest This Again") else { return }
             target.unsuppressStructureFinding(finding, in: store)
         }
         undoManager?.setActionName("Never Suggest This Again")
@@ -389,6 +411,7 @@ extension FileSyncManager {
         // The "Hidden … [Undo]" banner is stale once this runs (`invalidateUndoableBanner`).
         invalidateUndoableBanner()
         undoManager?.registerUndo(withTarget: self) { target in
+            guard !target.undoReplayBlockedByLanding("Never Suggest This Again") else { return }
             target.suppressStructureFinding(finding)
         }
         undoManager?.setActionName("Never Suggest This Again")

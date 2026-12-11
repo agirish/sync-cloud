@@ -215,6 +215,7 @@ extension FileSyncManager {
                                fileManager fm: FileManaging) {
         invalidateUndoableBanner()
         undoManager?.registerUndo(withTarget: self) { target in
+            guard !target.undoReplayBlockedByLanding(actionName) else { return }
             Logger.shared.info("User triggered \(restoringPrevious ? "Undo" : "Redo"): \(actionName)")
             let slot = target.claimFileOperationSlot()
             target.registerDateMatchUndo(items, restoringPrevious: !restoringPrevious, actionName: actionName, fileManager: fm)
@@ -595,24 +596,22 @@ extension FileSyncManager {
             )
         }
 
-        // Group the run's per-file undos into one "Sync run" step, so ⌘Z and Undo Last Run reverse
-        // the whole bulk sync through the existing per-file reversal. An empty run opens no group.
+        // The whole run is one "Sync run" step with ONE registration, so ⌘Z and Undo Last Run
+        // reverse it as one operation: one queue slot, one refresh, one capped `UndoRunLog`. A
+        // registration per file made a 3,000-file undo 3,000 operations and refreshes, and its
+        // per-item lines past every cap. A run is all moves or all copies. An empty run opens no
+        // group.
         var historyRecords: [SyncHistoryRecord] = []
-        // Each copy's identity walk started in `performBulkSyncIO` as its copy landed. The
-        // registrations' tasks are awaited after the group closes, so nothing can slip into the
-        // "Sync run" step while the main actor suspends.
-        var identityWalks: [Task<Void, Never>] = []
-        if !result.successes.isEmpty { undoManager?.beginUndoGrouping() }
+        var movedItems: [MoveItemState] = []
+        var copiedItems: [PendingCopyItemState] = []
         for (diff, (trashed, from, to), identityWalk) in result.successes {
-            let actionName = "Sync \(diff.relativePath.components(separatedBy: "/").last ?? "")"
             if isMove {
-                registerMoveUndo(items: [(from: from, to: to, overwritten: trashed)], actionName: actionName, fileManager: activeFM)
+                movedItems.append((from: from, to: to, overwritten: trashed))
             } else {
+                // Each copy's identity walk started in `performBulkSyncIO` as its copy landed.
                 // Defensive fallback only: the IO loop starts a walk for every copy success.
-                identityWalks.append(registerCopyUndo(
-                    pendingItems: [(source: from, destination: to, overwritten: trashed,
-                                    identity: identityWalk ?? Self.startCopyIdentityWalk(at: to, fileManager: activeFM))],
-                    actionName: actionName, fileManager: activeFM))
+                copiedItems.append((source: from, destination: to, overwritten: trashed,
+                                    identity: identityWalk ?? Self.startCopyIdentityWalk(at: to, fileManager: activeFM)))
             }
             // Size comes free from the difference (source side). Checksum is nil: hashing inline
             // would slow a bulk run, and a later Verify can fill it.
@@ -628,7 +627,18 @@ extension FileSyncManager {
                 direction: diff.action == .copyToRight ? "→ Right" : "← Left"
             ))
         }
+        // The registration's task is awaited after the group closes, so nothing can slip into the
+        // "Sync run" step while the main actor suspends.
+        var copyUndoArmed: Task<Void, Never>?
         if !result.successes.isEmpty {
+            undoManager?.beginUndoGrouping()
+            if isMove {
+                // Last item first, as the per-file registrations it replaces ran: a group fires
+                // its handlers newest first, and the redo replays in success order.
+                registerMoveUndo(items: movedItems.reversed(), actionName: "Sync run", fileManager: activeFM)
+            } else {
+                copyUndoArmed = registerCopyUndo(pendingItems: copiedItems, actionName: "Sync run", fileManager: activeFM)
+            }
             undoManager?.setActionName("Sync run")
             undoManager?.endUndoGrouping()
         }
@@ -641,8 +651,8 @@ extension FileSyncManager {
         // Cancel, which reads the flag only on redraw, so the count is republished to force one.
         progress.markFinishing(isMove ? "the move" : "the sync")
         bulkSyncProgress = bulkSyncProgress
-        // Outside the group: the run isn't complete until every undo it registered is armed.
-        for walk in identityWalks { await walk.value }
+        // Outside the group: the run isn't complete until the undo it registered is armed.
+        await copyUndoArmed?.value
         removeResolvedDifferences(matching: result.successes.map { $0.0 })
         // Failures stay in the list, so mark them now. Unconditional: a clean run clears the
         // previous run's marks.
