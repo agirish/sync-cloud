@@ -1635,6 +1635,27 @@ struct FileContextMenu: View {
                 .lockedDuringRun()
             }
 
+            // Compress and Expand (RD74), after Duplicate: they too put something new beside the
+            // selection. Greyed for a cloud-only file, whose Download is in this same menu.
+            if ArchiveOffer.offersCompress(selectedNodes, delegate: delegate, isComparing: !isSingleSource) {
+                let waits = ArchiveOffer.waitsForDownload(selectedNodes)
+                Button(action: { delegate.handleCompress(selectedNodes) }) {
+                    Label(ArchiveOffer.compressTitle(selectedNodes), systemImage: ArchiveOffer.compressGlyph)
+                }
+                .disabled(waits)
+                .help(waits ? ArchiveOffer.downloadFirst : ArchiveOffer.compressHelp(count: count))
+                .lockedDuringRun()
+            }
+            if ArchiveOffer.offersExpand(selectedNodes, delegate: delegate, isComparing: !isSingleSource) {
+                let waits = ArchiveOffer.waitsForDownload(selectedNodes)
+                Button(action: { delegate.handleExpand(selectedNodes[0]) }) {
+                    Label(ArchiveOffer.expandTitle(selectedNodes[0]), systemImage: ArchiveOffer.expandGlyph)
+                }
+                .disabled(waits)
+                .help(waits ? ArchiveOffer.downloadFirst : ArchiveOffer.expandHelp)
+                .lockedDuringRun()
+            }
+
             SharedFileMenuItems.pasteHere(clipboardHasItems: delegate.clipboardHasItems) {
                 delegate.handlePaste(node)
             }

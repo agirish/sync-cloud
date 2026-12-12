@@ -1,0 +1,272 @@
+import Events
+import Foundation
+
+// MARK: - Compress and Expand (RD74)
+
+extension FileSyncManager {
+    /// Finder's name for the zip: the item's whole name and ".zip" ("Report.pdf.zip", "Taxes.zip")
+    /// for one item, "Archive.zip" for several (SC). A name already taken gets Keep Both's " 2".
+    public nonisolated static func compressBaseName(for items: [FileNode]) -> String {
+        items.count == 1 ? "\(items[0].name).zip" : "Archive.zip"
+    }
+
+    /// Finder's title: Compress “Report.pdf”, Compress 3 Items.
+    public nonisolated static func compressTitle(for items: [FileNode]) -> String {
+        items.count == 1 ? "Compress “\(items[0].name)”" : "Compress \(items.count) Items"
+    }
+
+    /// Expand's folder for an archive: its name less ".zip" ("Archive.zip" → "Archive"). Keep
+    /// Both's " 2" when that is taken.
+    public nonisolated static func expandBaseName(for archiveName: String) -> String {
+        let stem = (archiveName as NSString).deletingPathExtension
+        return stem.isEmpty ? archiveName : stem
+    }
+
+    /// Whether a row is an archive Expand takes: a .zip file.
+    public nonisolated static func isExpandableArchive(_ node: FileNode) -> Bool {
+        !node.isDirectory && (node.name as NSString).pathExtension.lowercased() == "zip"
+    }
+
+    /// Compress: one .zip beside the items, made as Finder makes it (`ditto -c -k --sequesterRsrc
+    /// --keepParent`, `man ditto`'s spelling of Finder's Compress). Several items are cloned into a
+    /// hidden staging folder and zipped from there, since `ditto -c` takes one source. The zip is
+    /// written under a hidden name and renamed into place, so a cancelled or failed one never
+    /// appears. Items must share one folder. One ⌘Z trashes the zip unless it changed since.
+    /// - Returns: The zip's path, or nil when none was made.
+    @discardableResult
+    public func compressItems(_ nodes: [FileNode], fileManager fm: FileManaging = FileManager.default) async -> String? {
+        let items = nodes.pruneNestedNodes()
+        guard let parent = Self.newFolderWithSelectionParent(items) else { return nil }
+        if refusedDuringVerifyAll("Wait for Verify All to finish before compressing items") { return nil }
+        let title = Self.compressTitle(for: items)
+        let target = Self.generateUniqueURL(for: URL(fileURLWithPath: parent).appendingPathComponent(Self.compressBaseName(for: items)),
+                                            fileManager: fm)
+        let progress = Progress(totalUnitCount: 1,
+                                title: "Compressing \(items.count == 1 ? "“\(items[0].name)”" : "\(items.count) items") to “\(target.lastPathComponent)”",
+                                waitingFor: "the compress")
+        let sources = items.map { URL(fileURLWithPath: $0.id) }
+        let outcome: Result<Made, Error> = await enqueueFileOperation { [weak self] in
+            await MainActor.run { self?.activeProgress = progress }
+            return Self.runCompress(sources, into: URL(fileURLWithPath: parent), named: target.lastPathComponent,
+                                    progress: progress, fileManager: fm)
+        }
+        if activeProgress === progress { activeProgress = nil }
+        return finishArchive(outcome, actionName: title, failureTitle: "Couldn’t Compress", parent: parent, fileManager: fm)
+    }
+
+    /// Expand (SD, not Finder's): unzips a .zip into a folder of its name beside it, written under
+    /// a hidden name and renamed into place. One ⌘Z trashes the folder unless it changed since.
+    /// - Returns: The folder's path, or nil when none was made.
+    @discardableResult
+    public func expandArchive(_ node: FileNode, fileManager fm: FileManaging = FileManager.default) async -> String? {
+        guard Self.isExpandableArchive(node) else { return nil }
+        if refusedDuringVerifyAll("Wait for Verify All to finish before expanding an archive") { return nil }
+        let parent = (node.id as NSString).deletingLastPathComponent
+        let progress = Progress(totalUnitCount: 1, title: "Expanding “\(node.name)”", waitingFor: "the expand")
+        let source = URL(fileURLWithPath: node.id)
+        let outcome: Result<Made, Error> = await enqueueFileOperation { [weak self] in
+            await MainActor.run { self?.activeProgress = progress }
+            return Self.runExpand(source, into: URL(fileURLWithPath: parent), orNamed: Self.expandBaseName(for: node.name),
+                                  progress: progress, fileManager: fm)
+        }
+        if activeProgress === progress { activeProgress = nil }
+        return finishArchive(outcome, actionName: "Expand “\(node.name)”", failureTitle: "Couldn’t Expand", parent: parent, fileManager: fm)
+    }
+
+    /// What Compress or Expand made, with its identity read where it was made, off the main actor.
+    struct Made: Sendable {
+        let url: URL
+        let identity: ItemIdentity
+    }
+
+    private func finishArchive(_ outcome: Result<Made, Error>, actionName: String, failureTitle: String,
+                               parent: String, fileManager fm: FileManaging) -> String? {
+        switch outcome {
+        case .success(let made):
+            Logger.shared.info("\(actionName): made \(made.url.path)")
+            noteOwnWrite(atPath: made.url.path)
+            registerTrashCreatedItemUndo(made.url, identity: made.identity, actionName: actionName, fileManager: fm)
+            return made.url.path
+        case .failure(let error) where CopyObserver.isCancellation(error):
+            Logger.shared.info("\(actionName) stopped at Cancel; nothing was left behind")
+            return nil
+        case .failure(let error):
+            present(SyncError(title: failureTitle, message: error.localizedDescription, path: parent))
+            return nil
+        }
+    }
+
+    // MARK: The work, off the main actor
+
+    nonisolated static func runCompress(_ sources: [URL], into parent: URL, named name: String,
+                                        progress: Progress, fileManager fm: FileManaging) -> Result<Made, Error> {
+        let staged = parent.appendingPathComponent(".tmp_\(UUID().uuidString).zip")
+        var stagingFolder: URL?
+        defer {
+            try? fm.removeItem(at: staged)
+            if let stagingFolder { try? fm.removeItem(at: stagingFolder) }
+        }
+        do {
+            let arguments: [String]
+            if sources.count == 1 {
+                // A folder keeps its name as the zip's top level, as Finder's does; `--keepParent`
+                // on a file would store the folder it sits in instead.
+                var isFolder: ObjCBool = false
+                let folder = fm.fileExists(atPath: sources[0].path, isDirectory: &isFolder) && isFolder.boolValue
+                arguments = ["-c", "-k", "--sequesterRsrc"] + (folder ? ["--keepParent"] : []) + [sources[0].path, staged.path]
+            } else {
+                let folder = parent.appendingPathComponent(".tmp_\(UUID().uuidString)")
+                stagingFolder = folder
+                try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+                // Clones on APFS: no extra space, and the originals are never touched.
+                for source in sources {
+                    try fm.copyItem(at: source, to: folder.appendingPathComponent(source.lastPathComponent))
+                }
+                arguments = ["-c", "-k", "--sequesterRsrc", folder.path, staged.path]
+            }
+            try runDitto(arguments, progress: progress)
+            let target = parent.appendingPathComponent(name)
+            guard !fm.fileExists(atPath: target.path) else { throw archiveNameTaken(name) }
+            try fm.moveItem(at: staged, to: target)
+            return .success(Made(url: target, identity: ItemIdentity.deepSnapshot(at: target, fileManager: fm)))
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    /// Expands as Archive Utility does: an archive holding one item at its top gives back that
+    /// item under its own name ("Taxes.zip" → "Taxes", "Report.pdf.zip" → "Report.pdf"), never
+    /// "Taxes/Taxes"; one holding several gives a folder named for the archive (`fallbackName`).
+    /// A name already taken gets Finder's " 2", read here, in the queue, just before the move.
+    nonisolated static func runExpand(_ archive: URL, into parent: URL, orNamed fallbackName: String,
+                                      progress: Progress, fileManager fm: FileManaging) -> Result<Made, Error> {
+        let staged = parent.appendingPathComponent(".tmp_\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: staged) }
+        do {
+            try runDitto(["-x", "-k", archive.path, staged.path], progress: progress)
+            let top = (try? FileManager.default.contentsOfDirectory(atPath: staged.path))?.filter { $0 != "__MACOSX" } ?? []
+            let source = top.count == 1 ? staged.appendingPathComponent(top[0]) : staged
+            let name = top.count == 1 ? top[0] : fallbackName
+            let target = generateUniqueURL(for: parent.appendingPathComponent(name), fileManager: fm)
+            guard !fm.fileExists(atPath: target.path) else { throw archiveNameTaken(target.lastPathComponent) }
+            try fm.moveItem(at: source, to: target)
+            return .success(Made(url: target, identity: ItemIdentity.deepSnapshot(at: target, fileManager: fm)))
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    private nonisolated static func archiveNameTaken(_ name: String) -> Error {
+        NSError(domain: NSCocoaErrorDomain, code: NSFileWriteFileExistsError,
+                userInfo: [NSLocalizedDescriptionKey: "An item named “\(name)” appeared while it was being made."])
+    }
+
+    /// Runs `/usr/bin/ditto`, ended by the progress capsule's Cancel.
+    nonisolated static func runDitto(_ arguments: [String], progress: Progress) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        process.arguments = arguments
+        let errors = Pipe()
+        process.standardError = errors
+        process.standardOutput = FileHandle.nullDevice
+        progress.cancellationHandler = { [weak process] in process?.terminate() }
+        try process.run()
+        if progress.isCancelled { process.terminate() }
+        process.waitUntilExit()
+        progress.cancellationHandler = nil
+        if progress.isCancelled { throw CocoaError(.userCancelled) }
+        guard process.terminationStatus == 0 else {
+            let said = String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError,
+                          userInfo: [NSLocalizedDescriptionKey: said.isEmpty ? "ditto stopped with status \(process.terminationStatus)." : said])
+        }
+        progress.completedUnitCount = progress.totalUnitCount
+    }
+
+    // MARK: Undo: the made item goes to the Trash, and Redo brings it back
+
+    enum CreatedItemUndo: Sendable {
+        case trashed(URL)
+        case changed
+        case noTrash
+        case failed(String)
+    }
+
+    /// Undo moves `item` to the Trash if it is still as it was made (`identity`, read where it was
+    /// made); one changed since stays, and the banner says why. With no Trash it asks before
+    /// deleting. Redo puts it back from the Trash where it was. The reads and moves run in the
+    /// file-operation queue, never on the main actor, since an expanded folder is walked deep; the
+    /// redo is registered at once with what the undo resolves, so it lands on the redo stack. `fm`
+    /// is the disk it was made on, as for the copy undo.
+    func registerTrashCreatedItemUndo(_ item: URL, identity: ItemIdentity, actionName: String, fileManager fm: FileManaging) {
+        invalidateUndoableBanner()
+        undoManager?.registerUndo(withTarget: self) { target in
+            guard !target.undoReplayBlockedByLanding(actionName) else { return }
+            Logger.shared.info("User triggered Undo: \(actionName)")
+            let trashedAt = AsyncValueResolver<URL?>()
+            target.registerPutBackCreatedItem(item, from: trashedAt, actionName: actionName, fileManager: fm)
+            let slot = target.claimFileOperationSlot()
+            Task {
+                let outcome: CreatedItemUndo = await target.enqueueFileOperation(slot: slot) {
+                    guard ItemIdentity.deepSnapshot(at: item, fileManager: fm) == identity else { return .changed }
+                    var trashed: NSURL?
+                    do {
+                        try fm.trashItem(at: item, resultingItemURL: &trashed)
+                    } catch {
+                        return .noTrash
+                    }
+                    return (trashed as URL?).map { .trashed($0) } ?? .failed("The Trash didn’t say where it put it.")
+                }
+                switch outcome {
+                case .trashed(let url):
+                    await trashedAt.resolve(url)
+                case .changed:
+                    await trashedAt.resolve(nil)
+                    target.banner = .warning("“\(item.lastPathComponent)” was changed since, so it stays where it is.", log: .info)
+                case .noTrash:
+                    await trashedAt.resolve(nil)
+                    guard target.permanentDeleteConfirmer([item.lastPathComponent]) else { return }
+                    let slot = target.claimFileOperationSlot()
+                    let error: String? = await target.enqueueFileOperation(slot: slot) {
+                        do { try fm.removeItem(at: item); return nil } catch { return error.localizedDescription }
+                    }
+                    if let error { target.present(SyncError(title: "Couldn’t Undo", message: error, path: item.path)) }
+                case .failed(let why):
+                    await trashedAt.resolve(nil)
+                    target.present(SyncError(title: "Couldn’t Undo", message: why, path: item.path))
+                }
+            }
+        }
+        undoManager?.setActionName(actionName)
+    }
+
+    /// The redo of ``registerTrashCreatedItemUndo(_:identity:actionName:)``: back from the Trash
+    /// to where it was made, then that undo again. Does nothing when the undo put nothing in the
+    /// Trash, or the name is taken by now.
+    private func registerPutBackCreatedItem(_ item: URL, from trashedAt: AsyncValueResolver<URL?>, actionName: String,
+                                            fileManager fm: FileManaging) {
+        undoManager?.registerUndo(withTarget: self) { target in
+            guard !target.undoReplayBlockedByLanding(actionName) else { return }
+            Logger.shared.info("User triggered Redo: \(actionName)")
+            // Registered now, so it lands on the undo stack; a put-back that fails leaves it to
+            // find the item missing, which it reports as changed.
+            let slot = target.claimFileOperationSlot()
+            Task {
+                guard let inTrash = await trashedAt.get() else { return }
+                let identity: ItemIdentity? = await target.enqueueFileOperation(slot: slot) {
+                    guard !fm.fileExists(atPath: item.path), fm.fileExists(atPath: inTrash.path),
+                          (try? fm.moveItem(at: inTrash, to: item)) != nil else { return nil }
+                    return ItemIdentity.deepSnapshot(at: item, fileManager: fm)
+                }
+                guard let identity else {
+                    target.banner = .warning("“\(item.lastPathComponent)” couldn’t be put back: it is no longer in the Trash, or its name is taken.", log: .warn)
+                    return
+                }
+                target.noteOwnWrite(atPath: item.path)
+                target.registerTrashCreatedItemUndo(item, identity: identity, actionName: actionName, fileManager: fm)
+            }
+        }
+        undoManager?.setActionName(actionName)
+    }
+}

@@ -1,0 +1,156 @@
+import Foundation
+import Testing
+@testable import Sync
+
+/// Compress and Expand (RD74, SC, SD): Finder's names, the zip `ditto` makes, the folder an
+/// archive expands to, nothing left half-made, and one ⌘Z that trashes only an unchanged result.
+/// Real disk with a `ScratchTrash`.
+@MainActor
+@Suite struct ArchiveItemsTests {
+
+    private func manager() -> FileSyncManager {
+        let m = FileSyncManager()
+        m.undoManager = UndoManager()
+        m.permanentDeleteConfirmer = { _ in false }
+        m.syncHistoryStore = makeTempHistoryStore(prefix: "ArchiveItems")
+        return m
+    }
+
+    private static func node(_ url: URL, folder: Bool = false) -> FileNode {
+        FileNode(id: url.path, name: url.lastPathComponent, isDirectory: folder, children: folder ? [] : nil)
+    }
+
+    /// The zip's entries, without `ditto`'s `__MACOSX` sidecars.
+    private static func entries(_ zip: URL) throws -> [String] {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        p.arguments = ["-Z1", zip.path]
+        let out = Pipe()
+        p.standardOutput = out
+        try p.run()
+        p.waitUntilExit()
+        let text = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        return text.split(separator: "\n").map(String.init).filter { !$0.hasPrefix("__MACOSX") }.sorted()
+    }
+
+    private static func leftovers(in folder: URL) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasPrefix(".tmp_") }
+    }
+
+    @Test func namesAreFinders() {
+        let a = FileNode(id: "/r/Report.pdf", name: "Report.pdf", isDirectory: false)
+        let b = FileNode(id: "/r/b.txt", name: "b.txt", isDirectory: false)
+        #expect(FileSyncManager.compressBaseName(for: [a]) == "Report.pdf.zip")
+        #expect(FileSyncManager.compressBaseName(for: [a, b]) == "Archive.zip")
+        #expect(FileSyncManager.compressTitle(for: [a]) == "Compress “Report.pdf”")
+        #expect(FileSyncManager.compressTitle(for: [a, b]) == "Compress 2 Items")
+        #expect(FileSyncManager.expandBaseName(for: "Archive.zip") == "Archive")
+        #expect(FileSyncManager.isExpandableArchive(FileNode(id: "/r/x.ZIP", name: "x.ZIP", isDirectory: false)))
+        #expect(!FileSyncManager.isExpandableArchive(a))
+    }
+
+    @Test func oneFolderZipsUnderItsOwnNameAndExpandsBackWithoutNesting() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "archive-one")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let taxes = root.appendingPathComponent("Taxes")
+        try FileManager.default.createDirectory(at: taxes, withIntermediateDirectories: true)
+        try writeText("w2", taxes.appendingPathComponent("W-2.pdf"))
+        let m = manager()
+        defer { removeHistoryStoreFiles(m.syncHistoryStore) }
+        let trash = ScratchTrash(in: root)
+
+        let zipPath = try #require(await m.compressItems([Self.node(taxes, folder: true)], fileManager: trash))
+        let zip = URL(fileURLWithPath: zipPath)
+        #expect(zip.lastPathComponent == "Taxes.zip")
+        #expect(try Self.entries(zip) == ["Taxes/", "Taxes/W-2.pdf"])
+        #expect(Self.leftovers(in: root).isEmpty)
+        #expect(m.undoManager?.undoActionName == "Compress “Taxes”")
+
+        // "Taxes" is taken, so the folder is "Taxes 2", holding the zip's one folder's content.
+        let folder = try #require(await m.expandArchive(Self.node(zip), fileManager: trash))
+        #expect((folder as NSString).lastPathComponent == "Taxes 2")
+        #expect(readText(URL(fileURLWithPath: folder).appendingPathComponent("W-2.pdf")) == "w2",
+                "Taxes.zip expands to its content, not to Taxes 2/Taxes")
+        #expect(Self.leftovers(in: root).isEmpty)
+        #expect(m.undoManager?.undoActionName == "Expand “Taxes.zip”")
+    }
+
+    @Test func severalItemsZipIntoArchiveAtTheTop() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "archive-several")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = root.appendingPathComponent("a.txt"), b = root.appendingPathComponent("b.txt")
+        try writeText("a", a)
+        try writeText("b", b)
+        try writeText("taken", root.appendingPathComponent("Archive.zip"))
+        let m = manager()
+        defer { removeHistoryStoreFiles(m.syncHistoryStore) }
+
+        let zipPath = try #require(await m.compressItems([Self.node(a), Self.node(b)], fileManager: ScratchTrash(in: root)))
+        #expect((zipPath as NSString).lastPathComponent == "Archive 2.zip")
+        #expect(try Self.entries(URL(fileURLWithPath: zipPath)) == ["a.txt", "b.txt"])
+        #expect(readText(a) == "a" && readText(b) == "b", "the originals are never touched")
+        #expect(Self.leftovers(in: root).isEmpty, "the staging folder goes")
+    }
+
+    @Test func undoTrashesTheZipAndRedoBringsItBack() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "archive-undo")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = root.appendingPathComponent("a.txt")
+        try writeText("a", a)
+        let m = manager()
+        defer { removeHistoryStoreFiles(m.syncHistoryStore) }
+        let trash = ScratchTrash(in: root)
+
+        let zip = URL(fileURLWithPath: try #require(await m.compressItems([Self.node(a)], fileManager: trash)))
+        m.undoManager?.undo()
+        await waitUntil("the undo drains") { !entryExists(zip) && m.activeFileOperationsCount == 0 }
+        #expect(!entryExists(zip))
+        #expect(m.undoManager?.canRedo == true)
+
+        m.undoManager?.redo()
+        await waitUntil("the redo drains") { entryExists(zip) && m.activeFileOperationsCount == 0 }
+        #expect(try Self.entries(zip) == ["a.txt"], "one file zips alone, not inside its folder")
+        #expect(m.undoManager?.undoActionName == "Compress “a.txt”", "and it can be undone again")
+    }
+
+    @Test func oneFileExpandsBackToItselfAndSeveralIntoAFolder() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "archive-expand")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = root.appendingPathComponent("a.txt"), b = root.appendingPathComponent("b.txt")
+        try writeText("a", a)
+        try writeText("b", b)
+        let m = manager()
+        defer { removeHistoryStoreFiles(m.syncHistoryStore) }
+        let trash = ScratchTrash(in: root)
+
+        let one = try #require(await m.compressItems([Self.node(a)], fileManager: trash))
+        let back = try #require(await m.expandArchive(Self.node(URL(fileURLWithPath: one)), fileManager: trash))
+        #expect((back as NSString).lastPathComponent == "a 2.txt", "a.txt.zip gives back the file, not a folder")
+        #expect(readText(URL(fileURLWithPath: back)) == "a")
+
+        let both = try #require(await m.compressItems([Self.node(a), Self.node(b)], fileManager: trash))
+        let folder = try #require(await m.expandArchive(Self.node(URL(fileURLWithPath: both)), fileManager: trash))
+        #expect((folder as NSString).lastPathComponent == "Archive")
+        #expect(readText(URL(fileURLWithPath: folder).appendingPathComponent("b.txt")) == "b")
+        #expect(Self.leftovers(in: root).isEmpty)
+    }
+
+    @Test func aResultChangedSinceStaysOnUndo() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "archive-changed")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let taxes = root.appendingPathComponent("Taxes")
+        try FileManager.default.createDirectory(at: taxes, withIntermediateDirectories: true)
+        try writeText("w2", taxes.appendingPathComponent("W-2.pdf"))
+        let m = manager()
+        defer { removeHistoryStoreFiles(m.syncHistoryStore) }
+        let trash = ScratchTrash(in: root)
+
+        let zip = URL(fileURLWithPath: try #require(await m.compressItems([Self.node(taxes, folder: true)], fileManager: trash)))
+        let folder = URL(fileURLWithPath: try #require(await m.expandArchive(Self.node(zip), fileManager: trash)))
+        try writeText("mine", folder.appendingPathComponent("added since.txt"))
+        m.undoManager?.undo()
+        await waitUntil("the undo drains") { m.banner != nil && m.activeFileOperationsCount == 0 }
+        #expect(entryExists(folder), "an undo never trashes work done in what it made")
+        #expect(m.banner?.message.contains("was changed since") == true, "banner: \(String(describing: m.banner?.message))")
+    }
+}

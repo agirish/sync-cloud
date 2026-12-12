@@ -406,6 +406,9 @@ struct PaneActionDelegate: FileActionDelegate {
 
     var canDuplicate: Bool { handler != nil }
     func handleDuplicate(_ nodes: [FileNode]) { handler?.duplicate(nodes) }
+    var canArchive: Bool { handler != nil }
+    func handleCompress(_ nodes: [FileNode]) { handler?.compress(nodes) }
+    func handleExpand(_ node: FileNode) { handler?.expand(node) }
     var canMakeFolderWithSelection: Bool { handler != nil }
     func handleNewFolderWithSelection(_ nodes: [FileNode]) { handler?.beginNewFolderWithSelection(nodes) }
     func handleGetInfo(for path: String) { onGetInfo(path) }

@@ -126,6 +126,17 @@ struct PaneRowVerbs {
     /// The row menu's Duplicate, or `nil` where the row shows none (Compare, no handler). Left out
     /// by `lockingWrites`, as the other writes are.
     var duplicate: (() -> Void)? = nil
+    /// File ▸ Compress and Expand (RD74), titled for the selection, or `nil` where the row menu
+    /// shows neither. `enabled` is false for a cloud-only file, as the row menu greys it. Left out
+    /// by `lockingWrites`.
+    var compress: TitledVerb? = nil
+    var expand: TitledVerb? = nil
+
+    struct TitledVerb {
+        let title: String
+        let enabled: Bool
+        let action: () -> Void
+    }
 
     /// During a long run Rename, Copy to… / Move to…, PDF Tools and Save as PDF go silent; the verbs
     /// that only open, show or fetch stay, as does Ignore (a list the app keeps).
@@ -1786,7 +1797,19 @@ extension ContentView {
                 : nil,
             // The row menu's own gate; fire-time selection, as `chooseDestination` above.
             duplicate: DuplicateOffer.offers(selection, delegate: delegate, isComparing: layoutMode == .compare)
-                ? { delegate.handleDuplicate(activeSelectionNodes) } : nil)
+                ? { delegate.handleDuplicate(activeSelectionNodes) } : nil,
+            // The row menu's own gates and titles (`ArchiveOffer`); fire-time selection, as above.
+            compress: ArchiveOffer.offersCompress(selection, delegate: delegate, isComparing: layoutMode == .compare)
+                ? PaneRowVerbs.TitledVerb(title: ArchiveOffer.compressTitle(selection),
+                                          enabled: !ArchiveOffer.waitsForDownload(selection),
+                                          action: { delegate.handleCompress(activeSelectionNodes) }) : nil,
+            expand: ArchiveOffer.offersExpand(selection, delegate: delegate, isComparing: layoutMode == .compare)
+                ? PaneRowVerbs.TitledVerb(title: ArchiveOffer.expandTitle(selection[0]),
+                                          enabled: !ArchiveOffer.waitsForDownload(selection),
+                                          action: {
+                                              let now = activeSelectionNodes
+                                              if now.count == 1, FileSyncManager.isExpandableArchive(now[0]) { delegate.handleExpand(now[0]) }
+                                          }) : nil)
     }
 
     /// File ▸ Organize's verbs, over the active pane's selection.
@@ -2701,6 +2724,15 @@ struct PaneRowVerbCommands: View {
         Button(DuplicateOffer.title) { verbs?.duplicate?() }
             .keyboardShortcut(AppChord.duplicate.key, modifiers: AppChord.duplicate.modifiers)
             .disabled(verbs?.duplicate == nil)
+        // Compress and Expand (RD74), titled for the selection as the row menu titles them.
+        if let compress = verbs?.compress {
+            Button(compress.title) { compress.action() }.disabled(!compress.enabled)
+        } else {
+            Button("Compress") {}.disabled(true)
+        }
+        if let expand = verbs?.expand {
+            Button(expand.title) { expand.action() }.disabled(!expand.enabled)
+        }
         // Ellipses: both open the destination picker rather than moving anything.
         Button("Copy to…") { verbs?.chooseDestination?(false) }
             .disabled(verbs?.chooseDestination == nil)

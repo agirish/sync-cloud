@@ -150,6 +150,15 @@ public protocol FileActionDelegate: Sendable {
     /// Finder's Duplicate: a copy of each row beside it, "Report copy.pdf", one ⌘Z for the lot.
     func handleDuplicate(_ nodes: [FileNode])
 
+    /// Whether this host can zip rows and expand a .zip (RD74). Gated like the doors above.
+    var canArchive: Bool { get }
+
+    /// Finder's Compress: one .zip beside the rows, one ⌘Z.
+    func handleCompress(_ nodes: [FileNode])
+
+    /// Expand (SD): a .zip's content beside it, one ⌘Z.
+    func handleExpand(_ node: FileNode)
+
     /// Whether this host can open a folder in a new tab. Gated like the doors above: a conformer
     /// with no pane strip behind it draws nothing rather than a no-op.
     var canOpenInNewTab: Bool { get }
@@ -286,6 +295,52 @@ public enum DuplicateOffer {
     }
 }
 
+// MARK: - Compress and Expand (RD74)
+
+/// Whether a selection is offered Compress or Expand, and under what titles: one rule for the row
+/// menu and File ▸. Neither is offered in Compare (SH), where what they make would be a difference
+/// on one side only.
+public enum ArchiveOffer {
+    public static let compressGlyph = "doc.zipper"
+    public static let expandGlyph = "shippingbox.and.arrow.backward"
+    /// The tooltip of an item greyed for a cloud-only file.
+    public static let downloadFirst = "Download it first."
+
+    /// Rows that share one folder, as the zip goes beside them.
+    @MainActor
+    public static func offersCompress(_ nodes: [FileNode], delegate: FileActionDelegate, isComparing: Bool) -> Bool {
+        delegate.canArchive && !isComparing && FileSyncManager.newFolderWithSelectionParent(nodes) != nil
+    }
+
+    /// One .zip row.
+    @MainActor
+    public static func offersExpand(_ nodes: [FileNode], delegate: FileActionDelegate, isComparing: Bool) -> Bool {
+        delegate.canArchive && !isComparing && nodes.count == 1 && FileSyncManager.isExpandableArchive(nodes[0])
+    }
+
+    /// Finder's words: Compress “Report.pdf”, Compress 3 Items.
+    public static func compressTitle(_ nodes: [FileNode]) -> String {
+        FileSyncManager.compressTitle(for: nodes.pruneNestedNodes())
+    }
+
+    public static func expandTitle(_ node: FileNode) -> String { "Expand “\(node.name)”" }
+
+    /// Whether a selected file is one its row badges as cloud-only, which greys the item: a zip of
+    /// a placeholder would hold nothing. Reads the badge memo only, never the disk; a folder's
+    /// content isn't walked at the right-click, and a cloud-only file in one downloads as it zips.
+    @MainActor
+    public static func waitsForDownload(_ nodes: [FileNode]) -> Bool {
+        nodes.contains { !$0.isDirectory && CloudOnlyBadgeCache.cached($0.id) == true }
+    }
+
+    static func compressHelp(count: Int) -> String {
+        count == 1 ? "Makes a .zip of it beside it, as Finder does. ⌘Z takes the .zip back."
+                   : "Makes one .zip, “Archive.zip”, of them beside them, as Finder does. ⌘Z takes it back."
+    }
+
+    static let expandHelp = "Unzips it beside it. ⌘Z takes back what it made."
+}
+
 // MARK: - Fixing one cloud-hostile name in place
 
 /// Fixing one file's name from its row: Organize's queue is for a batch, this is for the file
@@ -322,6 +377,9 @@ extension FileActionDelegate {
     /// Same default, same reason, and declared as requirements above for the same one.
     public var canDuplicate: Bool { false }
     public func handleDuplicate(_ nodes: [FileNode]) {}
+    public var canArchive: Bool { false }
+    public func handleCompress(_ nodes: [FileNode]) {}
+    public func handleExpand(_ node: FileNode) {}
     public var canOpenInApps: Bool { false }
     public func handleOpenInApps(_ nodes: [FileNode], with app: URL?) {}
     public func handleOpenWithOtherApp(_ nodes: [FileNode]) {}

@@ -16950,3 +16950,9 @@ take.
 Finder's name ("Report copy.pdf"), through the copy path, one ⌘Z. It takes ⌘D, so View ▸
 Differences List moves to ⇧⌘D, a change to an existing shortcut, which the maintenance lines never
 take.
+
+## Compress and Expand — main only, not owed
+
+2026-12-11 (v7.3, RD74). New verbs, not a defect: Compress zips the selection beside it as Finder
+does (`ditto`, "Archive.zip" for several), and Expand unzips a .zip beside it; one ⌘Z trashes what
+either made, unless it changed since.

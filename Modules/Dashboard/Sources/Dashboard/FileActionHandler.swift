@@ -424,6 +424,36 @@ public class FileActionHandler {
         }
     }
 
+    /// Finder's Compress (RD74): one .zip beside the items, one ⌘Z. Refused during a long run.
+    public func compress(_ nodes: [FileNode]) {
+        guard !refusedWhileRunning() else { return }
+        let items = nodes.pruneNestedNodes()
+        guard !items.isEmpty else { return }
+        Logger.shared.info("User initiated Compress of \(items.count) item(s)")
+        Task {
+            guard let zip = await syncManager.compressItems(items, fileManager: syncManager.fileManager) else { return }
+            let what = items.count == 1 ? "“\(items[0].name)”" : "\(items.count) items"
+            syncManager.banner = .success("Compressed \(what) into “\((zip as NSString).lastPathComponent)”" + Self.sizeClause(zip),
+                                          undoable: true)
+        }
+    }
+
+    /// Expand (SD): a .zip's content beside it, one ⌘Z. Refused during a long run.
+    public func expand(_ node: FileNode) {
+        guard !refusedWhileRunning() else { return }
+        Logger.shared.info("User initiated Expand of “\(node.name)”")
+        Task {
+            guard let made = await syncManager.expandArchive(node, fileManager: syncManager.fileManager) else { return }
+            syncManager.banner = .success("Expanded “\(node.name)” into “\((made as NSString).lastPathComponent)”", undoable: true)
+        }
+    }
+
+    /// " · 4.2 MB", or nothing when the size can't be read.
+    static func sizeClause(_ path: String) -> String {
+        guard let size = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.fileSizeKey]).fileSize else { return "" }
+        return " · " + ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+    }
+
     public func beginRename(_ node: FileNode) {
         guard !refusedWhileRunning() else { return }
         if let newName = renamePrompter(node.name, FileSyncManager.validateItemName), newName != node.name {
