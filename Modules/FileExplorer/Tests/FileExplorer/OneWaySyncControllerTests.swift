@@ -278,6 +278,23 @@ import Sync
         #expect(center.oneWaySync.rows.first { $0.id == row.id }?.detail == "Sync it too?")
     }
 
+    /// A pass says the lines again on the rows it left up as well as on those it raised: noted only
+    /// on the raised ones, a new folder's row kept a busy refusal after the pass it waited on.
+    /// `OneWaySyncAnswerFailureRowTests` pins what `afterPass` gives; this pins that a pass uses it.
+    @Test func aPassSaysTheLinesOnTheRowsItLeftUp() throws {
+        let source = try String(contentsOf: URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/FileExplorer/OneWaySyncController.swift"), encoding: .utf8)
+        let start = try #require(source.range(of: "private func finish(_ result: OneWaySyncRunResult)"))
+        let end = try #require(source.range(of: "\n    }\n", range: start.upperBound..<source.endIndex))
+        let body = String(source[start.upperBound..<end.lowerBound])
+        let leftUp = try #require(body.range(of: "!raised.contains($0.id)"), "finish no longer collects the rows it left up")
+        let noted = try #require(body.range(of: "OneWaySyncRows.afterPass(answerFailures, raised: rows, leftUp: leftUp)"),
+                                 "finish no longer notes the left-up rows")
+        let raisedAgain = try #require(body.range(of: "center.raiseOneWaySync(noted.rows)"))
+        #expect(leftUp.lowerBound < noted.lowerBound && noted.lowerBound < raisedAgain.lowerBound)
+    }
+
     /// Turning the sync off forgets what its answers said, so setting it up again doesn't bring
     /// an old line back.
     @Test func turningOffForgetsAnswerFailures() throws {

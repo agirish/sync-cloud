@@ -62,4 +62,24 @@ import Testing
         #expect(OneWaySyncRows.noting(answerFailures: busy, on: [row])[0].detail?.hasPrefix(OneWaySyncRows.answerFailurePrefix) == true)
         #expect(OneWaySyncRows.keptAnswerFailures(busy, rows: [row]).isEmpty)
     }
+
+    /// A new folder's row stays up across passes without being raised again. A busy refusal said
+    /// on it is over with the pass all the same, and the row says so; a failure still standing
+    /// stays on it.
+    @Test func aRowThePassLeftUpLosesALineThatEnded() {
+        let newFolder = OneWaySyncNotice(id: "ows:info:new-folder:Legal", kind: .information, scope: .folder("Legal"),
+                                         title: "“Legal” is new in iCloud", detail: "Sync it too?",
+                                         buttons: [.createInDropboxAndSync], raisedAt: Self.now)
+        let busy: [String: OneWaySyncRows.AnswerFailure] = ["Legal": .init(.createInDropboxAndSync, OneWaySyncRows.busyAnswerRefusal)]
+        let said = OneWaySyncRows.noting(answerFailures: busy, on: [newFolder])[0]
+        let after = OneWaySyncRows.afterPass(busy, raised: [Self.folderRow("Taxes")], leftUp: [said])
+        #expect(after.failures.isEmpty)
+        #expect(after.rows.first { $0.id == newFolder.id }?.detail == "Sync it too?",
+                "the busy refusal stayed on the row the pass left up")
+
+        let standing: [String: OneWaySyncRows.AnswerFailure] = ["Legal": .init(.createInDropboxAndSync, "Dropbox isn’t running")]
+        let kept = OneWaySyncRows.afterPass(standing, raised: [], leftUp: [newFolder])
+        #expect(kept.failures == standing)
+        #expect(kept.rows.first?.detail == "Didn’t go through: Dropbox isn’t running\nSync it too?")
+    }
 }

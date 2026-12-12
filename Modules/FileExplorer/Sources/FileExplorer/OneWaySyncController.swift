@@ -762,9 +762,11 @@ public final class OneWaySyncController: ObservableObject {
         center.clearOneWaySync(stale)
         // A folder answer that didn't go through stays said while a row of that folder, raised now
         // or left up (a new folder's), still offers that answer; one refused because this pass
-        // was running is over with it.
-        answerFailures = OneWaySyncRows.keptAnswerFailures(answerFailures, rows: rows + center.oneWaySync.rows)
-        center.raiseOneWaySync(OneWaySyncRows.noting(answerFailures: answerFailures, on: rows))
+        // was running is over with it, on the left-up rows too.
+        let leftUp = center.oneWaySync.rows.filter { $0.id.hasPrefix(OneWaySyncRows.prefix) && !raised.contains($0.id) }
+        let noted = OneWaySyncRows.afterPass(answerFailures, raised: rows, leftUp: leftUp)
+        answerFailures = noted.failures
+        center.raiseOneWaySync(noted.rows)
         if !announced.isEmpty {
             saveState { $0.knownUnsyncedFolders = Array(Set($0.knownUnsyncedFolders).union(announced)).sorted() }
         }

@@ -94,6 +94,16 @@ public enum OneWaySyncRows {
         }
     }
 
+    /// After a pass raised `raised`, with `leftUp` the rows it left up from passes before (a new
+    /// folder's): the failures still worth saying, and every one of those rows with its line said
+    /// again or taken off. A left-up row is said again too, or a line its failure no longer has (a
+    /// busy refusal, over with the pass) stays on it.
+    public static func afterPass(_ failures: [String: AnswerFailure], raised: [OneWaySyncNotice],
+                                 leftUp: [OneWaySyncNotice]) -> (failures: [String: AnswerFailure], rows: [OneWaySyncNotice]) {
+        let kept = keptAnswerFailures(failures, rows: raised + leftUp)
+        return (kept, noting(answerFailures: kept, on: raised + leftUp))
+    }
+
     // MARK: Stops
 
     public static func stop(_ reason: OneWaySyncStopReason, at now: Date) -> OneWaySyncNotice {
