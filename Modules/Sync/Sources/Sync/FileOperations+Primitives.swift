@@ -522,16 +522,16 @@ extension FileSyncManager {
                 if !FileSyncManager.retriedSourceCleanupTrash(
                     sourceURL, after: error, fileManager: fileManager,
                     context: "Cross-volume move") {
-                    // **An original the Trash refuses for now is never removed.** Busy (something
-                    // may be writing it, so the copy may already be stale) or refused even after
-                    // the retry above: a later try could still trash it. Only a volume with no
-                    // Trash goes on to the removal. The move fails, reverted: this operation's own
-                    // copy goes, the original stays.
-                    if isTransientTrashFailure(error) {
+                    // **An original the Trash refuses is never removed** unless its volume has no
+                    // Trash. Busy (something may be writing it, so the copy may already be stale),
+                    // refused even after the retry above, or failing in a way nothing here
+                    // recognises: a later try could still trash it. The move fails, reverted: this
+                    // operation's own copy goes, the original stays.
+                    if !isNoTrashFailure(error) {
                         let reverted = (try? fileManager.removeItem(at: destinationURL)) != nil
                         Logger.shared.warning(reverted
-                            ? "Cross-volume move of \(sourceURL.path) reverted: the original could not be moved to the Trash (in use or refused), so it was left in place and the copy at \(destinationURL.path) was removed — \(trashFailureDiagnosis(error))"
-                            : "Cross-volume move of \(sourceURL.path) failed: the original could not be moved to the Trash (in use or refused), so it was left in place, and the copy at \(destinationURL.path) could not be removed — both remain — \(trashFailureDiagnosis(error))")
+                            ? "Cross-volume move of \(sourceURL.path) reverted: the original could not be moved to the Trash, so it was left in place and the copy at \(destinationURL.path) was removed — \(trashFailureDiagnosis(error))"
+                            : "Cross-volume move of \(sourceURL.path) failed: the original could not be moved to the Trash, so it was left in place, and the copy at \(destinationURL.path) could not be removed — both remain — \(trashFailureDiagnosis(error))")
                         throw error
                     }
                     // Read before the removal: a folder's can stop part-way.
@@ -657,11 +657,11 @@ extension FileSyncManager {
                 if !FileSyncManager.retriedSourceCleanupTrash(
                     sourceURL, after: error, fileManager: fileManager,
                     context: "Cross-volume replace") {
-                    // An original the Trash refuses for now is never removed, as in the plain
+                    // An original the Trash refuses is never removed, as in the plain
                     // cross-volume move: the replace is reverted (`revertReplace` logs a revert
                     // that fails) and the move fails with the original in place. With no backup
                     // (the destination went before the install), the copy is removed instead.
-                    if isTransientTrashFailure(error) {
+                    if !isNoTrashFailure(error) {
                         let undone: String
                         if let backupURL {
                             revertReplace(destinationURL: destinationURL, from: backupURL, fileManager: fileManager)
@@ -671,7 +671,7 @@ extension FileSyncManager {
                         } else {
                             undone = "the copy at \(destinationURL.path) could not be removed — both remain"
                         }
-                        Logger.shared.warning("Cross-volume replace of \(destinationURL.path) reverted: the original at \(sourceURL.path) could not be moved to the Trash (in use or refused), so it was left in place and \(undone) — \(trashFailureDiagnosis(error))")
+                        Logger.shared.warning("Cross-volume replace of \(destinationURL.path) reverted: the original at \(sourceURL.path) could not be moved to the Trash, so it was left in place and \(undone) — \(trashFailureDiagnosis(error))")
                         throw error
                     }
                     let sourceIsFolder = entryKind(at: sourceURL, fileManager: fileManager) == .typeDirectory

@@ -16811,3 +16811,22 @@ for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s untitled=%s pickerMkdir=
 |---|---|---|
 | `v6.x` / `v5.x` | All four; the picker fix needs `moveIntoNewFolder`, which only `main` has | RECORDED — not owed |
 | `v4.x` / `v3.x` / `v2.x` | New Folder's name, the picker's folder, Delete's count; no editor ⌘N | RECORDED — not owed |
+
+## Only a volume with no Trash offers a permanent delete — main only, recorded, not owed
+
+2026-12-11 (FR60.14, his call). A Trash failure nothing recognised (a File Provider's own error,
+say) reached "Delete permanently?", one click from destroying a file a retry would have trashed:
+the rule was a denylist of transient errors. It is now an allowlist, `isNoTrashFailure`
+(`NSFeatureUnsupportedError`, `ENOTSUP`, `EOPNOTSUPP`): anything else stays a retryable failure in
+Delete, the cross-volume move's source cleanup and both undo paths.
+
+```sh
+for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s denylistGate=%s allowlist=%s\n' $l \
+  "$(git show origin/$l:Modules/Sync/Sources/Sync/FileOperations.swift | grep -c 'Self.isTransientTrashFailure(error) {')" \
+  "$(git show origin/$l:Modules/Sync/Sources/Sync/FileOperations.swift | grep -c 'func isNoTrashFailure')"; done
+# measured 2026-12-11, before this landed: every line denylistGate=1 allowlist=0
+```
+
+| Line | Carries | Status |
+|---|---|---|
+| `v6.x` / `v5.x` / `v4.x` / `v3.x` / `v2.x` | The denylist, in Delete and the undo paths | RECORDED — not owed |

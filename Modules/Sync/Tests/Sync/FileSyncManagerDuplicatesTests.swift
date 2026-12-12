@@ -547,10 +547,31 @@ import Combine
                 "refused for another reason: \(manager.banner?.message ?? "no banner")")
     }
 
+    /// A copy on a volume with no Trash, its permanent delete declined: the other copy went, and
+    /// the warning claims only that one.
+    @MainActor
+    @Test func resolveReportsPartialWhenAPermanentDeleteIsDeclined() async throws {
+        let mockFM = MockFileManager()
+        let manager = FileSyncManager(fileManager: mockFM)   // permanent-delete confirm declines
+        plant(mockFM, ["/a/x", "/b/x2", "/c/x3"], size: 1000)
+        mockFM.noTrashPaths = ["/c/x3"]
+        let group = grp(.identical, keeper: "/a/x", redundant: ["/b/x2", "/c/x3"], reclaim: 2000)
+        manager.duplicateGroups = [group]
+
+        let ok = await manager.resolveDuplicateGroup(group)
+
+        #expect(ok == false, "a partial removal must not read as success")
+        #expect(mockFM.virtualDisk["/b/x2"] == nil)
+        #expect(mockFM.virtualDisk["/c/x3"] != nil)
+        #expect(manager.duplicateGroups.count == 1, "the group stays listed until every copy is handled")
+        #expect(manager.banner?.severity == .warning)
+        #expect(manager.banner?.message.contains("1 of 2") == true, "the banner must claim only what landed")
+    }
+
     @MainActor
     @Test func resolveReportsPartialWhenOnlySomeCopiesLeftTheDisk() async throws {
         let mockFM = MockFileManager()
-        let manager = FileSyncManager(fileManager: mockFM)   // permanent-delete confirm declines
+        let manager = FileSyncManager(fileManager: mockFM)
         // Distinct copy names (identical groups match by content, not name) so the mock's
         // name-keyed trash staging can't collide and make the outcome order-dependent.
         plant(mockFM, ["/a/x", "/b/x2", "/c/x3"], size: 1000)
@@ -565,8 +586,11 @@ import Combine
         #expect(mockFM.virtualDisk["/b/x2"] == nil)
         #expect(mockFM.virtualDisk["/c/x3"] != nil)
         #expect(manager.duplicateGroups.count == 1, "the group stays listed until every copy is handled")
-        #expect(manager.banner?.severity == .warning)
-        #expect(manager.banner?.message.contains("1 of 2") == true, "the banner must claim only what landed")
+        // The Trash fails for a reason nothing recognises (FR60.14): a failure the error alert
+        // names, not a declined permanent delete, and the banner claims only the copy that went.
+        #expect(manager.currentError != nil, "the copy left behind was never reported")
+        #expect(manager.banner?.message.contains("Reclaimed") != true,
+                "the banner claims the whole group: \(manager.banner?.message ?? "none")")
     }
 
     /// `duplicateScanRoot` labels what's ON SCREEN, so it publishes with the results — a

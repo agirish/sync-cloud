@@ -386,10 +386,10 @@ extension FileSyncManager {
         }
     }
 
-    /// Reports a transient trash failure during an undo (busy, locked or briefly blocked; see
-    /// `isTransientTrashFailure`). It must stay retryable: escalating to the permanent-delete prompt
-    /// could destroy a file a retry would have trashed recoverably. The item stays on disk and out
-    /// of the redo params.
+    /// Reports a trash failure during an undo on a volume that has a Trash (busy, locked, briefly
+    /// blocked or unrecognised; see `isNoTrashFailure`). It must stay retryable: escalating to the
+    /// permanent-delete prompt could destroy a file a retry would have trashed recoverably. The
+    /// item stays on disk and out of the redo params.
     nonisolated static func reportUndoTransientTrashFailure(
         of destination: URL,
         actionName: String,
@@ -398,9 +398,13 @@ extension FileSyncManager {
         on target: FileSyncManager
     ) async {
         let name = destination.lastPathComponent
-        let logMessage = "Undo (\(actionName)): couldn't move \"\(name)\" at \(destination.path) to the Trash — transient failure, left in place for a retry instead of escalating to a permanent delete (\(error.localizedDescription))"
-        await reportUndoItem(.warning, logMessage, kind: "left in place, busy", item: destination,
-                             banner: "Undo couldn’t remove “\(name)” — it looks busy; try again", run: run, on: target)
+        let busy = isTransientTrashFailure(error)
+        let logMessage = "Undo (\(actionName)): couldn't move \"\(name)\" at \(destination.path) to the Trash — \(busy ? "transient" : "unrecognised") failure, left in place for a retry instead of escalating to a permanent delete — \(trashFailureDiagnosis(error))"
+        await reportUndoItem(.warning, logMessage, kind: busy ? "left in place, busy" : "left in place, Trash refused",
+                             item: destination,
+                             banner: busy ? "Undo couldn’t remove “\(name)” — it looks busy; try again"
+                                          : "Undo couldn’t move “\(name)” to the Trash — it was left in place; try again",
+                             run: run, on: target)
     }
 
     /// Every path a move in `batch` renamed away, keyed by its old path: `liveLocation`'s lookup
@@ -932,9 +936,10 @@ extension FileSyncManager {
                             } catch {
                                 // Left as it was found: the lock goes back on a copy that stays.
                                 FileSyncManager.relock(item.destination, liftedLock, fileManager: fm)
-                                // A transient failure stays retryable, never a permanent-delete
-                                // prompt (as in deleteItems): a retry may trash it recoverably.
-                                if FileSyncManager.isTransientTrashFailure(error) {
+                                // Anything but a volume with no Trash stays retryable, never a
+                                // permanent-delete prompt (as in deleteItems): a retry may trash
+                                // it recoverably.
+                                if !FileSyncManager.isNoTrashFailure(error) {
                                     leftInPlace += 1
                                     await FileSyncManager.reportUndoTransientTrashFailure(of: item.destination, actionName: actionName, error: error, run: run, on: target)
                                 } else {
@@ -1464,9 +1469,10 @@ extension FileSyncManager {
                 do {
                     try fm.trashItem(at: url, resultingItemURL: nil)
                 } catch {
-                    // A transient failure stays retryable, as in deleteItems and the copy-undo: a
-                    // permanent-delete prompt could destroy a folder a retry would trash recoverably.
-                    if FileSyncManager.isTransientTrashFailure(error) {
+                    // Anything but a volume with no Trash stays retryable, as in deleteItems and
+                    // the copy-undo: a permanent-delete prompt could destroy a folder a retry
+                    // would trash recoverably.
+                    if !FileSyncManager.isNoTrashFailure(error) {
                         await FileSyncManager.reportUndoTransientTrashFailure(of: url, actionName: "New Folder", error: error, run: run, on: target)
                         return
                     }

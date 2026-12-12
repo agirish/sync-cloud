@@ -1104,8 +1104,8 @@ extension FileSyncManager {
     /// Whether a trash failure is macOS refusing this app permission, as opposed to the item
     /// being momentarily busy.
     ///
-    /// A subset of ``isTransientTrashFailure``, and it doesn't change what that decides: both stay
-    /// out of the permanent-delete escalation, since a denied Trash is no reason to destroy a file.
+    /// A subset of ``isTransientTrashFailure``, and it doesn't change what that decides: neither
+    /// is ever ``isNoTrashFailure(_:)``, so both stay out of the permanent-delete escalation, since a denied Trash is no reason to destroy a file.
     /// It changes only what the user is told: a busy file is worth retrying, a denied one is not.
     nonisolated static func isPermissionRefusal(_ error: Error) -> Bool {
         var current = error as NSError
@@ -1286,9 +1286,9 @@ extension FileSyncManager {
     ///
     /// Returns `true` when the caller must not fall back: the source reached the Trash, or it is
     /// parked and `removeItem` would hit an empty path. Only for a permission refusal. When this
-    /// returns `false` for a transient failure, a busy item or a refusal the retry couldn't get
-    /// past (``isTransientTrashFailure(_:)``), nothing is removed: the caller reverts the move and
-    /// throws, leaving the original in place for the user to try again.
+    /// returns `false` for anything but a volume with no Trash (``isNoTrashFailure(_:)``): a busy
+    /// item, a refusal the retry couldn't get past or an unrecognised error, nothing is removed:
+    /// the caller reverts the move and throws, leaving the original in place to try again.
     nonisolated static func retriedSourceCleanupTrash(_ sourceURL: URL,
                                                       after refusal: Error,
                                                       fileManager fm: FileManaging,
@@ -1324,10 +1324,9 @@ extension FileSyncManager {
         LogError.codeChain(error) + ": \(error.localizedDescription)"
     }
 
-    /// Whether a `trashItem` failure is transient (busy, locked or briefly permission-blocked)
-    /// rather than a volume with no Trash. Only the latter may be offered a permanent delete; a
-    /// transient failure must stay retryable, or a file a retry would have trashed could be
-    /// destroyed. Unknown errors count as not transient, so a Trash-less volume still escalates.
+    /// Whether a `trashItem` failure is transient (busy, locked or briefly permission-blocked).
+    /// It names the failure in logs and banners; whether a permanent delete may be offered is
+    /// ``isNoTrashFailure(_:)``'s call, not this one's.
     nonisolated static func isTransientTrashFailure(_ error: Error) -> Bool {
         // Walk the underlying-error chain: FileManager wraps the POSIX cause in a Cocoa error, so
         // a busy item can arrive as a generic code with EBUSY beneath, and reading only the top
@@ -1340,6 +1339,32 @@ extension FileSyncManager {
             }
             if current.domain == NSCocoaErrorDomain,
                current.code == NSFileWriteNoPermissionError || current.code == NSFileLockingError {
+                return true
+            }
+            guard let underlying = current.userInfo[NSUnderlyingErrorKey] as? NSError else { return false }
+            current = underlying
+        }
+        return false
+    }
+
+    /// Whether a `trashItem` failure says the volume has no Trash: the one failure that may be
+    /// offered a permanent delete, or end a cross-volume move with a permanent removal.
+    ///
+    /// **An allowlist (FR60.14).** Anything else, an error nothing here recognises included (a
+    /// File Provider's own domain, say), keeps the item where it is as a retryable failure. A
+    /// denylist of transient errors let an unknown one through to "Delete permanently?", one click
+    /// from destroying a file a retry would have trashed. The no-Trash shape: Cocoa
+    /// `NSFeatureUnsupportedError`, or POSIX `ENOTSUP`/`EOPNOTSUPP`, anywhere in the underlying
+    /// chain, and nothing transient beside it.
+    nonisolated static func isNoTrashFailure(_ error: Error) -> Bool {
+        if isTransientTrashFailure(error) { return false }
+        var current = error as NSError
+        for _ in 0...4 {
+            if current.domain == NSCocoaErrorDomain, current.code == NSFeatureUnsupportedError {
+                return true
+            }
+            if current.domain == NSPOSIXErrorDomain,
+               [ENOTSUP, EOPNOTSUPP].map(Int.init).contains(current.code) {
                 return true
             }
             guard let underlying = current.userInfo[NSUnderlyingErrorKey] as? NSError else { return false }
@@ -1574,12 +1599,12 @@ extension FileSyncManager {
                                 }
                             }
                         }
-                        if !resolved, Self.isTransientTrashFailure(error) {
-                            // Busy, locked or permission-blocked right now (a cloud file
-                            // mid-write, an evicted placeholder): a retryable failure, never the
-                            // permanent-delete prompt, since a retry may trash it recoverably. A
-                            // Trash-less volume throws an unknown error and still reaches
-                            // `trashFailures` below. No line here: the run's grouped failure
+                        if !resolved, !Self.isNoTrashFailure(error) {
+                            // Busy, locked, permission-blocked or an error nothing here
+                            // recognises (a cloud file mid-write, an evicted placeholder, a
+                            // provider's own refusal): a retryable failure, never the
+                            // permanent-delete prompt, since a retry may trash it recoverably.
+                            // Only a volume with no Trash reaches `trashFailures` below. No line here: the run's grouped failure
                             // lines name it, and a permission refusal's codes, which its
                             // `SyncError` doesn't keep, ride along as the cause and key its group.
                             if Self.isPermissionRefusal(error) {

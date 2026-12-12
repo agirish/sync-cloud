@@ -317,6 +317,9 @@ public final class MockFileManager: FileManaging, @unchecked Sendable {
     private var _movedInto: Set<String> = []
 
     public var shouldFailTrash: Bool = false
+    /// Paths whose `trashItem` fails as on a volume with no Trash (`NSFeatureUnsupportedError`),
+    /// so one item of a batch can reach the permanent-delete prompt while the rest trash.
+    public var noTrashPaths: Set<String> = []
     /// When set, `trashItem` moves the item to the Trash but reports no resulting location: the
     /// platform's nil `resultingItemURL`, which `deleteItems` must not read as a permanent delete.
     public var trashReportsNoLocation: Bool = false
@@ -359,6 +362,9 @@ public final class MockFileManager: FileManaging, @unchecked Sendable {
             if trashRefusedUntilMovedIn, !movedInto.contains(url.path) {
                 throw NSError(domain: NSCocoaErrorDomain,
                               code: NSFileWriteNoPermissionError, userInfo: nil)
+            }
+            if noTrashPaths.contains(url.path) {
+                throw NSError(domain: NSCocoaErrorDomain, code: NSFeatureUnsupportedError)
             }
             if shouldFailTrash {
                 // A network drive without a Trash

@@ -124,8 +124,8 @@ import EventsTestSupport
         #expect(fm.virtualDisk[dst]?.attributes?[.size] as? Int == (destinationExists ? 5 : nil),
                 "the move was not reverted at the destination")
         let line = destinationExists
-            ? "Cross-volume replace of \(dst) reverted: the original at \(src) could not be moved to the Trash (in use or refused), so it was left in place and the item it replaced was put back"
-            : "Cross-volume move of \(src) reverted: the original could not be moved to the Trash (in use or refused), so it was left in place and the copy at \(dst) was removed"
+            ? "Cross-volume replace of \(dst) reverted: the original at \(src) could not be moved to the Trash, so it was left in place and the item it replaced was put back"
+            : "Cross-volume move of \(src) reverted: the original could not be moved to the Trash, so it was left in place and the copy at \(dst) was removed"
         #expect(await log.holds(.warning, containing: line))
     }
 
