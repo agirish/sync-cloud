@@ -16894,3 +16894,15 @@ for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s planCaseOnly=%s copyItem
   "$(git show origin/$l:Modules/Sync/Sources/Sync/FileSyncManager+FilingCopies.swift 2>/dev/null | grep -c 'try fm.copyItem(at: landed, to: target)')"; done
 # measured 2026-12-11, before this landed: main 1 and 1; every maintenance line 0 and 0
 ```
+
+## Create & Copy Here isn't refused by one-way sync — main only, not owed
+
+2026-12-11 (FR60 adversarial review). `transferIntoNewFolder` asked one-way sync's refusal for a copy
+too, so Create & Copy Here refused a file in Dropbox's synced copy that Copy Here into an existing
+folder copies; it asks only for a move now, as `transferItems` does. The path exists only on `main`.
+
+```sh
+for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s intoNew=%s\n' $l \
+  "$(git show origin/$l:Modules/Sync/Sources/Sync/FileOperations.swift 2>/dev/null | grep -c 'private func transferIntoNewFolder')"; done
+# measured 2026-12-11, before this landed: main intoNew=1; every maintenance line 0
+```

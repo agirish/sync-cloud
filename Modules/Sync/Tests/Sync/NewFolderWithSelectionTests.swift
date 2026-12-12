@@ -90,6 +90,27 @@ import Testing
         #expect(m.currentError != nil, "the refusal is said, not silent")
     }
 
+    /// One-way sync refuses a move of a synced item, never a copy: Create & Copy Here copies a
+    /// synced file out of Dropbox's copy as Copy Here into an existing folder does.
+    @Test func aCopyIntoANewFolderIsNotRefusedByOneWaySync() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "new-folder-copy-one-way")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = root.appendingPathComponent("a.txt")
+        try writeText("a", a)
+        let m = manager()
+        defer { removeHistoryStoreFiles(m.syncHistoryStore) }
+        m.transferConfirmer = { _ in true }
+        m.oneWaySyncRefusal = { _ in "“a.txt” is synced from iCloud" }
+
+        let made = await m.copyIntoNewFolder([FileNode(id: a.path, name: "a.txt", isDirectory: false)],
+                                             named: "Copies", in: root.path, fileManager: ScratchTrash(in: root),
+                                             undoActionName: "Create & Copy Here")
+        await waitUntil("the copy drains") { m.activeFileOperationsCount == 0 }
+        #expect(made?.copied.count == 1, "banner: \(String(describing: m.banner?.message))")
+        #expect(readText(root.appendingPathComponent("Copies/a.txt")) == "a")
+        #expect(readText(a) == "a")
+    }
+
     /// Nothing landed, so no stray empty folder stays behind.
     @Test func whenNothingMovesTheFolderIsRemovedAgain() async throws {
         let root = try makeCanonicalTempRoot(prefix: "new-folder-with-selection-gone")

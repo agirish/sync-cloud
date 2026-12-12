@@ -945,9 +945,10 @@ extension FileSyncManager {
                                        undoActionName: String) async -> (folder: String, moved: [FileNode])? {
         guard !nodes.isEmpty else { return nil }
         // Refused before the folder is made, so a refusal leaves nothing behind. The transfer
-        // asks both again; by then they answer the same.
+        // asks both again; by then they answer the same. One-way sync refuses only a move, as
+        // `transferItems` does: copying a synced file out of Dropbox's copy changes nothing synced.
         if refusedDuringVerifyAll("Wait for Verify All to finish before copying or moving items") { return nil }
-        if let refusal = oneWaySyncRefusal?(nodes.map(\.id)) {
+        if isMove, let refusal = oneWaySyncRefusal?(nodes.map(\.id)) {
             banner = .refusal(refusal, log: .warn)
             return nil
         }
