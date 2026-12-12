@@ -244,7 +244,6 @@ import Sync
         #expect(try String(contentsOf: store.exclusionsURL, encoding: .utf8) == "not a list")
     }
 
-    /// History says a copy of a file moved in was a move in, and from where.
     /// A folder answer that didn't go through says why on the folder's row in Activity at once,
     /// and the line comes off when an answer for it goes through.
     @Test func aFailedFolderAnswerSaysWhyOnItsRow() throws {
@@ -255,13 +254,47 @@ import Sync
                                    buttons: [.moveToSyncCloudRemoved, .stopSyncing], raisedAt: Date())
         center.raiseOneWaySync([row])
 
-        controller.noteAnswerFailure("Legal", "iCloud’s folder is back")
+        controller.noteAnswerFailure("Legal", .moveToSyncCloudRemoved, "iCloud’s folder is back")
         #expect(center.oneWaySync.rows.first { $0.id == row.id }?.detail
                 == "Didn’t go through: iCloud’s folder is back\niCloud no longer has this folder.")
 
-        controller.noteAnswerFailure("Legal", nil)
+        controller.noteAnswerFailure("Legal", .moveToSyncCloudRemoved, nil)
         #expect(center.oneWaySync.rows.first { $0.id == row.id }?.detail == "iCloud no longer has this folder.")
     }
+
+    /// A row a pass left up, a new folder's, keeps a line the pass dropped from the record: the
+    /// answer that then goes through still takes it off.
+    @Test func anAnswerThatGoesThroughClearsALineThePassDropped() throws {
+        let scratch = try Scratch()
+        let (controller, center) = scratch.controller()
+        let row = OneWaySyncNotice(id: "ows:info:new-folder:Legal", kind: .information, scope: .folder("Legal"),
+                                   title: "“Legal” is new in iCloud", detail: "Sync it too?",
+                                   buttons: [.createInDropboxAndSync], raisedAt: Date())
+        center.raiseOneWaySync([row])
+        controller.noteAnswerFailure("Legal", .createInDropboxAndSync, "Dropbox isn’t running")
+        controller.answerFailures = [:]   // as a pass that didn't raise the row again leaves it
+
+        controller.noteAnswerFailure("Legal", .createInDropboxAndSync, nil)
+        #expect(center.oneWaySync.rows.first { $0.id == row.id }?.detail == "Sync it too?")
+    }
+
+    /// Turning the sync off forgets what its answers said, so setting it up again doesn't bring
+    /// an old line back.
+    @Test func turningOffForgetsAnswerFailures() throws {
+        let scratch = try Scratch()
+        let store = OneWaySyncStore(directory: scratch.root.appendingPathComponent("Store"))
+        _ = try store.startFirstRun(scratch.record, state: OneWaySyncSavedState())
+        // Its own staging folder, as `turnOffLeavesAnotherMacsMarker`'s: Turn Off empties it.
+        let controller = OneWaySyncController(store: store, center: ActivityCenter(), cloudApps: CloudAppMonitor(), refusal: nil,
+                                              staging: scratch.root.appendingPathComponent("Staging"))
+        controller.adopt(scratch.record, state: OneWaySyncSavedState())
+        controller.answerFailures = ["Legal": .init(.moveToSyncCloudRemoved, "refused")]
+        controller.turnOff()
+        #expect(controller.record == nil, "premise: Turn Off didn't run")
+        #expect(controller.answerFailures.isEmpty)
+    }
+
+    /// History says a copy of a file moved in was a move in, and from where.
 
     @Test func historyNamesAMoveInAndWhereFrom() {
         let movedIn = OneWaySyncStep(action: .copy(from: "Finance/Invoice.pdf", to: "Finance/Invoice.pdf", needsDownload: false),

@@ -44,10 +44,25 @@ public enum OneWaySyncRows {
     /// Rename There Too, Move to SyncCloud Removed, Match iCloud) didn't go through.
     public static let answerFailurePrefix = "Didn’t go through: "
 
+    /// What an answer that couldn't start because a pass or another answer was running says. It
+    /// is said on the row while that runs, and taken off when the pass ends (``keptAnswerFailures``).
+    public static let busyAnswerRefusal = "Wait for the sync that is running to finish"
+
+    /// A folder answer that didn't go through: the button answered, and why.
+    public struct AnswerFailure: Equatable, Sendable {
+        public let button: OneWaySyncNoticeButton
+        public let why: String
+        public init(_ button: OneWaySyncNoticeButton, _ why: String) {
+            self.button = button
+            self.why = why
+        }
+    }
+
     /// `rows` with each folder row's failure line set from `failures` (by folder), or taken off:
-    /// one line, first, whatever line a raise before put there. Rows with no button to answer
-    /// are left alone.
-    public static func noting(answerFailures failures: [String: String], on rows: [OneWaySyncNotice]) -> [OneWaySyncNotice] {
+    /// one line, first, whatever line a raise before put there. Only a row offering the button
+    /// that failed carries it: a notice raised since for the same folder asks something else, and
+    /// "Move to SyncCloud Removed didn't go through" on a row with no such button misleads.
+    public static func noting(answerFailures failures: [String: AnswerFailure], on rows: [OneWaySyncNotice]) -> [OneWaySyncNotice] {
         rows.map { row in
             guard case .folder(let folder) = row.scope, !row.buttons.isEmpty else { return row }
             var row = row
@@ -56,13 +71,26 @@ public enum OneWaySyncRows {
                 let rest = detail.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).dropFirst().first
                 base = rest.map(String.init)
             }
-            if let why = failures[folder] {
-                let line = answerFailurePrefix + why
+            if let failure = failures[folder], row.buttons.contains(failure.button) {
+                let line = answerFailurePrefix + failure.why
                 row.detail = base.map { "\(line)\n\($0)" } ?? line
             } else {
                 row.detail = base
             }
             return row
+        }
+    }
+
+    /// The failures still worth saying once a pass has raised `rows`: each needs a row of its
+    /// folder that still offers the button that failed, and a refusal because something was
+    /// running ends with the pass that was running.
+    public static func keptAnswerFailures(_ failures: [String: AnswerFailure],
+                                          rows: [OneWaySyncNotice]) -> [String: AnswerFailure] {
+        failures.filter { folder, failure in
+            failure.why != busyAnswerRefusal && rows.contains { row in
+                if case .folder(let f) = row.scope { return f == folder && row.buttons.contains(failure.button) }
+                return false
+            }
         }
     }
 

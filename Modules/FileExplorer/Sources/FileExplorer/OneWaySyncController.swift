@@ -176,9 +176,9 @@ public final class OneWaySyncController: ObservableObject {
     private let stopFlag = OneWaySyncStopFlag()
     /// An answer is writing: no pass starts until it is done, and no second answer.
     @Published public internal(set) var isAnswering = false
-    /// Why a folder's last answer didn't go through, by folder: said on that folder's rows until
-    /// an answer for it goes through or its rows go.
-    var answerFailures: [String: String] = [:]
+    /// Why a folder's last answer didn't go through, by folder: said on that folder's rows that
+    /// offer the button answered, until an answer for it goes through or no such row is left.
+    var answerFailures: [String: OneWaySyncRows.AnswerFailure] = [:]
     /// When the setup sheet opened: Start needs Dropbox running and quiet since.
     public private(set) var setupOpenedAt: Date?
 
@@ -599,8 +599,9 @@ public final class OneWaySyncController: ObservableObject {
         case .needsNewFirstRun(let reason): stopped(.needsNewFirstRun(reason))
         case .otherMacSyncs(let other):
             otherMac = other
-            // That Mac's rows are its own: this one closes them.
+            // That Mac's rows are its own: this one closes them, and what its answers said.
             center.clearOneWaySync(center.oneWaySync.rows.map(\.id).filter { $0.hasPrefix(OneWaySyncRows.prefix) })
+            answerFailures = [:]
         case .twoMacsClaim: stopped(.twoMacsClaim)
         case .cannotConfirm: stopped(.iCloudSignedOut)
         case .markerUnavailable: stopped(.markerUnavailable)
@@ -759,12 +760,10 @@ public final class OneWaySyncController: ObservableObject {
             return true
         }
         center.clearOneWaySync(stale)
-        // A folder answer that didn't go through stays said on that folder's rows while they
-        // are raised; a folder with none raised has nothing left to answer.
-        let raisedFolders = Set(rows.compactMap { row -> String? in
-            if case .folder(let folder) = row.scope { return folder } else { return nil }
-        })
-        answerFailures = answerFailures.filter { raisedFolders.contains($0.key) }
+        // A folder answer that didn't go through stays said while a row of that folder, raised now
+        // or left up (a new folder's), still offers that answer; one refused because this pass
+        // was running is over with it.
+        answerFailures = OneWaySyncRows.keptAnswerFailures(answerFailures, rows: rows + center.oneWaySync.rows)
         center.raiseOneWaySync(OneWaySyncRows.noting(answerFailures: answerFailures, on: rows))
         if !announced.isEmpty {
             saveState { $0.knownUnsyncedFolders = Array(Set($0.knownUnsyncedFolders).union(announced)).sorted() }
@@ -814,7 +813,7 @@ public final class OneWaySyncController: ObservableObject {
     public func answer(_ what: String, then syncs: Bool = true,
                        _ work: @escaping @Sendable (OneWaySyncWriter) throws -> Void) async -> String? {
         guard let record else { return "One-way sync isn’t set up" }
-        guard !isRunning, !isAnswering else { return "Wait for the sync that is running to finish" }
+        guard !isRunning, !isAnswering else { return OneWaySyncRows.busyAnswerRefusal }
         isAnswering = true
         let places = places(for: record)
         // On the pass's own write queue, one thing at a time.
@@ -952,6 +951,7 @@ public final class OneWaySyncController: ObservableObject {
             return
         }
         center.clearOneWaySync(center.oneWaySync.rows.map(\.id).filter { $0.hasPrefix(OneWaySyncRows.prefix) })
+        answerFailures = [:]
         record = nil
         state = nil
         firstRun = nil
@@ -1098,6 +1098,7 @@ public final class OneWaySyncController: ObservableObject {
             return "SyncCloud couldn’t save the sync: \(error.localizedDescription)"
         }
         center.clearOneWaySync(center.oneWaySync.rows.map(\.id).filter { $0.hasPrefix(OneWaySyncRows.prefix) })
+        answerFailures = [:]
         UserDefaults.standard.set(notify, forKey: OneWaySyncNoticeBoard.notifyKey)
         if notify { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in } }
         stop = nil
@@ -1148,6 +1149,7 @@ public final class OneWaySyncController: ObservableObject {
             }
         }.map(\.id)
         center.clearOneWaySync(ids)
+        answerFailures = answerFailures.filter { key($0.key) != key(name) }
     }
 
     // MARK: SyncCloud Removed

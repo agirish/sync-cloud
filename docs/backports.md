@@ -16928,3 +16928,11 @@ for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s hostMakes=%s\n' $l \
   "$(git show origin/$l:Modules/FileExplorer/Sources/FileExplorer/DestinationPicker.swift 2>/dev/null | grep -c 'hostMakesIt')"; done
 # measured 2026-12-11, before this landed: main hostMakes=4; every maintenance line 0
 ```
+
+## One-way sync: a failed answer's line stays on the row it answered — main only, not owed
+
+2026-12-11 (FR60 adversarial review). The "Didn’t go through:" line was kept per folder, so it
+showed on any later notice for that folder, one without the button that failed among them; a
+refusal because a pass was running stayed after the pass; Turn Off kept the lines for the next
+setup. It now goes only on rows offering the failed button, ends with the pass for a busy refusal,
+and is forgotten with the rows. One-way sync exists only on `main` (the writer's row above).
