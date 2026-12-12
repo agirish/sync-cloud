@@ -347,8 +347,9 @@ extension FileSyncManager {
         // is not an error: a log line, nothing transferred. An empty destination root skips the
         // prompt (confirming `Copy "x" to ""?` helps nobody); the enqueue guard reports it as
         // destinationRootUnavailable. The existence stat stays on the operation queue.
-        // A folder made for this move was named a moment ago, so it asks nothing more.
-        if madeFolder == nil, let first = prunedNodes.first, !destinationRootPath.isEmpty {
+        // New Folder with Selection's folder was named a moment ago, so it asks nothing more. The
+        // picker's Create & Move/Copy Here asks as its Move/Copy Here into an existing folder does.
+        if madeFolder?.confirms ?? true, let first = prunedNodes.first, !destinationRootPath.isEmpty {
             // Name the folder the first item lands in, not the destination root, which for an item
             // in a subfolder is levels too shallow. Like `sourceDirectory`, it speaks for the first
             // item only. A derivation that throws falls back to the root; the enqueue reports it.
@@ -882,6 +883,9 @@ extension FileSyncManager {
     struct MadeFolder {
         let url: URL
         let undoActionName: String
+        /// Whether the transfer still asks "Confirm before copying or moving": the picker's, not
+        /// New Folder with Selection's, whose name was the question.
+        let confirms: Bool
     }
 
     /// The undo name of ``moveIntoNewFolder(_:named:in:fileManager:receipt:)``, Finder's own.
@@ -914,19 +918,23 @@ extension FileSyncManager {
     /// one ⌘Z that moves them back and removes the folder. Nothing is asked between the two: the
     /// name was the question. When nothing lands (every item refused, or failed), the folder is
     /// removed again if still empty, so a failed gesture leaves no stray folder.
+    /// - Parameter confirms: Whether the move asks "Confirm before copying or moving" after the
+    ///   folder is made: true for the picker's Create & Move Here, which asks as its Move Here does.
     /// - Returns: The new folder's path and what moved into it, or nil when the folder wasn't made.
     @discardableResult
     public func moveIntoNewFolder(_ nodes: [FileNode], named name: String, in parent: String,
                                   fileManager fm: FileManaging = FileManager.default,
                                   receipt: SyncRunReceipt? = nil,
-                                  undoActionName: String = newFolderWithSelectionActionName) async -> (folder: String, moved: [FileNode])? {
+                                  undoActionName: String = newFolderWithSelectionActionName,
+                                  confirms: Bool = false) async -> (folder: String, moved: [FileNode])? {
         await transferIntoNewFolder(nodes, named: name, in: parent, isMove: true, fileManager: fm,
-                                    receipt: receipt, undoActionName: undoActionName)
+                                    receipt: receipt, undoActionName: undoActionName, confirms: confirms)
     }
 
     /// The destination picker's Create & Copy Here: makes `name` in `parent` and copies `nodes`
     /// into it, as one ⌘Z that removes the copies and the folder. As ``moveIntoNewFolder``, a
-    /// copy that lands nothing removes the folder again if it is still empty.
+    /// copy that lands nothing removes the folder again if it is still empty. It asks "Confirm
+    /// before copying or moving" as Copy Here into an existing folder does.
     /// - Returns: The new folder's path and what was copied into it, or nil when the folder wasn't
     ///   made.
     @discardableResult
@@ -935,14 +943,14 @@ extension FileSyncManager {
                                   receipt: SyncRunReceipt? = nil,
                                   undoActionName: String) async -> (folder: String, copied: [FileNode])? {
         guard let made = await transferIntoNewFolder(nodes, named: name, in: parent, isMove: false, fileManager: fm,
-                                                     receipt: receipt, undoActionName: undoActionName)
+                                                     receipt: receipt, undoActionName: undoActionName, confirms: true)
         else { return nil }
         return (made.folder, made.moved)
     }
 
     private func transferIntoNewFolder(_ nodes: [FileNode], named name: String, in parent: String, isMove: Bool,
                                        fileManager fm: FileManaging, receipt: SyncRunReceipt?,
-                                       undoActionName: String) async -> (folder: String, moved: [FileNode])? {
+                                       undoActionName: String, confirms: Bool) async -> (folder: String, moved: [FileNode])? {
         guard !nodes.isEmpty else { return nil }
         // Refused before the folder is made, so a refusal leaves nothing behind. The transfer
         // asks both again; by then they answer the same. One-way sync refuses only a move, as
@@ -989,7 +997,7 @@ extension FileSyncManager {
             targetURL: { node in folder.appendingPathComponent(node.name) },
             fileManager: fm,
             receipt: receipt,
-            madeFolder: MadeFolder(url: folder, undoActionName: undoActionName)
+            madeFolder: MadeFolder(url: folder, undoActionName: undoActionName, confirms: confirms)
         )
         guard !moved.isEmpty else {
             // In the queue, behind anything the transfer left there.

@@ -111,6 +111,34 @@ import Testing
         #expect(readText(a) == "a")
     }
 
+    /// The picker's Create & Move/Copy Here asks "Confirm before copying or moving" as its Move/Copy
+    /// Here into an existing folder does. Declined, nothing moves and the folder goes again.
+    @Test(arguments: [true, false])
+    func thePickersNewFolderTransferAsksFirst(isMove: Bool) async throws {
+        let root = try makeCanonicalTempRoot(prefix: "new-folder-picker-confirms-\(isMove)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = root.appendingPathComponent("a.txt")
+        try writeText("a", a)
+        let m = manager()
+        defer { removeHistoryStoreFiles(m.syncHistoryStore) }
+        var asked: [TransferSummary] = []
+        m.transferConfirmer = { asked.append($0); return false }
+        let nodes = [FileNode(id: a.path, name: "a.txt", isDirectory: false)]
+
+        if isMove {
+            _ = await m.moveIntoNewFolder(nodes, named: "Picked", in: root.path, fileManager: ScratchTrash(in: root),
+                                          undoActionName: "Create & Move Here", confirms: true)
+        } else {
+            _ = await m.copyIntoNewFolder(nodes, named: "Picked", in: root.path, fileManager: ScratchTrash(in: root),
+                                          undoActionName: "Create & Copy Here")
+        }
+        await waitUntil("the clean-up drains") { m.activeFileOperationsCount == 0 }
+        #expect(asked.count == 1, "asked \(asked.count) time(s)")
+        #expect(asked.first?.isMove == isMove)
+        #expect(readText(a) == "a")
+        #expect(!entryExists(root.appendingPathComponent("Picked")), "a declined transfer left its folder behind")
+    }
+
     /// Nothing landed, so no stray empty folder stays behind.
     @Test func whenNothingMovesTheFolderIsRemovedAgain() async throws {
         let root = try makeCanonicalTempRoot(prefix: "new-folder-with-selection-gone")

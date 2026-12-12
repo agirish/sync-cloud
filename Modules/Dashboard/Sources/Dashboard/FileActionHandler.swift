@@ -229,6 +229,7 @@ public class FileActionHandler {
     /// The destination picker's Create & Move Here, and its suggested folder not made yet: makes
     /// `name` in `parent` and moves the items in as one step (`moveIntoNewFolder`), so a move
     /// refused leaves no folder behind and one ⌘Z moves the items back and removes the folder.
+    /// It asks "Confirm before copying or moving" as Move Here into an existing folder does.
     public func moveItems(_ nodes: [FileNode], intoNewFolder name: String, in parent: String) {
         guard !refusedWhileRunning() else { return }
         Logger.shared.info("User initiated move of \(nodes.count) item(s) into a new folder '\(name)' from the destination picker")
@@ -239,7 +240,7 @@ public class FileActionHandler {
             // Selection's.
             guard let made = await syncManager.moveIntoNewFolder(nodes, named: name, in: parent,
                                                                  fileManager: syncManager.fileManager, receipt: receipt,
-                                                                 undoActionName: "Create & Move Here")
+                                                                 undoActionName: "Create & Move Here", confirms: true)
             else { return }
             setNewFolderBanner(made.moved, folderName: name, hiddenByFilter: hidden, run: receipt.runId)
         }

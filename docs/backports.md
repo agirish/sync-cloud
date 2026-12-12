@@ -16906,3 +16906,11 @@ for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s intoNew=%s\n' $l \
   "$(git show origin/$l:Modules/Sync/Sources/Sync/FileOperations.swift 2>/dev/null | grep -c 'private func transferIntoNewFolder')"; done
 # measured 2026-12-11, before this landed: main intoNew=1; every maintenance line 0
 ```
+
+## The picker's Create & Move/Copy Here asks to confirm — main only, not owed
+
+2026-12-11 (FR60 adversarial review). Made with its transfer since FR60.8, the picker's new folder
+took New Folder with Selection's pass on "Confirm before copying or moving", so Create & Move Here
+and Create & Copy Here moved and copied unasked where Move Here and Copy Here ask, and where v7.2
+asked. They ask again (`MadeFolder.confirms`); declined, the folder goes. Main only, as the row
+above measures (`intoNew`).
