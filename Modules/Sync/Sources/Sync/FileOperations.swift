@@ -802,7 +802,14 @@ extension FileSyncManager {
                 let pending: [PendingCopyItemState] = zip(transferred, result.identityWalks).map {
                     (source: $0.0.from, destination: $0.0.to, overwritten: $0.0.overwritten, identity: $0.1)
                 }
-                let armed = self.registerCopyUndo(pendingItems: pending, actionName: "Copy \(CountedNoun.phrase(transferred.count, "Item"))", fileManager: fm)
+                // A folder made for this copy goes with it in the same ⌘Z, as for a move.
+                if madeFolder != nil { undoManager?.beginUndoGrouping() }
+                if let madeFolder { registerRemoveCreatedFolders([madeFolder.url.path]) }
+                let armed = self.registerCopyUndo(pendingItems: pending,
+                                                  actionName: madeFolder?.undoActionName
+                                                      ?? "Copy \(CountedNoun.phrase(transferred.count, "Item"))",
+                                                  fileManager: fm)
+                if madeFolder != nil { undoManager?.endUndoGrouping() }
                 recordTransferHistory()
                 await armed.value
             }
@@ -913,6 +920,29 @@ extension FileSyncManager {
                                   fileManager fm: FileManaging = FileManager.default,
                                   receipt: SyncRunReceipt? = nil,
                                   undoActionName: String = newFolderWithSelectionActionName) async -> (folder: String, moved: [FileNode])? {
+        await transferIntoNewFolder(nodes, named: name, in: parent, isMove: true, fileManager: fm,
+                                    receipt: receipt, undoActionName: undoActionName)
+    }
+
+    /// The destination picker's Create & Copy Here: makes `name` in `parent` and copies `nodes`
+    /// into it, as one ⌘Z that removes the copies and the folder. As ``moveIntoNewFolder``, a
+    /// copy that lands nothing removes the folder again if it is still empty.
+    /// - Returns: The new folder's path and what was copied into it, or nil when the folder wasn't
+    ///   made.
+    @discardableResult
+    public func copyIntoNewFolder(_ nodes: [FileNode], named name: String, in parent: String,
+                                  fileManager fm: FileManaging = FileManager.default,
+                                  receipt: SyncRunReceipt? = nil,
+                                  undoActionName: String) async -> (folder: String, copied: [FileNode])? {
+        guard let made = await transferIntoNewFolder(nodes, named: name, in: parent, isMove: false, fileManager: fm,
+                                                     receipt: receipt, undoActionName: undoActionName)
+        else { return nil }
+        return (made.folder, made.moved)
+    }
+
+    private func transferIntoNewFolder(_ nodes: [FileNode], named name: String, in parent: String, isMove: Bool,
+                                       fileManager fm: FileManaging, receipt: SyncRunReceipt?,
+                                       undoActionName: String) async -> (folder: String, moved: [FileNode])? {
         guard !nodes.isEmpty else { return nil }
         // Refused before the folder is made, so a refusal leaves nothing behind. The transfer
         // asks both again; by then they answer the same.
@@ -948,11 +978,11 @@ extension FileSyncManager {
             present(.createFolderFailed(reason: error.localizedDescription, path: parent))
             return nil
         }
-        Logger.shared.info("Created folder \(name) at \(parent) to move \(nodes.count) item(s) into")
+        Logger.shared.info("Created folder \(name) at \(parent) to \(isMove ? "move" : "copy") \(nodes.count) item(s) into")
         noteOwnWrite(atPath: folder.path)
         let moved = await transferItems(
             nodes: nodes,
-            isMove: true,
+            isMove: isMove,
             destinationDescription: "into the new folder \(folder.path)",
             destinationRoot: folder.path,
             targetURL: { node in folder.appendingPathComponent(node.name) },
@@ -967,8 +997,8 @@ extension FileSyncManager {
         }
         // The pane's selection still names the old paths until the rescan publishes the new tree
         // and the prune runs, and Info, reading one in that gap, says "Can't show this item".
-        // They are gone now, so they go now.
-        let movedPaths = Set(moved.map(\.id))
+        // They are gone now, so they go now. A copy leaves them where they were.
+        let movedPaths = isMove ? Set(moved.map(\.id)) : []
         if !selectedLeftPaths.isDisjoint(with: movedPaths) { selectedLeftPaths.subtract(movedPaths) }
         if !selectedRightPaths.isDisjoint(with: movedPaths) { selectedRightPaths.subtract(movedPaths) }
         // Unpaired: the move's own records, written in its registration's turn, hold the pairing

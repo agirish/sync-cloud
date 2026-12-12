@@ -717,8 +717,8 @@ import Settings
         #expect(manager.undoManager?.canUndo == false, "the folder and the move are one step")
     }
 
-    /// Create & Copy Here makes the folder as New Folder does, undoably, then copies in; a name
-    /// already there is refused, and nothing is copied into what was there.
+    /// Create & Copy Here makes the folder and copies in as one step: one ⌘Z removes the copy and
+    /// the folder. A name already there is refused, and nothing is copied into what was there.
     @MainActor
     @Test func thePickersNewFolderForACopyIsUndoableAndNeverAnExistingOne() async throws {
         let dir = try makeTempDir("picker-new-folder-copy")
@@ -746,15 +746,14 @@ import Settings
         await waitForOperationsToFinish(manager)
         #expect(FileManager.default.fileExists(atPath: a.path))
         #expect(manager.currentError == nil)
+        #expect(manager.banner?.message == "Copied “a.txt” into the new folder “2026”")
+        #expect(manager.undoManager?.undoActionName == "Create & Copy Here")
 
         manager.undoManager?.undo()
-        await waitUntil("the copy's undo") {
-            !FileManager.default.fileExists(atPath: folder.appendingPathComponent("a.txt").path)
-        }
+        await waitUntil("one ⌘Z removes the copy and the folder") { !FileManager.default.fileExists(atPath: folder.path) }
         await waitForOperationsToFinish(manager)
-        manager.undoManager?.undo()
-        await waitUntil("the folder's undo") { !FileManager.default.fileExists(atPath: folder.path) }
         #expect(FileManager.default.fileExists(atPath: a.path))
+        #expect(manager.undoManager?.canUndo == false, "the folder and the copy are one step")
     }
 
     // MARK: - Every operation runs on the manager's own file manager

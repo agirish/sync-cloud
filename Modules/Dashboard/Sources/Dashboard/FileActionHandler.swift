@@ -245,18 +245,22 @@ public class FileActionHandler {
         }
     }
 
-    /// The destination picker's Create & Copy Here: makes `name` in `parent` as New Folder does,
-    /// undoable and in History, then copies the items in. Two steps, as a copy has no one-step
-    /// make-and-copy, so a copy declined at its prompt leaves the empty folder, which ⌘Z removes.
-    /// A name already taken there is refused by `createFolder`, and nothing is copied into what
-    /// was there, even a folder made there by someone else since the card asked.
+    /// The destination picker's Create & Copy Here: makes `name` in `parent` and copies the items
+    /// in as one step (`copyIntoNewFolder`), so one ⌘Z removes the copies and the folder, and a
+    /// copy that lands nothing leaves no folder behind. A name already taken there is refused,
+    /// and nothing is copied into what was there.
     public func copyItems(_ nodes: [FileNode], intoNewFolder name: String, in parent: String) {
         guard !refusedWhileRunning() else { return }
-        let fm = syncManager.fileManager
-        let folder = ((parent as NSString).expandingTildeInPath as NSString).appendingPathComponent(name)
+        Logger.shared.info("User initiated copy of \(nodes.count) item(s) into a new folder '\(name)' from the destination picker")
+        let hidden = syncManager.typeFilterHiddenCounts(inside: nodes)
         Task {
-            guard await syncManager.createFolder(named: name, in: parent, fileManager: fm) else { return }
-            pasteItems(nodes, toPath: folder, isCut: false)
+            let receipt = SyncRunReceipt()
+            // Named for what Edit ▸ Undo takes back: the picker's own words.
+            guard let made = await syncManager.copyIntoNewFolder(nodes, named: name, in: parent,
+                                                                 fileManager: syncManager.fileManager, receipt: receipt,
+                                                                 undoActionName: "Create & Copy Here")
+            else { return }
+            setNewFolderBanner(made.copied, folderName: name, hiddenByFilter: hidden, run: receipt.runId, verb: "Copied")
         }
     }
 
@@ -482,12 +486,12 @@ public class FileActionHandler {
 
     /// Success banner after `moveIntoNewFolder`; none when nothing moved in.
     private func setNewFolderBanner(_ moved: [FileNode], folderName name: String,
-                                    hiddenByFilter hidden: [String: Int], run: UUID?) {
+                                    hiddenByFilter hidden: [String: Int], run: UUID?, verb: String = "Moved") {
         guard !moved.isEmpty else { return }
         let includes = Self.filterHidingClause(moved.reduce(0) { $0 + (hidden[$1.id] ?? 0) })
         syncManager.banner = .success((moved.count == 1
-            ? "Moved “\(moved[0].name)” into the new folder “\(name)”"
-            : "Moved \(moved.count) items into the new folder “\(name)”") + includes, undoable: true)
+            ? "\(verb) “\(moved[0].name)” into the new folder “\(name)”"
+            : "\(verb) \(moved.count) items into the new folder “\(name)”") + includes, undoable: true)
             .reporting(run: run)
     }
 

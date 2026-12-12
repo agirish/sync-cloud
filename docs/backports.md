@@ -16842,3 +16842,16 @@ for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s writer=%s\n' $l \
   "$(git show origin/$l:Modules/Sync/Sources/Sync/OneWaySyncWriter.swift 2>/dev/null | grep -c 'downloadDeadline')"; done
 # measured 2026-12-11, before this landed: main writer=2; every maintenance line writer=0
 ```
+
+## Create & Copy Here is one ⌘Z — main only, not owed
+
+2026-12-11. The destination picker's Create & Copy Here made its folder and copied in as two undo
+steps, so the first ⌘Z left an empty folder behind. It is now one transfer (`copyIntoNewFolder`),
+one ⌘Z, as Create & Move Here is. The picker's copy into a new folder exists only on `main`
+(FR60.8, 4b1bad97f).
+
+```sh
+for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s copyIntoNew=%s\n' $l \
+  "$(git show origin/$l:Modules/Dashboard/Sources/Dashboard/FileActionHandler.swift 2>/dev/null | grep -c 'func copyItems(_ nodes: \[FileNode\], intoNewFolder')"; done
+# measured 2026-12-11, before this landed: main copyIntoNew=1; every maintenance line 0
+```
