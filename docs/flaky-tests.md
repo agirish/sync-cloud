@@ -6194,7 +6194,14 @@ display cycle that the loaded runner delayed. That is not shown.
 
 **Fix, 2026-12-11.** `mountThreeColumns` waits, floored on passes, for the root column's list to
 mount before it drills, and requires it. A drill can then only come after a render without it. The
-hosted runs after this one are the check.
+hosted runs after this one are the check. With the drill's reveal removed from
+`.onChange(of: browsePath)`, the test goes red at "never reached the far end" (origin 0.0, 1,297
+passes), so the wait still needs that reveal.
+
+**And the test had a hole, closed the same day.** It asked only that the stack hold still once
+revealed. A watchdog mutated to move a legal rest 7 pt at a time walked the stack from 122 to 0 and
+stopped there, and the test passed. It now also requires the rest to be the reveal's, at the far end;
+under the same mutation it fails with "came to rest at 0.0, not at the far end (122.0)".
 
 **Tell.** "Never reached the far end" at origin 0 with a pass count well over 50. Under 50 passes it
 is the starved wait instead. In any mounted fixture, a state change meant to fire an `onChange`

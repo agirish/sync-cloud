@@ -228,6 +228,11 @@ import Sync
         await pump(window, seconds: 0.8)
         #expect(clip.bounds.origin == settled,
                 "the watchdog moved a stack that was resting in range")
+        // And the rest is still the reveal's: a watchdog that walked the stack somewhere else legal
+        // and stopped there would hold still too.
+        let extent = max(0, (stack.documentView?.frame.width ?? 0) - stack.contentSize.width)
+        #expect(settled.x >= extent - 1,
+                "the stack came to rest at \(settled.x), not at the far end (\(extent)) the reveal left it at")
     }
 
     /// The jitter probe must observe its own column's scroll view and emit when that column travels
