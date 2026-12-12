@@ -1790,10 +1790,13 @@ that reports itself as covered.
 Hosted CI at `38b62f4f4` (run 48913142935) went red in `Modules/Sync` on all three attempts, always in
 `test-shards` chunk 6 of 8. Attempts 1 and 3:
 `ScanSupersedenceTests.testScanQueuedFromCancelledPredecessorStillPublishes(cancelA: true)` failed
-after ~303 s with `!gate.releasedByTimeout`. Attempt 2: `ProgressAccountingTests.testQueuedOperationDoesNotClobberRunningProgress`,
-`!copyFM.releasedByTimeout`. Fifteen `UnansweredListingTests` cases in the same chunk passed after
-305–312 s each, all finishing within seconds of the gate's expiry: they were queued behind it, not
-slow on their own.
+after 302–303 s with `!gate.releasedByTimeout`. In those two attempts the whole chunk stood still,
+not just the gated tests: 443 and 664 of its 729 tests passed after 300.9–312 s, most of them
+trivial naming tests that block nothing. They finished within a second of the gate's expiry,
+so they were waiting for a thread, not slow on their own. Attempt 2 was a different shape:
+`ProgressAccountingTests.testQueuedOperationDoesNotClobberRunningProgress` failed after 24 s, with
+two `waitUntil`s and a progress check red before `!copyFM.releasedByTimeout`, and the chunk took
+35 s.
 
 **What the commit changed was the dealing, not the code under test.** It added one 3-test suite
 (`FilingGroupNewFolderTests`, in another chunk, green each time). `test-shards` deals whole suites
@@ -1811,9 +1814,12 @@ waits, sleeps and run-loop spins).
 scripts/test-shards --jobs 2 Modules/Sync`, went green, all 8 chunks in 71 s, chunk 6 in 12 s.
 The pool was narrowed, but the two processes still shared ten cores, not three vCPUs.
 
-The gate gave up at ~303 s, its wall-clock ceiling (thirty times its 10 s), not at its 500 turns:
-the turn probe needs a pool thread and the main actor, so one of the two was held for the whole
-five minutes.
+In attempts 1 and 3 the test failed just past 300 s, its gate's wall-clock ceiling (thirty times
+its 10 s). The log cannot say when the gate parked: the test's time also covers its park
+reservation and its wait for `entered`. If it parked early, as the test is written to, its other
+bound, 500 scheduler turns, never ran out first: fewer than 500 turns in five minutes, where an
+idle run makes up to 100 a second. A turn needs a pool thread and then the main actor, so one of
+the two was held, or all but held, for those five minutes.
 
 **Open.** What held the main actor or the last pool thread past the gate's bound is not known. A
 rerun of the same commit is no evidence here; the same dealing fails the same way.
@@ -1823,11 +1829,22 @@ rerun of the same commit is no evidence here; the same dealing fails the same wa
 it lets go: a 2 s `sample` of every thread, then `swift-inspect dump-concurrency`. That covers
 `ParkGate`, `FirstStatGate`, `awaitSignal`, and the suites' own gates that keep a
 `releasedByTimeout`-style flag. It has to happen there. Once the gate returns, the thread it held
-is back, the hold clears (here, the 15 `UnansweredListingTests` finished within seconds), and a
+is back, the hold clears (here, hundreds of tests finished within a second of it), and a
 `sample` taken after the failure is printed finds nothing. It runs once per process. A later
-expiry prints one `=== gate expiry (no evidence: …)` line, because it is aftermath. The output goes
-to stderr, so `test-shards` prints it inside the red chunk's log group. A copy is kept in
-`$TMPDIR/SyncTests-gate-expiry-<pid>.txt`.
+expiry prints one `=== gate expiry (no evidence: …)` line, because it is aftermath. So does a park
+left behind by a test that has ended (`=== gate expiry after its test had ended`): it holds up
+nothing, and must not spend the capture before a real one. The output goes to stderr, so
+`test-shards` prints it inside the red chunk's log group. A copy is kept in
+`$TMPDIR/SyncTests-gate-expiry-<pid>.txt`, on this Mac; a CI VM's goes with it.
+
+Whether the hosted runners let the tools in at all is printed in every hosted job's "Toolchain and
+machine" step, as `PROBE gate evidence:` lines. They run `sample` and `swift-inspect` against a
+stand-in signed as the test helper is (ad hoc, with `get-task-allow`). `swift-inspect` needs that
+entitlement: without it, it cannot get the task, though `sample` still can.
+
+The capture costs the process a few seconds: `sample` interrupts every thread, and `swift-inspect`
+holds the process still while it reads. A wait in another test that runs out just after the
+evidence block may be the capture's doing; the red that matters is the one before it.
 
 How to read it, in the CI log of the red chunk:
 
@@ -1852,7 +1869,10 @@ Reproduced without CI, 2026-12-11, with a scratch test that parked a `ParkGate` 
 parked `com.apple.root.default-qos.cooperative` thread inside `ParkGate.park` →
 `GateExpiryEvidence.capture`, and mapped that thread to its task under `THREADS`. It added ~7 s
 to the failing test at load 51. `ParkBudgetTests.aParkThatIsNeverReleasedRecordsItsTimeout` pins
-that the hook runs once, before the park lets go, and names the test that built the gate.
+that the hook runs once, before the park lets go, and names the test that built the gate;
+`aParkLeftBehindByAnEndedTestTakesNoEvidence` pins the left-behind case. Nothing committed pins
+that `ParkGate`'s default hook is the capture, or that each suite's own gate calls it: a gate that
+stopped calling it would pass every test, and the next expiry would print no evidence.
 
 #### Seen: `ScanShownTests.aScanStillRunningWhenTheWaitEndsIsShownUntilItEnds`, 2026-11-02
 
