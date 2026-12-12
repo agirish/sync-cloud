@@ -1116,7 +1116,7 @@ tests nothing". It failed after 11.6 s. The fixture writes a file under a stream
 then waits for a marker from a second, fast stream; the restart it tests is real only if the marker
 is seen before those 10 s run out. The test is `@MainActor`, and the run's first minute keeps the
 main actor busy (see "A park budget's give-up counted seconds while its queue waited for the main
-actor"), so the marker was seen too late. Alone it passed 3 of 3, at 10.2 s each. Not fixed: the
+actor"), which most likely made the marker seen too late; that was inferred, not measured. Alone it passed 3 of 3, at 10.2 s each. Not fixed: the
 premise fails loudly, as written, rather than passing a test that tested nothing. A longer latency
 would widen the window, at that many seconds on every run.
 
@@ -6129,8 +6129,8 @@ suite left the denominator"). `pmset -g log` showed no system sleep, so it is no
 while the Mac slept".
 
 **Mechanism.** This mechanism's main actor, with a one-minute limit in place of the park budget's
-give-up. Both suites are `@MainActor`, and the single-process run keeps the main actor busy for about
-its first minute. Hundreds of unrelated tests finished within a second or two of these three: in the
+give-up. Both suites are `@MainActor`, and a single-process run keeps the main actor busy for about
+its first minute (this mechanism's `sample`, 2026-11-25; not sampled in this run). Hundreds of unrelated tests finished within a second or two of these three: in the
 red run around 80–82 s, in the green rerun around 55–56 s. The **green** rerun (`caffeinate -d`, 5,840
 tests in 195 s) still had the three at 51.3–52.9 s, 7–9 s under the limit. The same run's
 `SourceDocumentReadingTests`, whose four tests also had one-minute limits, passed at 39.6–47.4 s
@@ -6140,10 +6140,16 @@ of "A Setup folder walk finishes only near the end of the app suite, past a one-
 held the main actor in this run was not sampled.
 
 **Fix, 2026-12-11.** All eight one-minute limits in `DocumentSurveyVerbsTests` and
-`SourceDocumentReadingTests` are now two minutes. They are hang guards: each test's own waits are
-bounded (20 s per `waitUntil`, and 50 s for the stop test's held document), so a run that never ends
-still fails. `ParkBudgetTests.aReservationThatCanNeverBeServedGivesUpAndSaysSo` keeps its one minute:
-it took 18.1 s green and 29.1 s red. The landing run of this fix, single-process with `caffeinate -d`
+`SourceDocumentReadingTests` are now two minutes. They are hang guards, and for the awaits on a run
+itself (`runDocumentSurvey`, `first.task?.value`, every `SourceDocumentReadingTests` test) the only
+bound. The waits inside have bounds of their own, which now fit under the limit, so they report
+first: `waitUntil` at 20 s and its turn floor, the stop test's held document at 50 s, and the Save's
+stop wait at `documentSurveyStopWait`, 60 s by default. Under the old one-minute limit that stop
+wait, behind two `waitUntil`s, could never report first. No suite here parks on a gate (see "Every
+gate parks at once, on the pool their releases need"), and in both the red and the green runs
+they ended within a second or two of hundreds of unrelated tests, so no deadlock was being hidden.
+`ParkBudgetTests.aReservationThatCanNeverBeServedGivesUpAndSaysSo` keeps its one minute: it took
+18.1 s green and 29.1 s red. The landing run of this fix, single-process with `caffeinate -d`
 at load 3–12, passed 5,840 tests in 180 s, with the three tests at 52.2–53.8 s: the old limit's
 margin was 6 s even on a quiet machine.
 
@@ -6167,8 +6173,10 @@ Chunk 4's 77 suites, run here as one process, passed (810 tests in 50 s; this te
 
 **Mechanism.** The mount drills by setting `browsePath`, and the stack reveals the new column from
 `.onChange(of: browsePath)`. That fires only for a change after the pane has rendered once. If the
-pane's first render already carries the drill, nothing reveals it: in this harness there is no row
-reveal and no scroll memory, the pane's other two reveal paths. Measured with a scratch test, three
+pane's first render already carries the drill, nothing reveals it. The two paths that reveal on
+appearing need a row reveal or a scroll memory, and this harness has neither. The other triggers
+(narrowing, the push threshold, a width commit, Info) do not fire here either: with the
+`browsePath` reveal removed, the stack stayed at 0 after 1,297 passes. Measured with a scratch test, three
 orderings of the same mount:
 - one `layoutIfNeeded`, then the drill (the fixture's order): revealed, origin 122, in 2 passes;
 - the host first laid out at zero width, then the drill, then the full width: revealed the same;
@@ -6190,7 +6198,8 @@ display cycle that the loaded runner delayed. That is not shown.
   after the drill's first layout, the document was already 630 pt wide and the reveal landed in 2
   passes.
 - **Not a wheel hold.** A reveal defers while `isStackHeld`, but `WheelGestureTracker` lets a hold
-  lapse 0.1 s after the last scroll-wheel event, and chunk 4 sends none.
+  lapse 0.1 s after the last scroll-wheel event. Of the 77 suites chunk 4's log names, the three
+  that send events send key and mouse events, to a window directly; none sends a scroll wheel.
 
 **Fix, 2026-12-11.** `mountThreeColumns` waits, floored on passes, for the root column's list to
 mount before it drills, and requires it. A drill can then only come after a render without it. The
