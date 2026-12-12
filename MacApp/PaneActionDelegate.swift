@@ -404,6 +404,8 @@ struct PaneActionDelegate: FileActionDelegate {
     }
     func handleOpenWithOtherApp(_ nodes: [FileNode]) { FileOpener().chooseApplication(for: nodes.map(\.id)) }
 
+    var canDuplicate: Bool { handler != nil }
+    func handleDuplicate(_ nodes: [FileNode]) { handler?.duplicate(nodes) }
     var canMakeFolderWithSelection: Bool { handler != nil }
     func handleNewFolderWithSelection(_ nodes: [FileNode]) { handler?.beginNewFolderWithSelection(nodes) }
     func handleGetInfo(for path: String) { onGetInfo(path) }

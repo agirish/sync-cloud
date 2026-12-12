@@ -169,6 +169,8 @@ public extension AppChord {
     static let paneForward = AppChord("]", .command)
     static let rescan = AppChord("r", .command)
     static let newFolder = AppChord("n", [.shift, .command])
+    /// Finder's ⌘D: File ▸ Duplicate.
+    static let duplicate = AppChord("d", .command)
     /// Finder's ⌃⌘N: File ▸ New Folder with Selection.
     static let newFolderWithSelection = AppChord("n", [.control, .command])
     static let hiddenFiles = AppChord(".", [.shift, .command])
@@ -279,7 +281,9 @@ public extension AppChord {
 
     static let reviewDifferences = AppChord("r", [.shift, .command])
     static let verifyDifferences = AppChord("v", [.shift, .command])
-    static let differencesList = AppChord("d", .command)
+    /// ⇧⌘D: View ▸ Differences List in Compare. It was ⌘D until v7.3 gave ⌘D to Duplicate, as Finder
+    /// has it.
+    static let differencesList = AppChord("d", [.shift, .command])
     /// ⇧⌘F, **not** ⌥⌘F: an ⌥ chord can fire from inside the ⌥-hold reveal, so a user reading the
     /// "⌘F" badge who pressed ⌘F while still holding ⌥ would fold every folder. With no ⌥ chords,
     /// nothing fires through the reveal: look, release, press.
@@ -313,7 +317,7 @@ public extension AppChord {
     static let registry: [AppChord] = [
         settings, infoInspector, askClaude, activityLog, shortcutsReference, commandPalette, vault,
         selectAll, cut, copy, paste,
-        findInPane, paneBack, paneForward, rescan, newFolder, newFolderWithSelection,
+        findInPane, paneBack, paneForward, rescan, newFolder, newFolderWithSelection, duplicate,
         saveDocument, newTextFile, printDocument, openInEditor,
         folderSidebar, hiddenFiles,
         deleteSelection, switchPaneFocus,

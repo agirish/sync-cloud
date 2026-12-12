@@ -123,6 +123,9 @@ struct PaneRowVerbs {
     /// The row menu's Open and Open With ▸ (`OpenInAppsOffer`), or `nil` where the row shows
     /// neither: a plain folder in the selection, or no selection.
     var open: SelectionOpen? = nil
+    /// The row menu's Duplicate, or `nil` where the row shows none (Compare, no handler). Left out
+    /// by `lockingWrites`, as the other writes are.
+    var duplicate: (() -> Void)? = nil
 
     /// During a long run Rename, Copy to… / Move to…, PDF Tools and Save as PDF go silent; the verbs
     /// that only open, show or fetch stay, as does Ignore (a list the app keeps).
@@ -1407,7 +1410,7 @@ struct ShortcutValuePublisher: ViewModifier {
             .focusedSceneValue(\.showHiddenFiles, effectiveHiddenFiles)      // ⇧⌘.
             .focusedSceneValue(\.paneTypeFilter, effectiveTypeFilter)       // View ▸ Filter by Type
             .focusedSceneValue(\.infoInspector, effectiveInspector)          // ⌘I
-            .focusedSceneValue(\.differencesListVisible, effectiveDifferencesList)  // ⌘D
+            .focusedSceneValue(\.differencesListVisible, effectiveDifferencesList)  // ⇧⌘D
             .focusedSceneValue(\.deleteSelection, effectiveDelete)           // ⌘⌫
             .focusedSceneValue(\.switchPaneFocus, effectiveSwitchPaneFocus)  // ⌃⇥
             .focusedSceneValue(\.commandPalette, effectiveCommandPalette)     // ⌘K
@@ -1780,7 +1783,10 @@ extension ContentView {
             open: delegate.canOpenInApps && OpenInAppsOffer.offers(selection)
                 ? PaneRowVerbs.SelectionOpen(title: OpenInAppsOffer.openTitle(count: selection.count),
                                              nodes: selection, delegate: delegate)
-                : nil)
+                : nil,
+            // The row menu's own gate; fire-time selection, as `chooseDestination` above.
+            duplicate: DuplicateOffer.offers(selection, delegate: delegate, isComparing: layoutMode == .compare)
+                ? { delegate.handleDuplicate(activeSelectionNodes) } : nil)
     }
 
     /// File ▸ Organize's verbs, over the active pane's selection.
@@ -2691,6 +2697,10 @@ struct PaneRowVerbCommands: View {
         // outrank every default button in the app. The pane handles ↩ itself.
         Button("Rename") { verbs?.rename?() }
             .disabled(verbs?.rename == nil)
+        // Finder's ⌘D (SB). It drops out during a run with the other writes (`lockingWrites`).
+        Button(DuplicateOffer.title) { verbs?.duplicate?() }
+            .keyboardShortcut(AppChord.duplicate.key, modifiers: AppChord.duplicate.modifiers)
+            .disabled(verbs?.duplicate == nil)
         // Ellipses: both open the destination picker rather than moving anything.
         Button("Copy to…") { verbs?.chooseDestination?(false) }
             .disabled(verbs?.chooseDestination == nil)

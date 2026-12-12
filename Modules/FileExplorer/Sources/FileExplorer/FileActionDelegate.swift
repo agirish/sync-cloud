@@ -143,6 +143,13 @@ public protocol FileActionDelegate: Sendable {
     /// Open With ▸ Other…: asks for any app, then opens the rows in it.
     func handleOpenWithOtherApp(_ nodes: [FileNode])
 
+    /// Whether this host can duplicate rows (RD73). Gated like the doors above: a conformer with
+    /// no handler behind it draws no Duplicate.
+    var canDuplicate: Bool { get }
+
+    /// Finder's Duplicate: a copy of each row beside it, "Report copy.pdf", one ⌘Z for the lot.
+    func handleDuplicate(_ nodes: [FileNode])
+
     /// Whether this host can open a folder in a new tab. Gated like the doors above: a conformer
     /// with no pane strip behind it draws nothing rather than a no-op.
     var canOpenInNewTab: Bool { get }
@@ -257,6 +264,28 @@ public enum NewFolderWithSelectionOffer {
     }
 }
 
+// MARK: - Duplicate (RD73)
+
+/// Whether a selection is offered Duplicate: one rule for the row menu and File ▸ Duplicate.
+public enum DuplicateOffer {
+    /// Finder's word, whatever the count.
+    public static let title = "Duplicate"
+    public static let glyph = "plus.square.on.square"
+
+    /// Any selection, from a host that can duplicate, outside Compare (SH): a copy there would be
+    /// a new difference on one side only. A file one-way sync keeps as a copy stays offered: a
+    /// duplicate adds a file and changes none.
+    @MainActor
+    public static func offers(_ nodes: [FileNode], delegate: FileActionDelegate, isComparing: Bool) -> Bool {
+        delegate.canDuplicate && !isComparing && !nodes.isEmpty
+    }
+
+    static func help(count: Int) -> String {
+        count == 1 ? "Makes a copy beside it, named as Finder names one. ⌘Z takes the copy back."
+                   : "Makes a copy of each beside it, named as Finder names one. ⌘Z takes the copies back."
+    }
+}
+
 // MARK: - Fixing one cloud-hostile name in place
 
 /// Fixing one file's name from its row: Organize's queue is for a batch, this is for the file
@@ -291,6 +320,8 @@ extension FileActionDelegate {
     public var armedComparePath: String? { nil }
 
     /// Same default, same reason, and declared as requirements above for the same one.
+    public var canDuplicate: Bool { false }
+    public func handleDuplicate(_ nodes: [FileNode]) {}
     public var canOpenInApps: Bool { false }
     public func handleOpenInApps(_ nodes: [FileNode], with app: URL?) {}
     public func handleOpenWithOtherApp(_ nodes: [FileNode]) {}

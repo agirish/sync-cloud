@@ -692,7 +692,7 @@ struct SyncCloudApp: App {
                 ToggleHiddenFilesCommand()      // ⇧⌘.
                 // With Ask Claude after it, as one child. See the type.
                 InspectorAndAskClaudeCommands() // ⌘I (and Italic in Edit's document), ⌘J, ⌘U
-                ToggleDifferencesListCommand()  // ⌘D
+                ToggleDifferencesListCommand()  // ⇧⌘D
                 FoldAllDifferencesCommand()     // ⇧⌘F
                 ToggleFilingScorecardCommand()  // no chord
                 // The whole app's type, on the slider's own stops: a divider and a Text Size

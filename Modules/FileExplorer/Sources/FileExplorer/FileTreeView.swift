@@ -1625,6 +1625,16 @@ struct FileContextMenu: View {
                 .lockedDuringRun()
             }
 
+            // Finder's Duplicate, after New Folder with Selection so Paste Here keeps its place, and
+            // away from Find Duplicates of This. Not in Compare (SH).
+            if DuplicateOffer.offers(selectedNodes, delegate: delegate, isComparing: !isSingleSource) {
+                Button(action: { delegate.handleDuplicate(selectedNodes) }) {
+                    Label(DuplicateOffer.title, systemImage: DuplicateOffer.glyph)
+                }
+                .help(DuplicateOffer.help(count: count))
+                .lockedDuringRun()
+            }
+
             SharedFileMenuItems.pasteHere(clipboardHasItems: delegate.clipboardHasItems) {
                 delegate.handlePaste(node)
             }

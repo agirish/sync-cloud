@@ -16943,3 +16943,10 @@ and is forgotten with the rows. One-way sync exists only on `main` (the writer's
 apps, Open With ▸ to a picked one, and ⌘↓ becomes File ▸ Open, which still opens a folder into a
 new column. The key's move is a change to an existing shortcut, which the maintenance lines never
 take.
+
+## Duplicate, ⌘D; Differences List moves to ⇧⌘D — main only, not owed
+
+2026-12-11 (v7.3, RD73). A new verb, not a defect: Duplicate copies each item beside it under
+Finder's name ("Report copy.pdf"), through the copy path, one ⌘Z. It takes ⌘D, so View ▸
+Differences List moves to ⇧⌘D, a change to an existing shortcut, which the maintenance lines never
+take.

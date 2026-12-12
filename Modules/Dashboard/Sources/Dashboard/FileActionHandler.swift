@@ -404,7 +404,26 @@ public class FileActionHandler {
     }
     
     // MARK: - Mutations
-    
+
+    /// Finder's Duplicate (RD73): a copy of each item beside it ("Report copy.pdf"), one ⌘Z. Asks
+    /// nothing, since the names are decided; refused during a long run, as every write is.
+    public func duplicate(_ nodes: [FileNode]) {
+        guard !refusedWhileRunning() else { return }
+        let items = nodes.pruneNestedNodes()
+        guard !items.isEmpty else { return }
+        Logger.shared.info("User initiated Duplicate of \(items.count) item(s)")
+        let hidden = syncManager.typeFilterHiddenCounts(inside: items)
+        Task {
+            let receipt = SyncRunReceipt()
+            let copied = await syncManager.duplicateItems(items, fileManager: syncManager.fileManager, receipt: receipt)
+            guard !copied.isEmpty else { return }
+            let includes = Self.filterHidingClause(copied.reduce(0) { $0 + (hidden[$1.id] ?? 0) })
+            syncManager.banner = .success((copied.count == 1 ? "Duplicated “\(copied[0].name)”"
+                                                             : "Duplicated \(copied.count) items") + includes, undoable: true)
+                .reporting(run: receipt.runId)
+        }
+    }
+
     public func beginRename(_ node: FileNode) {
         guard !refusedWhileRunning() else { return }
         if let newName = renamePrompter(node.name, FileSyncManager.validateItemName), newName != node.name {

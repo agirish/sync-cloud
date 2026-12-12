@@ -55,7 +55,8 @@ import Foundation
         #expect(AppChord.tabBar.display == "⇧⌘T")
         #expect(AppChord.reviewDifferences.display == "⇧⌘R")
         #expect(AppChord.verifyDifferences.display == "⇧⌘V")
-        #expect(AppChord.differencesList.display == "⌘D")
+        #expect(AppChord.differencesList.display == "⇧⌘D")
+        #expect(AppChord.duplicate.display == "⌘D")
         #expect(AppChord.foldAllDifferences.display == "⇧⌘F")
         #expect(AppChord.compareTwoFiles.display == "⇧⌘C")
         // View ▸ Text Size. The "-" KEY renders as a minus sign, not a hyphen — a keycap reading

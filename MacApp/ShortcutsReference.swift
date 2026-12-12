@@ -107,7 +107,8 @@ enum ShortcutsReference {
             // window's two side columns.
             Item(keys: "⌃⌘ S / ⌃⌘ T", action: "Show or hide sidebar / file list"),
             Item(keys: "⇧⌘ .", action: "Show or hide hidden files"),
-            Item(keys: "⌘ ⌫", action: "Move the selected items to the Trash"),
+            // ⌘D shares the Trash's row because a row of its own overflows the window.
+            Item(keys: "⌘ D / ⌘ ⌫", action: "Duplicate the selected items / move them to the Trash"),
             Item(keys: "Space", action: "Quick Look the selected item"),
             Item(keys: "⌘-click / ⇧-click", action: "Select multiple items"),
             // Under ⌘-click, which is how the two files it needs get selected.
@@ -160,7 +161,7 @@ enum ShortcutsReference {
             Item(keys: "⇧⌘ → / ⇧⌘ ←", action: "Move the selected differences to the right / left pane"),
             Item(keys: "⇧⌘ R", action: "Step through each difference (Review)"),
             Item(keys: "⇧⌘ V", action: "Verify date-only differences by checksum"),
-            Item(keys: "⌘ D", action: "Show or hide the differences list"),
+            Item(keys: "⇧⌘ D", action: "Show or hide the differences list"),
             Item(keys: "⇧⌘ F", action: "Collapse or expand all folders"),
             Item(keys: "Space", action: "Quick Look the selected difference"),
         ]),

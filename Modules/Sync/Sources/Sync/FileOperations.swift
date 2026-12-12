@@ -300,7 +300,7 @@ extension FileSyncManager {
     /// remove the originals. Missing folders under a live root are still created per item by
     /// `ensureParentDirectoryExists`.
     /// - Returns: The nodes that were successfully transferred, in processing order.
-    private func transferItems(
+    func transferItems(
         nodes: [FileNode],
         isMove: Bool,
         destinationDescription: String,
@@ -310,7 +310,9 @@ extension FileSyncManager {
         direction: String? = nil,
         fileManager fm: FileManaging,
         receipt: SyncRunReceipt? = nil,
-        madeFolder: MadeFolder? = nil
+        madeFolder: MadeFolder? = nil,
+        asks: Bool = true,
+        copyActionName: String? = nil
     ) async -> [FileNode] {
         let resolveCollision = collisionResolver
         // A merge's children are a batch of their own (several collisions, one gesture), so they
@@ -349,7 +351,8 @@ extension FileSyncManager {
         // destinationRootUnavailable. The existence stat stays on the operation queue.
         // New Folder with Selection's folder was named a moment ago, so it asks nothing more. The
         // picker's Create & Move/Copy Here asks as its Move/Copy Here into an existing folder does.
-        if madeFolder?.confirms ?? true, let first = prunedNodes.first, !destinationRootPath.isEmpty {
+        // Duplicate asks nothing either: the copy's name is already decided (`asks`).
+        if asks, madeFolder?.confirms ?? true, let first = prunedNodes.first, !destinationRootPath.isEmpty {
             // Name the folder the first item lands in, not the destination root, which for an item
             // in a subfolder is levels too shallow. Like `sourceDirectory`, it speaks for the first
             // item only. A derivation that throws falls back to the root; the enqueue reports it.
@@ -807,7 +810,7 @@ extension FileSyncManager {
                 if madeFolder != nil { undoManager?.beginUndoGrouping() }
                 if let madeFolder { registerRemoveCreatedFolders([madeFolder.url.path]) }
                 let armed = self.registerCopyUndo(pendingItems: pending,
-                                                  actionName: madeFolder?.undoActionName
+                                                  actionName: madeFolder?.undoActionName ?? copyActionName
                                                       ?? "Copy \(CountedNoun.phrase(transferred.count, "Item"))",
                                                   fileManager: fm)
                 if madeFolder != nil { undoManager?.endUndoGrouping() }
