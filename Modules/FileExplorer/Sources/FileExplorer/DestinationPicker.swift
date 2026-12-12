@@ -1189,8 +1189,25 @@ public struct DestinationPicker: View {
     private func createFolderAndCommit() {
         let name = newFolderName.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty, FileSyncManager.validateItemName(name) == nil, canMakeFolder else { return }
+        // Said here, with the card still open, as the card's own make said it: a host that makes
+        // the folder with its transfer would refuse after the card closed, or (the Lens) file into
+        // the folder already there.
+        if let taken = Self.takenNameRefusal(named: name, in: newFolderParent,
+                                             parentName: displayName(of: newFolderParent)) {
+            failure = taken
+            return
+        }
         newFolderName = ""
         commitIntoNewFolder(named: name, in: newFolderParent)
+    }
+
+    /// Why New Folder can't make `name` in `parent` because something has that name there (a
+    /// folder, a file or a link, as the volume compares names), or nil.
+    nonisolated static func takenNameRefusal(named name: String, in parent: String, parentName: String,
+                                             fileManager fm: FileManager = .default) -> String? {
+        let path = (parent as NSString).appendingPathComponent(name)
+        guard (try? fm.attributesOfItem(atPath: path)) != nil else { return nil }
+        return "An item named “\(name)” already exists in “\(parentName)”."
     }
 
     private func commitIntoNewFolder(named name: String, in parent: String) {

@@ -199,6 +199,40 @@ import Sync
         #expect(committed.isEmpty, "a folder the card couldn't make is no destination")
     }
 
+    /// New Folder's name already there is refused in the card, before a host that makes the folder
+    /// with its transfer is called: that host would refuse after the card closed, or, the Lens,
+    /// file into the folder already there. A folder, a file, a dangling link and (on a disk that
+    /// folds case) another case all take the name.
+    @Test func aNewFolderNameAlreadyThereIsRefusedInTheCard() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("picker-taken-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func refusal(_ name: String) -> String? {
+            DestinationPicker.takenNameRefusal(named: name, in: dir.path, parentName: "Taxes")
+        }
+        #expect(refusal("2026") == nil, "nothing there yet")
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("2026"), withIntermediateDirectories: false)
+        #expect(refusal("2026") == "An item named “2026” already exists in “Taxes”.")
+        FileManager.default.createFile(atPath: dir.appendingPathComponent("notes").path, contents: Data())
+        #expect(refusal("notes") != nil)
+        try FileManager.default.createSymbolicLink(atPath: dir.appendingPathComponent("gone").path,
+                                                   withDestinationPath: "/nonexistent-\(UUID().uuidString)")
+        #expect(refusal("gone") != nil, "a dangling link takes the name")
+        if !FileSyncManager.volumeSupportsCaseSensitiveNames(for: dir) {
+            #expect(refusal("NOTES") != nil, "another case is the same name on this disk")
+        }
+
+        // The card asks it before handing the name on.
+        let source = try String(contentsOf: URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/FileExplorer/DestinationPicker.swift"), encoding: .utf8)
+        let body = try #require(source.range(of: "private func createFolderAndCommit()")
+            .map { String(source[$0.upperBound...].prefix(900)) })
+        let asked = try #require(body.range(of: "Self.takenNameRefusal("), "createFolderAndCommit no longer asks")
+        let handed = try #require(body.range(of: "commitIntoNewFolder(named:"))
+        #expect(asked.lowerBound < handed.lowerBound, "the name is handed on before it is checked")
+    }
+
     /// A file named like the suggested new folder refuses Move: the listing shows folders only, so
     /// the name looks free and Move would aim at the file. A folder of that name, or nothing
     /// there, is no reason to refuse.

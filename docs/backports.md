@@ -16914,3 +16914,17 @@ took New Folder with Selection's pass on "Confirm before copying or moving", so 
 and Create & Copy Here moved and copied unasked where Move Here and Copy Here ask, and where v7.2
 asked. They ask again (`MadeFolder.confirms`); declined, the folder goes. Main only, as the row
 above measures (`intoNew`).
+
+## The picker refuses a New Folder name already there — main only, checked, not owed
+
+2026-12-11 (FR60 adversarial review). With a host that makes the folder with its transfer
+(`onCommitIntoNewFolder`), the picker handed on a name already taken: the panes refused after the
+card closed, and the Lens filed into the folder already there. The card now says so and stays
+open. The maintenance lines make the folder in the card, whose `createDirectory` refuses a taken
+name in place, so they don't have the gap.
+
+```sh
+for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s hostMakes=%s\n' $l \
+  "$(git show origin/$l:Modules/FileExplorer/Sources/FileExplorer/DestinationPicker.swift 2>/dev/null | grep -c 'hostMakesIt')"; done
+# measured 2026-12-11, before this landed: main hostMakes=4; every maintenance line 0
+```
