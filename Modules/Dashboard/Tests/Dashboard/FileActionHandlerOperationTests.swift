@@ -683,7 +683,7 @@ import Settings
     // MARK: - The destination picker's new folder
 
     /// The picker's Create & Move Here makes its folder with the move: a move refused leaves no
-    /// folder, and a move made comes back, folder and all, with one ⌘Z.
+    /// folder, a move made asks first and comes back, folder and all, with one ⌘Z.
     @MainActor
     @Test func thePickersNewFolderIsMadeWithTheMoveAndUndoneWithIt() async throws {
         let dir = try makeTempDir("picker-new-folder")
@@ -704,10 +704,14 @@ import Settings
 
         manager.oneWaySyncRefusal = nil
         manager.banner = nil
+        // It asks "Confirm before copying or moving" as Move Here into an existing folder does.
+        var asked: [TransferSummary] = []
+        manager.transferConfirmer = { asked.append($0); return true }
         handler.moveItems([node], intoNewFolder: "2026", in: dir.path)
         await waitUntil("the move's banner") { manager.banner?.severity == .success }
         await waitForOperationsToFinish(manager)
         #expect(manager.banner?.message == "Moved “a.txt” into the new folder “2026”")
+        #expect(asked.count == 1 && asked.first?.isMove == true, "asked \(asked.count) time(s)")
         #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("a.txt").path))
 
         manager.undoManager?.undo()

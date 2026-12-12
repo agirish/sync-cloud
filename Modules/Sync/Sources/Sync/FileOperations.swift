@@ -915,8 +915,8 @@ extension FileSyncManager {
     }
 
     /// Finder's New Folder with Selection: makes `name` in `parent` and moves `nodes` into it, as
-    /// one ⌘Z that moves them back and removes the folder. Nothing is asked between the two: the
-    /// name was the question. When nothing lands (every item refused, or failed), the folder is
+    /// one ⌘Z that moves them back and removes the folder. Unless `confirms`, nothing is asked
+    /// between the two: the name was the question. When nothing lands (every item refused, or failed), the folder is
     /// removed again if still empty, so a failed gesture leaves no stray folder.
     /// - Parameter confirms: Whether the move asks "Confirm before copying or moving" after the
     ///   folder is made: true for the picker's Create & Move Here, which asks as its Move Here does.
