@@ -1,0 +1,236 @@
+import AppKit
+import SwiftUI
+import Sync
+import Testing
+import UniformTypeIdentifiers
+@testable import FileExplorer
+
+/// RD71 Open and RD72 Open With ▸: who is offered them, where they sit in the row menu, the list
+/// Open With draws, and what a click hands to the system. Nothing here launches an app: the system's
+/// parts are injected, and the menu tests only read titles.
+@MainActor
+@Suite struct OpenInAppsTests {
+
+    // MARK: Who is offered them
+
+    private static let pdf = FileNode(id: "/a/Statement.pdf", name: "Statement.pdf", isDirectory: false)
+    private static let txt = FileNode(id: "/a/notes.txt", name: "notes.txt", isDirectory: false)
+    private static let folder = FileNode(id: "/a/Taxes", name: "Taxes", isDirectory: true, children: [],
+                                         kind: "public.folder")
+    private static let keynote = FileNode(id: "/a/Calculator.app", name: "Calculator.app", isDirectory: true,
+                                          children: [], kind: UTType.applicationBundle.identifier)
+
+    @Test func filesAndPackagesAreOfferedAndAPlainFolderIsNot() {
+        #expect(OpenInAppsOffer.offers([Self.pdf]))
+        #expect(OpenInAppsOffer.offers([Self.pdf, Self.txt]))
+        #expect(Self.keynote.isPackage, "the fixture must be a package, or the next line proves nothing")
+        #expect(OpenInAppsOffer.offers([Self.keynote]))
+        #expect(!OpenInAppsOffer.offers([Self.folder]))
+        #expect(!OpenInAppsOffer.offers([Self.pdf, Self.folder]))
+        #expect(!OpenInAppsOffer.offers([]))
+    }
+
+    @Test func titlesAreFindersWords() {
+        #expect(OpenInAppsOffer.openTitle(count: 1) == "Open")
+        #expect(OpenInAppsOffer.openTitle(count: 3) == "Open 3 Items")
+    }
+
+    // MARK: The row menu
+
+    private final class Host: NoOpFileActions {
+        var canOpenInApps: Bool { true }
+        var opened: [([String], URL?)] = []
+        var others: [[String]] = []
+        func handleOpenInApps(_ nodes: [FileNode], with app: URL?) { opened.append((nodes.map(\.id), app)) }
+        func handleOpenWithOtherApp(_ nodes: [FileNode]) { others.append(nodes.map(\.id)) }
+        func handleOpenInEditor(_ path: String) {}
+    }
+
+    private static func menu(selecting nodes: [FileNode], row: FileNode, delegate: FileActionDelegate,
+                             singleSource: Bool = true) -> NSMenu {
+        let menu = NSHostingMenu(rootView: FileContextMenu(
+            row: PaneRow(side: .left, version: 1, node: row, children: nil),
+            selection: Set(nodes.map(\.id)),
+            tree: PaneTree(side: .left, version: 1, nodes: nodes),
+            otherTree: PaneTree(side: .right, version: 1, nodes: []),
+            otherSelection: [], isLeft: true, currentPath: "/a",
+            delegate: delegate, otherPaneName: "Right", isSingleSource: singleSource,
+            onQuickLook: { _ in }, selectionResolver: PaneSelectionResolver()))
+        menu.update()
+        return menu
+    }
+
+    private static func titles(_ menu: NSMenu) -> [String] {
+        menu.items.map { $0.isSeparatorItem ? "" : $0.title }
+    }
+
+    /// SJ: Open, Open With, then Open in Edit, first after Refresh.
+    @Test func oneFileLeadsWithOpenThenOpenWithThenOpenInEdit() {
+        let titles = Self.titles(Self.menu(selecting: [Self.pdf], row: Self.pdf, delegate: Host()))
+        #expect(Array(titles.prefix(5)) == ["Refresh", "", "Open", "Open With", "Open in Edit"],
+                "the menu reads \(titles)")
+    }
+
+    @Test func compareDrawsThemTooInTheSamePlace() {
+        let titles = Self.titles(Self.menu(selecting: [Self.pdf], row: Self.pdf, delegate: Host(), singleSource: false))
+        #expect(Array(titles.prefix(5)) == ["Refresh", "", "Open", "Open With", "Open in Edit"],
+                "the menu reads \(titles)")
+    }
+
+    /// R73.14: with several rows, a slot of their own after Refresh, then a divider.
+    @Test func severalFilesGetASlotOfTheirOwn() throws {
+        let titles = Self.titles(Self.menu(selecting: [Self.pdf, Self.txt], row: Self.pdf, delegate: Host()))
+        let open = try #require(titles.firstIndex(of: "Open 2 Items"), "the menu reads \(titles)")
+        #expect(titles[open + 1] == "Open With", "the menu reads \(titles)")
+        #expect(titles[open + 2] == "", "the menu reads \(titles)")
+        #expect(open == 2, "first after Refresh's divider; the menu reads \(titles)")
+    }
+
+    @Test func aFolderInTheSelectionDrawsNeither() {
+        for nodes in [[Self.folder], [Self.pdf, Self.folder]] {
+            let titles = Self.titles(Self.menu(selecting: nodes, row: nodes[0], delegate: Host()))
+            #expect(!titles.contains { $0.hasPrefix("Open ") || $0 == "Open With" }, "the menu reads \(titles)")
+            #expect(titles.filter { $0 == "Open" }.count == (nodes.count == 1 ? 1 : 0),
+                    "only the rail's go-inside Open, for one folder; the menu reads \(titles)")
+        }
+    }
+
+    /// SI: a package opens in its app, and its go-inside item says so in Finder's words.
+    @Test func aPackageOpensInItsAppAndShowsItsContentsBySeparateItem() {
+        let titles = Self.titles(Self.menu(selecting: [Self.keynote], row: Self.keynote, delegate: Host()))
+        #expect(titles.filter { $0 == "Open" }.count == 1, "the menu reads \(titles)")
+        #expect(titles.contains("Open With"), "the menu reads \(titles)")
+        #expect(titles.contains(OpenInAppsOffer.showPackageContentsTitle), "the menu reads \(titles)")
+    }
+
+    @Test func aHostWithNothingBehindItDrawsNeither() {
+        let titles = Self.titles(Self.menu(selecting: [Self.pdf], row: Self.pdf, delegate: NoOpFileActionDelegate()))
+        #expect(!titles.contains("Open") && !titles.contains("Open With"), "the menu reads \(titles)")
+    }
+
+    @Test func openWithEndsInOther() throws {
+        let menu = Self.menu(selecting: [Self.pdf], row: Self.pdf, delegate: Host())
+        let sub = try #require(menu.items.first { $0.title == "Open With" }?.submenu)
+        sub.update()
+        #expect(sub.items.last?.title == "Other…", "the submenu reads \(Self.titles(sub))")
+    }
+
+    // MARK: The list Open With draws
+
+    private static let preview = URL(fileURLWithPath: "/System/Applications/Preview.app")
+    private static let acrobat = URL(fileURLWithPath: "/Applications/Adobe Acrobat.app")
+    private static let safari = URL(fileURLWithPath: "/Applications/Safari.app")
+    private static let textEdit = URL(fileURLWithPath: "/System/Applications/TextEdit.app")
+    private static let me = URL(fileURLWithPath: "/Applications/SyncCloud.app")
+    private static let meInAWorktree = URL(fileURLWithPath: "/Users/x/wt/.dd/Build/Products/Debug/SyncCloud.app")
+
+    private static func apps(_ table: [String: (URL?, [URL])]) -> OpenWithApps {
+        var apps = OpenWithApps()
+        apps.appsForType = { type in
+            let answer = table[type.preferredFilenameExtension ?? ""] ?? (nil, [])
+            return (answer.0, answer.1)
+        }
+        apps.bundleID = { url in
+            switch url.lastPathComponent {
+            case "SyncCloud.app": return "me"
+            default: return "id." + url.deletingPathExtension().lastPathComponent
+            }
+        }
+        apps.name = { $0.deletingPathExtension().lastPathComponent }
+        apps.ownBundleID = "me"
+        return apps
+    }
+
+    @Test func theDefaultComesFirstThenTheOthersByName() {
+        let list = Self.apps(["pdf": (Self.acrobat, [Self.safari, Self.acrobat, Self.preview])])
+            .list(for: ["/a/x.pdf"])
+        #expect(list.map(\.title) == ["Adobe Acrobat (default)", "Preview", "Safari"])
+        #expect(list.map(\.isDefault) == [true, false, false])
+    }
+
+    /// SA: this app only on the default line, where it acts as Open; never among the others, and
+    /// its worktree builds are the same app.
+    @Test func thisAppIsListedOnlyAsTheDefault() {
+        let asDefault = Self.apps(["txt": (Self.me, [Self.textEdit, Self.me, Self.meInAWorktree])])
+            .list(for: ["/a/x.txt"])
+        #expect(asDefault.map(\.title) == ["SyncCloud (default)", "TextEdit"])
+        #expect(asDefault.first?.isSelf == true)
+        #expect(asDefault.first?.url == Self.me, "the copy in /Applications")
+
+        let notDefault = Self.apps(["txt": (Self.textEdit, [Self.textEdit, Self.me])]).list(for: ["/a/x.txt"])
+        #expect(notDefault.map(\.title) == ["TextEdit (default)"])
+    }
+
+    @Test func severalFilesListOnlyTheAppsThatOpenEveryOne() {
+        let apps = Self.apps([
+            "pdf": (Self.acrobat, [Self.acrobat, Self.preview, Self.safari]),
+            "png": (Self.preview, [Self.preview, Self.safari]),
+        ])
+        #expect(apps.list(for: ["/a/x.pdf", "/a/y.png"]).map(\.title) == ["Preview", "Safari"],
+                "Acrobat is the first file's default but opens no PNG, so no line is the default")
+        #expect(apps.list(for: ["/a/y.png", "/a/x.pdf"]).map(\.title) == ["Preview (default)", "Safari"])
+    }
+
+    @Test func theTypeComesFromTheNameNotTheFile() {
+        #expect(OpenWithApps.contentType(ofPath: "/nowhere/x.pdf") == .pdf)
+        #expect(OpenWithApps.contentType(ofPath: "/nowhere/README") == .data)
+    }
+
+    // MARK: What a click hands to the system
+
+    private final class Calls {
+        var editor: [String] = []
+        var defaults: [URL] = []
+        var withApp: [([URL], URL)] = []
+    }
+
+    private static func opener(default app: URL?, calls: Calls) -> FileOpener {
+        var opener = FileOpener()
+        opener.defaultApp = { _ in app }
+        opener.bundleID = { $0.lastPathComponent == "SyncCloud.app" ? "me" : "other" }
+        opener.ownBundleID = "me"
+        opener.openInDefaultApp = { calls.defaults.append($0) }
+        opener.openWithApp = { calls.withApp.append(($0, $1)) }
+        opener.opensInEdit = { $0.hasSuffix(".txt") }
+        return opener
+    }
+
+    @Test func aTextFileWhoseDefaultIsThisAppGoesStraightToEdit() {
+        let calls = Calls()
+        Self.opener(default: Self.me, calls: calls).open(["/a/x.txt"], with: nil, openInEditor: { calls.editor.append($0) })
+        #expect(calls.editor == ["/a/x.txt"])
+        #expect(calls.defaults.isEmpty && calls.withApp.isEmpty)
+    }
+
+    @Test func anotherDefaultOpensThroughTheSystem() {
+        let calls = Calls()
+        Self.opener(default: Self.textEdit, calls: calls).open(["/a/x.txt"], with: nil, openInEditor: { calls.editor.append($0) })
+        #expect(calls.editor.isEmpty)
+        #expect(calls.defaults == [URL(fileURLWithPath: "/a/x.txt")])
+    }
+
+    @Test func severalFilesEachOpenInTheirOwnDefault() {
+        let calls = Calls()
+        Self.opener(default: Self.me, calls: calls).open(["/a/x.txt", "/a/y.txt"], with: nil,
+                                                         openInEditor: { calls.editor.append($0) })
+        #expect(calls.editor.isEmpty, "Edit holds one file; several go out to their apps")
+        #expect(calls.defaults.map(\.path) == ["/a/x.txt", "/a/y.txt"])
+    }
+
+    @Test func aPickedAppTakesThemAllAtOnce() {
+        let calls = Calls()
+        Self.opener(default: Self.acrobat, calls: calls).open(["/a/x.pdf", "/a/y.pdf"], with: Self.preview,
+                                                              openInEditor: { calls.editor.append($0) })
+        #expect(calls.withApp.count == 1)
+        #expect(calls.withApp.first?.0.map(\.path) == ["/a/x.pdf", "/a/y.pdf"])
+        #expect(calls.withApp.first?.1 == Self.preview)
+        #expect(calls.defaults.isEmpty)
+    }
+
+    @Test func aFileEditCannotOpenLeavesThroughTheSystemEvenWhenThisAppIsItsDefault() {
+        let calls = Calls()
+        Self.opener(default: Self.me, calls: calls).open(["/a/x.bin"], with: nil, openInEditor: { calls.editor.append($0) })
+        #expect(calls.editor.isEmpty)
+        #expect(calls.defaults.map(\.path) == ["/a/x.bin"])
+    }
+}

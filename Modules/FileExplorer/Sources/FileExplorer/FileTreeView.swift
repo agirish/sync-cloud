@@ -1374,9 +1374,18 @@ struct FileContextMenu: View {
                 keepDownloadedToggle(cloud.keep, for: selectedNodes)
                 Divider()
             }
+            // Several files: Open and Open With ▸ in a slot of their own after the batch tools
+            // (R73.14), since the open-and-inspect section below exists only for one row. Left out
+            // with a plain folder in the selection, which opens by moving the pane.
+            if count > 1, delegate.canOpenInApps, OpenInAppsOffer.offers(selectedNodes) {
+                OpenInAppsMenuItems(nodes: selectedNodes, delegate: delegate)
+                Divider()
+            }
             if count == 1, let singleNode = selectedNodes.first {
-                // First after the divider, ahead of Get Info and Reveal in Finder: Edit is this
-                // app's own workspace, and this is the door into it every surface with rows has.
+                // Open and Open With ▸ first, as Finder orders them (SJ), for a file or a package.
+                OpenInAppsMenuItems(nodes: [singleNode], delegate: delegate)
+                // Then the door into Edit, this app's own workspace, ahead of Get Info and Reveal
+                // in Finder: every surface with rows has it.
                 if !singleNode.isDirectory {
                     SharedFileMenuItems.openInEditor(singleNode.id, delegate: delegate)
                 }
@@ -1525,9 +1534,11 @@ struct FileContextMenu: View {
                     Divider()
                     Button(action: { delegate.handleFocus(singleNode) }) {
                         // On the comparison panes this isolates one folder mapping; on the rail,
-                        // with nothing to compare, it just drills in, so it reads "Open".
+                        // with nothing to compare, it just drills in, so it reads "Open", or
+                        // Finder's "Show Package Contents" on a package, whose Open is its app.
                         if isSingleSource {
-                            Label("Open", systemImage: "arrow.forward")
+                            Label(singleNode.isPackage ? OpenInAppsOffer.showPackageContentsTitle : "Open",
+                                  systemImage: "arrow.forward")
                         } else {
                             Label("Compare Only This Folder", systemImage: "scope")
                         }

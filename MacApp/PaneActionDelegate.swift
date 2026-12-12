@@ -396,6 +396,14 @@ struct PaneActionDelegate: FileActionDelegate {
     }
     func handleCreateFolder(at path: String) { handler?.beginCreateFolder(in: path) }
     /// Offered wherever New Folder is: the same handler makes both.
+    /// Open and Open With ▸ write nothing, so they need no handler and stay live during a run.
+    /// The one app state they touch is Edit, for a text file whose default app is this one.
+    var canOpenInApps: Bool { true }
+    func handleOpenInApps(_ nodes: [FileNode], with app: URL?) {
+        FileOpener().open(nodes.map(\.id), with: app, openInEditor: onOpenInEditor)
+    }
+    func handleOpenWithOtherApp(_ nodes: [FileNode]) { FileOpener().chooseApplication(for: nodes.map(\.id)) }
+
     var canMakeFolderWithSelection: Bool { handler != nil }
     func handleNewFolderWithSelection(_ nodes: [FileNode]) { handler?.beginNewFolderWithSelection(nodes) }
     func handleGetInfo(for path: String) { onGetInfo(path) }

@@ -16936,3 +16936,10 @@ showed on any later notice for that folder, one without the button that failed a
 refusal because a pass was running stayed after the pass; Turn Off kept the lines for the next
 setup. It now goes only on rows offering the failed button, ends with the pass for a busy refusal,
 and is forgotten with the rows. One-way sync exists only on `main` (the writer's row above).
+
+## Open and Open With ▸ in the row menu and File ▸; ⌘↓ moves to File ▸ Open — main only, not owed
+
+2026-12-11 (v7.3, RD71/RD72). New verbs, not a defect: Open hands files and packages to their own
+apps, Open With ▸ to a picked one, and ⌘↓ becomes File ▸ Open, which still opens a folder into a
+new column. The key's move is a change to an existing shortcut, which the maintenance lines never
+take.

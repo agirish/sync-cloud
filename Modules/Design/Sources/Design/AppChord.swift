@@ -173,13 +173,14 @@ public extension AppChord {
     static let newFolderWithSelection = AppChord("n", [.control, .command])
     static let hiddenFiles = AppChord(".", [.shift, .command])
     static let deleteSelection = AppChord(.delete, .command)
-    /// ⌘↓ opens the selected folder into a new column; ⌘↑ closes the rightmost one.
+    /// ⌘↓ is File ▸ Open, as in Finder: files open in their apps, and a folder opens into a new
+    /// column in Columns view. ⌘↑ closes the rightmost column.
     ///
-    /// They move the column stack, never the comparison scope (see `PaneBrowsePath`): the scope
-    /// reloads the tree and rescans, the column stack costs nothing and keeps every difference
-    /// badge valid. That makes them safe on a keypress, and dead in Tree view, which has no
-    /// columns.
-    static let openSelectedFolder = AppChord(.downArrow, .command)
+    /// On a folder they move the column stack, never the comparison scope (see `PaneBrowsePath`):
+    /// the scope reloads the tree and rescans, the column stack costs nothing and keeps every
+    /// difference badge valid. That makes them safe on a keypress, and dead on a folder in Tree
+    /// view, which has no columns.
+    static let open = AppChord(.downArrow, .command)
     /// ⌘↑. Not a second spelling of ⌘[: `paneBack` pops the column stack and then falls through to
     /// the pane's focus history, stepping the comparison scope back; this one stops at the root
     /// column and disables. Finder draws the same line between Back and Enclosing Folder. Don't
@@ -316,7 +317,7 @@ public extension AppChord {
         saveDocument, newTextFile, printDocument, openInEditor,
         folderSidebar, hiddenFiles,
         deleteSelection, switchPaneFocus,
-        openSelectedFolder, enclosingFolder,
+        open, enclosingFolder,
         newTab, closeTab, nextTab, previousTab, previousTabControl, tabBar,
         reviewDifferences, verifyDifferences, differencesList, foldAllDifferences, compareTwoFiles,
         copyToLeft, copyToRight, moveToLeft, moveToRight,

@@ -132,6 +132,17 @@ public protocol FileActionDelegate: Sendable {
     /// (`FileSyncManager.newFolderWithSelectionParent`).
     func handleNewFolderWithSelection(_ nodes: [FileNode])
 
+    /// Whether this host can open rows in their apps (Open, Open With ▸). Gated like the doors
+    /// above: a conformer with no handler behind it draws neither item.
+    var canOpenInApps: Bool { get }
+
+    /// Opens files and packages in an app: each in its own default with `app` nil (Open), or all
+    /// in `app` this once (a line of Open With ▸). Never changes a default. See ``FileOpener``.
+    func handleOpenInApps(_ nodes: [FileNode], with app: URL?)
+
+    /// Open With ▸ Other…: asks for any app, then opens the rows in it.
+    func handleOpenWithOtherApp(_ nodes: [FileNode])
+
     /// Whether this host can open a folder in a new tab. Gated like the doors above: a conformer
     /// with no pane strip behind it draws nothing rather than a no-op.
     var canOpenInNewTab: Bool { get }
@@ -278,6 +289,11 @@ extension FileActionDelegate {
                                       secondIsInOtherPane: Bool) {}
     public func handleArmComparePick(_ node: FileNode) {}
     public var armedComparePath: String? { nil }
+
+    /// Same default, same reason, and declared as requirements above for the same one.
+    public var canOpenInApps: Bool { false }
+    public func handleOpenInApps(_ nodes: [FileNode], with app: URL?) {}
+    public func handleOpenWithOtherApp(_ nodes: [FileNode]) {}
 
     /// Same default, same reason, and declared as requirements above for the same one.
     public var canOpenInNewTab: Bool { false }

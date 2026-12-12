@@ -201,7 +201,7 @@ import Design
         ("AppChord.deleteSelection.key", [.deleteSelection]),
         ("AppChord.transfer(", [.copyToLeft, .copyToRight, .moveToLeft, .moveToRight]),
         ("AppChord.enclosingFolder.key", [.enclosingFolder]),
-        ("AppChord.openSelectedFolder.key", [.openSelectedFolder]),
+        ("AppChord.open.key", [.open]),
     ]
 
     @Test func theCollidingSpellingTableMatchesTheRegistry() {

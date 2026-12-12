@@ -24,7 +24,7 @@ import Foundation
         #expect(AppChord.paneForward.display == "⌘]")
         // Function-key code points: without `keyGlyph`'s ↑/↓ arms `display` renders an
         // unprintable glyph, a blank box on a keycap.
-        #expect(AppChord.openSelectedFolder.display == "⌘↓")
+        #expect(AppChord.open.display == "⌘↓")
         #expect(AppChord.enclosingFolder.display == "⌘↑")
         #expect(AppChord.rescan.display == "⌘R")
         #expect(AppChord.newFolder.display == "⇧⌘N")

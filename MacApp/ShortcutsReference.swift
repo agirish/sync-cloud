@@ -99,7 +99,7 @@ enum ShortcutsReference {
             Item(keys: "⌘ [ / ⌘ ]", action: "Back / forward in the focused pane"),
             // One row, paired like ⌘[ / ⌘] above it, because two rows overflow the window. Placed
             // right under ⌘[ / ⌘] so the reader sees the difference: these stop at the first column.
-            Item(keys: "⌘ ↓ / ⌘ ↑", action: "In Columns, open the selected folder / close the rightmost column, stopping at the first"),
+            Item(keys: "⌘ ↓ / ⌘ ↑", action: "Open the selected files, or a folder in Columns / close the rightmost column"),
             Item(keys: "⌘ R", action: "Scan both panes for changes"),
             // ⌃⌘N shares New Folder's row, paired like ⌘[ / ⌘], because a row of its own overflows.
             Item(keys: "⇧⌘ N / ⌃⌘ N", action: "New folder here / with the selected items in it"),

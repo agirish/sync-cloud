@@ -120,13 +120,25 @@ struct PaneRowVerbs {
     /// where the row shows none (items in more than one folder). Defaulted, so `lockingWrites`
     /// and `none` leave it out.
     var newFolderWithSelection: NewFolderWithSelection? = nil
+    /// The row menu's Open and Open With ▸ (`OpenInAppsOffer`), or `nil` where the row shows
+    /// neither: a plain folder in the selection, or no selection.
+    var open: SelectionOpen? = nil
 
     /// During a long run Rename, Copy to… / Move to…, PDF Tools and Save as PDF go silent; the verbs
     /// that only open, show or fetch stay, as does Ignore (a list the app keeps).
     func lockingWrites() -> PaneRowVerbs {
         PaneRowVerbs(openInNewTab: openInNewTab, quickLook: quickLook, openInEditor: openInEditor,
                      download: download, revealInFinder: revealInFinder, rename: nil,
-                     chooseDestination: nil, ignore: ignore, pdfTools: nil, saveAsPDF: nil)
+                     chooseDestination: nil, ignore: ignore, pdfTools: nil, saveAsPDF: nil,
+                     open: open)
+    }
+
+    /// Open and Open With ▸ over the selection, which write nothing and so stay live in a run.
+    struct SelectionOpen {
+        /// Already resolved: "Open" or "Open 3 Items".
+        let title: String
+        let nodes: [FileNode]
+        let delegate: FileActionDelegate
     }
 
     struct SelectionDownload {
@@ -1763,7 +1775,12 @@ extension ContentView {
                 PaneRowVerbs.NewFolderWithSelection(title: title, run: {
                     delegate.handleNewFolderWithSelection(activeSelectionNodes)
                 })
-            })
+            },
+            // The row menu's own gate (`OpenInAppsOffer`) and act.
+            open: delegate.canOpenInApps && OpenInAppsOffer.offers(selection)
+                ? PaneRowVerbs.SelectionOpen(title: OpenInAppsOffer.openTitle(count: selection.count),
+                                             nodes: selection, delegate: delegate)
+                : nil)
     }
 
     /// File ▸ Organize's verbs, over the active pane's selection.
@@ -2038,7 +2055,7 @@ struct GoForwardCommand: View {
     }
 }
 
-/// Go ▸ Back, Forward, Enclosing Folder, Open Selected Folder, as one child, not four.
+/// Go ▸ Back, Forward, Enclosing Folder, as one child, not three. ⌘↓ is File ▸ Open (`OpenCommand`).
 ///
 /// `CommandMenu`'s builder takes ten children; four loose items would push the Go menu past
 /// that, which fails as `extra argument in call` reported at the closing brace rather than at any
@@ -2054,7 +2071,6 @@ struct PaneNavigationCommands: View {
             GoBackCommand()             // ⌘[
             GoForwardCommand()          // ⌘]
             EnclosingFolderCommand()    // ⌘↑
-            OpenSelectedFolderCommand() // ⌘↓
         }
     }
 }
@@ -2087,21 +2103,25 @@ struct EnclosingFolderCommand: View {
     }
 }
 
-/// ⌘↓ — open the selected folder into a new column. Disabled outside Columns, and unless the
-/// selection is a single folder in the deepest open column.
-struct OpenSelectedFolderCommand: View {
+/// File ▸ Open, ⌘↓, Finder's pair: files and packages open in their apps (RD71); a single folder
+/// in the deepest open column opens into a new column, as ⌘↓ did before it moved here from Go (RZ).
+/// The two never compete: a package is opened, and a plain folder is never offered to an app.
+/// Disabled when neither applies, as on a folder in Tree view.
+struct OpenCommand: View {
+    let open: PaneRowVerbs.SelectionOpen?
     @FocusedValue(\.paneOpenSelectedFolder) private var down
 
     var body: some View {
-        Button("Open Selected Folder") {
+        Button(open?.title ?? "Open") {
             // ⌘↓ is NSText's move-to-end-of-document; see `EnclosingFolderCommand` above for why
-            // this routes and why it is not `.disabled`.
+            // this routes and why it is not `.disabled` on the caret's behalf.
             TextEditingChord.route(editorAction: { $0.moveToEndOfDocument(nil) },
-                                   fileAction: { down?() })
+                                   fileAction: {
+                                       if let open { open.delegate.handleOpenInApps(open.nodes, with: nil) } else { down?() }
+                                   })
         }
-            .keyboardShortcut(AppChord.openSelectedFolder.key,
-                              modifiers: AppChord.openSelectedFolder.modifiers)
-            .disabled(down == nil)
+            .keyboardShortcut(AppChord.open.key, modifiers: AppChord.open.modifiers)
+            .disabled(open == nil && down == nil)
     }
 }
 
@@ -2643,9 +2663,15 @@ struct PaneRowVerbCommands: View {
     @FocusedValue(\.paneRowVerbs) private var verbs
 
     var body: some View {
-        // First, and the only item here with a key: ⌘O is the key a reader tries unprompted, it
-        // was free, and a window-level item can hold a key a per-row menu can't. Rename and
-        // Download carry none.
+        // Open and Open With ▸ first, as Finder and the row menu order them (SJ).
+        OpenCommand(open: verbs?.open)
+        if let open = verbs?.open {
+            OpenWithSubmenu(nodes: open.nodes, delegate: open.delegate)
+        } else {
+            Menu(OpenInAppsOffer.openWithTitle) {}.disabled(true)
+        }
+        // ⌘O: the key a reader tries unprompted, it was free, and a window-level item can hold a
+        // key a per-row menu can't. Rename and Download carry none.
         Button("Open in Edit") { verbs?.openInEditor?() }
             .keyboardShortcut(AppChord.openInEditor.key, modifiers: AppChord.openInEditor.modifiers)
             .disabled(verbs?.openInEditor == nil)
