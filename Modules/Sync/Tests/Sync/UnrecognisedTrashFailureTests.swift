@@ -107,6 +107,27 @@ import Testing
         #expect(fm.virtualDisk["/dst/data.bin"] == nil, "the move was not reverted")
     }
 
+    /// The same over an item it replaces: the replaced item comes back, the original stays.
+    @Test func aCrossVolumeReplaceWithAnUnrecognisedTrashFailureIsReverted() throws {
+        let fm = MockFileManager()
+        try fm.createDirectory(at: URL(fileURLWithPath: "/src"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: URL(fileURLWithPath: "/dst"), withIntermediateDirectories: true)
+        fm.virtualDisk["/src/data.bin"] = .file(100)
+        fm.virtualDisk["/dst/data.bin"] = .file(5)
+        fm.shouldFailMove = true    // EXDEV on the first rename → the copy path
+        fm.trashErrorAlways = Self.providerError()
+
+        #expect(throws: (any Error).self) {
+            try FileSyncManager.safeMoveItem(at: URL(fileURLWithPath: "/src/data.bin"),
+                                             to: URL(fileURLWithPath: "/dst/data.bin"), fileManager: fm)
+        }
+        #expect(fm.calledCopyItem, "premise: the copy path never ran")
+        #expect(!fm.attemptedRemovePaths.contains("/src/data.bin"), "the original was sent to removeItem")
+        #expect(fm.virtualDisk["/src/data.bin"]?.attributes?[.size] as? Int == 100, "the original is gone")
+        #expect(fm.virtualDisk["/dst/data.bin"]?.attributes?[.size] as? Int == 5,
+                "the replaced item was not put back")
+    }
+
     // MARK: Undo
 
     @MainActor
@@ -135,5 +156,30 @@ import Testing
                 "banner: \(manager.banner?.message ?? "none")")
         #expect(fm.virtualDisk["/dst/f.txt"] != nil)
         #expect(!fm.attemptedRemovePaths.contains("/dst/f.txt"))
+    }
+
+    /// New Folder's undo, the other undo path: the folder stays, with no prompt.
+    @MainActor
+    @Test func newFolderUndoLeavesAFolderTheTrashRefusesForAnUnrecognisedReason() async throws {
+        let manager = FileSyncManager.forTests(collision: .replace, bulk: (.replace, false))
+        let fm = MockFileManager()
+        try fm.createDirectory(at: URL(fileURLWithPath: "/dst"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: URL(fileURLWithPath: "/dst/New Folder"), withIntermediateDirectories: true)
+        manager.permanentDeleteConfirmer = { _ in
+            Issue.record("an unrecognised Trash failure reached the permanent-delete prompt")
+            return true
+        }
+        manager.registerCreateFolderUndo(url: URL(fileURLWithPath: "/dst/New Folder"), fileManager: fm)
+
+        fm.trashErrorOnce = Self.providerError()
+        manager.banner = nil
+        manager.undoManager?.undo()
+        await waitUntil("the refusal surfaces") { manager.banner?.severity == .warning }
+        await waitUntil("the undo drains") { manager.activeFileOperationsCount == 0 }
+
+        #expect(manager.banner?.message.contains("was left in place") == true,
+                "banner: \(manager.banner?.message ?? "none")")
+        #expect(fm.virtualDisk["/dst/New Folder"] != nil)
+        #expect(!fm.attemptedRemovePaths.contains("/dst/New Folder"))
     }
 }
