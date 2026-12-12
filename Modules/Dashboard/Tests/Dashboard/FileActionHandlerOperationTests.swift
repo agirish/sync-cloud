@@ -746,6 +746,9 @@ import Settings
         await waitForOperationsToFinish(manager)
         #expect(FileManager.default.fileExists(atPath: a.path))
         #expect(manager.currentError == nil)
+        // The handler's task sets the banner after the transfer returns, which can be after the
+        // queue drains: waited for, not read at once.
+        await waitUntil("the banner") { manager.banner?.message.hasPrefix("Copied") == true }
         #expect(manager.banner?.message == "Copied “a.txt” into the new folder “2026”")
         #expect(manager.undoManager?.undoActionName == "Create & Copy Here")
 
