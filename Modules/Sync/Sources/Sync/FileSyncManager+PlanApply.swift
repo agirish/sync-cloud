@@ -42,6 +42,16 @@ extension FileSyncManager {
         return nil
     }
 
+    /// Whether a plan's rename would land on another item. A case-only rename ("a.pdf" to "A.pdf")
+    /// finds itself at the target only on a disk that folds case; on a case-sensitive one the
+    /// target is a different file, and renaming over it would replace it. Asked when the card is
+    /// checked and again at Apply, so both agree.
+    nonisolated static func planRenameIsTaken(from path: String, to target: String, caseSensitiveVolume: Bool,
+                                              exists: (String) -> Bool) -> Bool {
+        !isCaseOnlyRenaming(source: URL(fileURLWithPath: path), destination: URL(fileURLWithPath: target),
+                            caseSensitiveVolume: caseSensitiveVolume) && exists(target)
+    }
+
     /// Why one change can't run, or nil: checked when Claude proposes it and again at Apply, so
     /// nothing is asked partway through. `creating` are folders the card makes first;
     /// `protected` are the sources' own folders.
@@ -90,7 +100,9 @@ extension FileSyncManager {
             if let why = checkItem(path) ?? checkName(to) { return why }
             let target = (parent(path) as NSString).appendingPathComponent(to)
             if name(path) == to { return "It already has that name" }
-            if name(path).lowercased() != to.lowercased(), exists(target) { return "\(to) is taken there" }
+            if Self.planRenameIsTaken(from: path, to: target,
+                                      caseSensitiveVolume: Self.volumeSupportsCaseSensitiveNames(for: URL(fileURLWithPath: path)),
+                                      exists: exists) { return "\(to) is taken there" }
             return nil
         case .newFolder(let folder, let new):
             if let why = checkFolder(folder) ?? checkName(new) { return why }
@@ -219,11 +231,13 @@ extension FileSyncManager {
                     case .rename(let path, let to):
                         let src = URL(fileURLWithPath: path)
                         let dst = src.deletingLastPathComponent().appendingPathComponent(to)
-                        let caseOnly = src.lastPathComponent.lowercased() == to.lowercased()
+                        let caseSensitive = Self.volumeSupportsCaseSensitiveNames(for: src)
                         guard fm.fileExists(atPath: src.path) else { done.rows[id] = .refused("It isn’t there any more"); continue }
-                        guard caseOnly || !fm.fileExists(atPath: dst.path) else { done.rows[id] = .refused("\(to) is taken there"); continue }
+                        guard !Self.planRenameIsTaken(from: src.path, to: dst.path, caseSensitiveVolume: caseSensitive,
+                                                      exists: { fm.fileExists(atPath: $0) })
+                        else { done.rows[id] = .refused("\(to) is taken there"); continue }
                         let overwritten = try Self.safeMoveItem(at: src, to: dst, fileManager: fm,
-                                                                caseSensitiveVolume: Self.volumeSupportsCaseSensitiveNames(for: src))
+                                                                caseSensitiveVolume: caseSensitive)
                         done.renames.append((from: src, to: dst, overwritten: overwritten))
                         renamed.append((old: src.path, new: dst.path))
                         done.rows[id] = .done("Renamed")

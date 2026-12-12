@@ -16878,3 +16878,19 @@ for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s hook=%s lensPicker=%s\n'
   "$(git show origin/$l:Modules/FileExplorer/Sources/FileExplorer/LensWorkspaceView.swift 2>/dev/null | grep -c 'PendingDestination(')"; done
 # measured 2026-12-11, before this landed: main hook=9 lensPicker=2; v6.x v5.x v4.x hook=0 lensPicker=1; v3.x v2.x hook=0 lensPicker=0
 ```
+
+## Plan case-only rename checks the disk; filing copies are staged — main only, not owed
+
+2026-12-11 (FR60 review claims, checked). An Ask Claude plan's case-only rename ("a.pdf" to
+"A.pdf") skipped "is taken" on every disk, so on a case-sensitive one it replaced a different
+`A.pdf` (to the Trash) under a "Renamed" row; it now asks the volume (`planRenameIsTaken`). The
+copies a filing makes into other accounts used a plain `copyItem` to the final name, so one cut
+short left a truncated statement there; they now go through `safeCopyItem`. Both code paths exist
+only on `main`.
+
+```sh
+for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s planCaseOnly=%s copyItem=%s\n' $l \
+  "$(git show origin/$l:Modules/Sync/Sources/Sync/FileSyncManager+PlanApply.swift 2>/dev/null | grep -c 'caseOnly || !fm.fileExists')" \
+  "$(git show origin/$l:Modules/Sync/Sources/Sync/FileSyncManager+FilingCopies.swift 2>/dev/null | grep -c 'try fm.copyItem(at: landed, to: target)')"; done
+# measured 2026-12-11, before this landed: main 1 and 1; every maintenance line 0 and 0
+```

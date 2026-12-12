@@ -51,7 +51,9 @@ extension FileSyncManager {
                         target = folder.appendingPathComponent(stem + " \(n)" + (ext.isEmpty ? "" : "." + ext))
                         n += 1
                     }
-                    try fm.copyItem(at: landed, to: target)
+                    // Staged and renamed into place, as every copy is: a copy cut short (a full
+                    // disk, a quit) leaves no truncated statement under the account's own name.
+                    try Self.safeCopyItem(at: landed, to: target, fileManager: fm)
                     done += renumbered.map(FilingStep.move)
                     done.append(.copy((source: landed, destination: target, overwritten: nil)))
                     if !renumbered.isEmpty {
