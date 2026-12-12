@@ -303,7 +303,7 @@ import EventsTestSupport
 
     /// A Save of another folder carries no Pause forward. The reading it stopped is not carried on,
     /// so a carried Pause would start a later run of that folder paused when nobody had paused it.
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(2)))
     func aSaveOfAnotherFolderCarriesNoPause() async throws {
         let (manager, docs, _, reads, root) = try FilingResurveyTests.makeTree()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -322,7 +322,7 @@ import EventsTestSupport
 
     /// A carried Pause is taken by the next run to start, even one refused before it reads, so it
     /// can't wait for a later run nobody paused.
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(2)))
     func aCarriedPauseIsTakenByARefusedRun() async throws {
         let (manager, docs, _, _, root) = try FilingResurveyTests.makeTree()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -346,7 +346,7 @@ import EventsTestSupport
     /// The wait for a stop is bounded, and a run that outlasts it reads on. A stop lands between
     /// documents, so a document whose text never comes would otherwise hold the Save, and the
     /// sheet whose Back waits on it, for good.
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(2)))
     func aStopThatDoesNotLandInTimeLeavesTheRunReading() async throws {
         let (manager, docs, _, reads, root) = try FilingResurveyTests.makeTree()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -416,7 +416,7 @@ import EventsTestSupport
     /// A Save the moment a run starts finds it and stops it before it reads. If the run took its
     /// handle only after adopting the checkpoint (an await), a Save in between would find no run
     /// to stop, and the run would read into the profile the Save replaced.
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(2)))
     func aSaveAsARunStartsFindsItBeforeItReads() async throws {
         let (manager, docs, _, reads, root) = try FilingResurveyTests.makeTree()
         defer { try? FileManager.default.removeItem(at: root) }

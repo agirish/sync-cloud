@@ -1108,6 +1108,18 @@ it and the Replace gave up before the test let go of the lock. Locally the suite
 Fixed in the third Vault review: both lock tests wait up to 600 s. The wait returns as soon as the
 lock is let go, so a healthy run takes no longer; only a stalled runner uses the extra time.
 
+#### Seen: `FolderWatcherLiveTests.addingARootDoesNotReplayAnotherRootsOwnWritesAsSomeoneElses`, 2026-12-11
+
+Red once in a local single-process `Modules/Sync` run at load 6–13 (`caffeinate -d`), at its own
+premise: "the first stream delivered our write before the second root was added — the restart below
+tests nothing". It failed after 11.6 s. The fixture writes a file under a stream with 10 s latency,
+then waits for a marker from a second, fast stream; the restart it tests is real only if the marker
+is seen before those 10 s run out. The test is `@MainActor`, and the run's first minute keeps the
+main actor busy (see "A park budget's give-up counted seconds while its queue waited for the main
+actor"), so the marker was seen too late. Alone it passed 3 of 3, at 10.2 s each. Not fixed: the
+premise fails loudly, as written, rather than passing a test that tested nothing. A longer latency
+would widen the window, at that many seconds on every run.
+
 ### 6. Load-scaled benchmarks
 
 **Symptom.** A timing assertion fails on a busy machine and passes on an idle one.
@@ -6104,3 +6116,89 @@ this is not the cause. If one gated test holds its reservation for most of the r
 **Headroom.** The single-process run is main-thread bound: its length is about the main actor's
 work. If it keeps growing, run Sync in `tests.yml` as hosted CI does (`scripts/test-shards --jobs 2`).
 
+#### Seen: `DocumentSurveyVerbsTests`' one-minute limits, 2026-12-11 — FIXED
+
+**Symptom.** A local single-process `swift test --package-path Modules/Sync`, at load ~50 with the
+display allowed to sleep: `aStopThatDoesNotLandInTimeLeavesTheRunReading`,
+`aCarriedPauseIsTakenByARefusedRun` and `aSaveOfAnotherFolderCarriesNoPause` red with "Time limit
+was exceeded: 60.000 seconds", failing after 83.0–83.5 s. Two of them also failed `report.isComplete`,
+presumably because the limit cancelled the run. Alone, the same tests pass in 1.6–3.3 s, and on hosted CI
+(`test-shards`) in 4.5–5.0 s. The run's other reds were the live-profile ground-truth walks
+(`walkStalled`), which stall when the display sleeps (see "The display fell asleep mid-batch, so a
+suite left the denominator"). `pmset -g log` showed no system sleep, so it is not "A run left going
+while the Mac slept".
+
+**Mechanism.** This mechanism's main actor, with a one-minute limit in place of the park budget's
+give-up. Both suites are `@MainActor`, and the single-process run keeps the main actor busy for about
+its first minute. Hundreds of unrelated tests finished within a second or two of these three: in the
+red run around 80–82 s, in the green rerun around 55–56 s. The **green** rerun (`caffeinate -d`, 5,840
+tests in 195 s) still had the three at 51.3–52.9 s, 7–9 s under the limit. The same run's
+`SourceDocumentReadingTests`, whose four tests also had one-minute limits, passed at 39.6–47.4 s
+green and at 66.2–78.8 s in the red run, where they passed over their limit. Why their limit did not
+fire was not traced. Either way, a one-minute limit measured the run, not the test. It is the shape
+of "A Setup folder walk finishes only near the end of the app suite, past a one-minute limit". What
+held the main actor in this run was not sampled.
+
+**Fix, 2026-12-11.** All eight one-minute limits in `DocumentSurveyVerbsTests` and
+`SourceDocumentReadingTests` are now two minutes. They are hang guards: each test's own waits are
+bounded (20 s per `waitUntil`, and 50 s for the stop test's held document), so a run that never ends
+still fails. `ParkBudgetTests.aReservationThatCanNeverBeServedGivesUpAndSaysSo` keeps its one minute:
+it took 18.1 s green and 29.1 s red. The landing run of this fix, single-process with `caffeinate -d`
+at load 3–12, passed 5,840 tests in 180 s, with the three tests at 52.2–53.8 s: the old limit's
+margin was 6 s even on a quiet machine.
+
+**Tell.** A `.timeLimit(.minutes(1))` red only in a single-process full run, at about the same
+duration as many unrelated tests in that run, and green alone in seconds. Look up the test's
+duration in a green full run before you suspect it: if that is already near the limit, the limit is
+the problem.
+
+### 68. A drill that reached the pane's first render was never revealed — FIXED in the fixture, trigger not known
+
+**Symptom.** `PaneColumnsScrollTests.testTheMountedStackAtRestIsLeftAlone` red on hosted CI at
+`PaneColumnsScrollTests.swift:207`, "the drill's reveal never reached the stack's far end (origin
+0.0, 256 passes)", after 111.99 s, in `test-shards` chunk 4/6: run 48920177841, `580450de4`,
+2026-12-11. The rerun of the job failed the same way ("origin 0.0, 240 passes", 106.6 s, chunk 4/6
+again). That commit's `Modules/FileExplorer` tree (`3815e0bd8`) is byte-identical to `296d24a19`'s,
+whose hosted run passed it at 65.2 s with the same chunk layout (4,251 tests, 820 in chunk 4, new
+with `296d24a19`). So it is not the commit. The next push, `507f287a2`, dealt the chunks anew
+(4,254 tests, 749 in chunk 4), and it passed there at 94.0 s. On earlier green hosted runs the test took 52–105 s,
+nearly all of it waiting for the chunk. The 25 hosted failures before this run do not include it.
+Chunk 4's 77 suites, run here as one process, passed (810 tests in 50 s; this test at 31.7 s).
+
+**Mechanism.** The mount drills by setting `browsePath`, and the stack reveals the new column from
+`.onChange(of: browsePath)`. That fires only for a change after the pane has rendered once. If the
+pane's first render already carries the drill, nothing reveals it: in this harness there is no row
+reveal and no scroll memory, the pane's other two reveal paths. Measured with a scratch test, three
+orderings of the same mount:
+- one `layoutIfNeeded`, then the drill (the fixture's order): revealed, origin 122, in 2 passes;
+- the host first laid out at zero width, then the drill, then the full width: revealed the same;
+- the drill set before the first render: document 630 pt wide, **origin 0.0 after 260 passes**,
+  never revealed. That is the CI message.
+
+The fixture assumed its one `window.layoutIfNeeded()` before the drill had rendered the pane. Why
+it had not on the hosted VM, twice in a row, was not found: it rendered every time here, idle or in
+chunk 4. "The machine decides the verdict — throttled CoreAnimation" is one candidate, if the hosting view waited for a
+display cycle that the loaded runner delayed. That is not shown.
+
+**What it is not.**
+- **Not a starved wait.** This is the test the 2026-10-30 fix in "Fixed pumps and fixed sleeps"
+  floored on passes, after hosted CI's first push run gave up at origin 0. 256 passes is five times
+  `LayoutPumpWait.pumpFloor`. By that mechanism's rule, a wait that gives up after that many
+  passes was disproved, not starved.
+- **Not both reveal attempts spent before the stack widened.** A too-early attempt is dropped, and
+  the second comes at `revealRetryDelay` (0.25 s). With the main thread held 0.3 s and 0.6 s right
+  after the drill's first layout, the document was already 630 pt wide and the reveal landed in 2
+  passes.
+- **Not a wheel hold.** A reveal defers while `isStackHeld`, but `WheelGestureTracker` lets a hold
+  lapse 0.1 s after the last scroll-wheel event, and chunk 4 sends none.
+
+**Fix, 2026-12-11.** `mountThreeColumns` waits, floored on passes, for the root column's list to
+mount before it drills, and requires it. A drill can then only come after a render without it. The
+hosted runs after this one are the check.
+
+**Tell.** "Never reached the far end" at origin 0 with a pass count well over 50. Under 50 passes it
+is the starved wait instead. In any mounted fixture, a state change meant to fire an `onChange`
+must come after a render that is known to have happened.
+
+**See.** `PaneColumnsScrollTests.mountThreeColumns()` in
+`Modules/FileExplorer/Tests/FileExplorer/PaneColumnsScrollTests.swift`.

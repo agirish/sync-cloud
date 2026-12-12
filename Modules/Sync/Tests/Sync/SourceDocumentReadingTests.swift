@@ -76,7 +76,7 @@ import Testing
 
     /// The reading lands in the source's own survey: its memory, its entry dated, To File and Ask
     /// Claude using it, and the active profile's memory untouched.
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(2)))
     func readingASourceLearnsIntoItsOwnSurvey() async throws {
         let x = try await Self.learned()
         defer { try? FileManager.default.removeItem(at: x.f.base) }
@@ -118,7 +118,7 @@ import Testing
     }
 
     /// The primary survey's reading still never downloads: a cloud-only document is left unread.
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(2)))
     func thePrimarySurveysReadingNeverFetches() async throws {
         let (manager, docs, _, _, root) = try FilingResurveyTests.makeTree()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -141,7 +141,7 @@ import Testing
 
     /// Learning the folders again keeps what was read, carried to the new survey, minus the
     /// folders that are gone.
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(2)))
     func learningAgainKeepsWhatWasRead() async throws {
         let x = try await Self.learned()
         defer { try? FileManager.default.removeItem(at: x.f.base) }
@@ -211,7 +211,7 @@ import Testing
     }
 
     /// Forgetting a read survey forgets the reading with it.
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(2)))
     func forgettingDropsTheReading() async throws {
         let x = try await Self.learned()
         defer { try? FileManager.default.removeItem(at: x.f.base) }

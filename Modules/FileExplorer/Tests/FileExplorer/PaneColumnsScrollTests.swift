@@ -72,12 +72,17 @@ import Sync
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled],
                               backing: .buffered, defer: false)
         window.contentView = host
-        window.layoutIfNeeded()
+        let lists = { PaneRowRevealTests.scrollViews(window.contentView!).filter { $0.documentView is NSTableView } }
+        // The root column first: the drill is revealed by `.onChange(of: browsePath)`, which fires
+        // only once the pane has rendered without it. Drilled before that first render, the stack
+        // stays at origin 0 however long the reveal is waited for (`docs/flaky-tests.md`, "A drill
+        // that reached the pane's first render was never revealed").
+        let rooted = await LayoutPumpWait.pump(window, upTo: 10) { lists().count == 1 }
+        try #require(rooted.held, "the root column never mounted before the drill, after \(rooted.pumps) passes")
 
         box.browsePath = PaneBrowsePath(components: ["a2", "b3"])
         // Bounded: until three lists are up and the drill's reveal has reached the stack's far end.
         // Only the lists are required; the tests that need the reveal wait for it themselves.
-        let lists = { PaneRowRevealTests.scrollViews(window.contentView!).filter { $0.documentView is NSTableView } }
         let settled = await LayoutPumpWait.pump(window, upTo: 10) {
             guard lists().count == 3,
                   let stack = PaneRowRevealTests.scrollViews(window.contentView!)
