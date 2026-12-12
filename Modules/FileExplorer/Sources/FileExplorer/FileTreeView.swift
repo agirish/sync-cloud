@@ -1675,6 +1675,12 @@ struct FileContextMenu: View {
 
             compareItems(node: node, selectedNodes: selectedNodes)
 
+            // Share… (RD75) in a section of its own above Move to Trash…, as Finder has it.
+            if ShareOffer.offers(selectedNodes, delegate: delegate) {
+                Divider()
+                ShareMenuItem(nodes: selectedNodes, enabled: !ShareOffer.waitsForDownload(selectedNodes))
+            }
+
             Divider()
             
             // Ellipsis, as File ▸ Move Selection to Trash… has it: it asks first whenever "Confirm

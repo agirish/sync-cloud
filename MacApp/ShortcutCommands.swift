@@ -131,6 +131,14 @@ struct PaneRowVerbs {
     /// by `lockingWrites`.
     var compress: TitledVerb? = nil
     var expand: TitledVerb? = nil
+    /// File ▸ Share… (SE): the selection and whether it is greyed, or `nil` with no selection.
+    /// Kept by `lockingWrites`: it writes nothing.
+    var share: SelectionShare? = nil
+
+    struct SelectionShare {
+        let nodes: [FileNode]
+        let enabled: Bool
+    }
 
     struct TitledVerb {
         let title: String
@@ -144,7 +152,7 @@ struct PaneRowVerbs {
         PaneRowVerbs(openInNewTab: openInNewTab, quickLook: quickLook, openInEditor: openInEditor,
                      download: download, revealInFinder: revealInFinder, rename: nil,
                      chooseDestination: nil, ignore: ignore, pdfTools: nil, saveAsPDF: nil,
-                     open: open)
+                     open: open, share: share)
     }
 
     /// Open and Open With ▸ over the selection, which write nothing and so stay live in a run.
@@ -1809,7 +1817,10 @@ extension ContentView {
                                           action: {
                                               let now = activeSelectionNodes
                                               if now.count == 1, FileSyncManager.isExpandableArchive(now[0]) { delegate.handleExpand(now[0]) }
-                                          }) : nil)
+                                          }) : nil,
+            // The row menu's own gate (`ShareOffer`). `ShareLink` takes its items when drawn.
+            share: ShareOffer.offers(selection, delegate: delegate)
+                ? PaneRowVerbs.SelectionShare(nodes: selection, enabled: !ShareOffer.waitsForDownload(selection)) : nil)
     }
 
     /// File ▸ Organize's verbs, over the active pane's selection.
@@ -2746,6 +2757,13 @@ struct PaneRowVerbCommands: View {
         .disabled(verbs?.newFolderWithSelection == nil)
         Button(verbs?.ignore?.title ?? "Ignore in Comparison") { verbs?.ignore?.run() }
             .disabled(verbs?.ignore == nil)
+        Divider()
+        // Share… (SE), as the row menu draws it.
+        if let share = verbs?.share {
+            ShareMenuItem(nodes: share.nodes, enabled: share.enabled)
+        } else {
+            Button(ShareOffer.title) {}.disabled(true)
+        }
     }
 }
 

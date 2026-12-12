@@ -159,6 +159,10 @@ public protocol FileActionDelegate: Sendable {
     /// Expand (SD): a .zip's content beside it, one ⌘Z.
     func handleExpand(_ node: FileNode)
 
+    /// Whether this host offers Share… (RD75). It writes nothing, so it needs no handler; a
+    /// conformer that draws no file pane says no.
+    var canShare: Bool { get }
+
     /// Whether this host can open a folder in a new tab. Gated like the doors above: a conformer
     /// with no pane strip behind it draws nothing rather than a no-op.
     var canOpenInNewTab: Bool { get }
@@ -380,6 +384,7 @@ extension FileActionDelegate {
     public var canArchive: Bool { false }
     public func handleCompress(_ nodes: [FileNode]) {}
     public func handleExpand(_ node: FileNode) {}
+    public var canShare: Bool { false }
     public var canOpenInApps: Bool { false }
     public func handleOpenInApps(_ nodes: [FileNode], with app: URL?) {}
     public func handleOpenWithOtherApp(_ nodes: [FileNode]) {}

@@ -16956,3 +16956,8 @@ take.
 2026-12-11 (v7.3, RD74). New verbs, not a defect: Compress zips the selection beside it as Finder
 does (`ditto`, "Archive.zip" for several), and Expand unzips a .zip beside it; one ⌘Z trashes what
 either made, unless it changed since.
+
+## Share… — main only, not owed
+
+2026-12-11 (v7.3, RD75). A new verb, not a defect: Share… in the row menu and File ▸ opens the
+Mac's share sheet for the selection.
