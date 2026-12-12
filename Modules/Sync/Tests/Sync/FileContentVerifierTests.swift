@@ -163,12 +163,14 @@ import CryptoKit
         let path: String
         let rightIsChecking = DispatchSemaphore(value: 0)
         private let timedOut = LockedBox(false)
+        private let test = GateExpiryEvidence.currentTest
         var releasedByTimeout: Bool { timedOut.withLock { $0 } }
 
         init(path: String) { self.path = path; super.init() }
 
         override func attributesOfItem(atPath p: String) throws -> [FileAttributeKey: Any] {
             if p == path, rightIsChecking.wait(timeout: .now() + 10) == .timedOut {
+                GateExpiryEvidence.capture("LeftStatGate", test: test)
                 timedOut.withLock { $0 = true }
             }
             return try super.attributesOfItem(atPath: p)

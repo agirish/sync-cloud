@@ -202,6 +202,7 @@ import EventsTestSupport
         // In a box rather than stored vars: `FileManager` already conforms to `Sendable`, so the
         // compiler rejects mutable stored properties on a subclass.
         private let state = LockedBox((gated: false, timedOut: false))
+        private let test = GateExpiryEvidence.currentTest
 
         init(targetPath: String, trash: ScratchTrash) {
             self.targetPath = targetPath
@@ -223,6 +224,7 @@ import EventsTestSupport
                     // Turns as well as seconds, as in `FirstStatGate`: the release waits on a
                     // 600 ms grace loop of main-actor sleeps.
                     if !release.wait(until: TurnDeadline(seconds: 10, turns: parkTurnFloor)) {
+                        GateExpiryEvidence.capture("DestinationStatGate", test: test)
                         state.withLock { $0.timedOut = true }
                     }
                 }

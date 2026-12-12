@@ -1544,6 +1544,11 @@ grep -cE 'ParkGate.park|gateIfFirst' /tmp/s.txt        # how many are parked rig
 grep -B99 'ParkGate.park' /tmp/s.txt | grep -c cooperative   # …and how many hold a pool thread
 ```
 
+**An expired gate prints its own evidence**, a `sample` and a `swift-inspect dump-concurrency`
+taken before the gate lets go, between `=== gate expiry evidence` lines in the test's output. How to
+read it is under "Seen: `ScanSupersedenceTests` and `ProgressAccountingTests`, red 3 of 3 at one
+commit, 2026-12-11", below.
+
 **Diagnosing it.** Before reading any diff, run the suite twice more, and run it once from a clean
 checkout of the line's tip — the primary checkout is already sitting there:
 
@@ -1789,13 +1794,53 @@ non-parking suites each, and none of the red chunk's 15 blocks a thread (checked
 waits, sleeps and run-loop spins).
 
 **Not reproduced locally.** The red chunk's exact filter, run twice under
-`SYNC_TESTS_POOL_WIDTH=3`, passed in 13 s both times. On CI the chunk also runs beside another
-(`--jobs 2` on 3 vCPUs), which this does not model.
+`SYNC_TESTS_POOL_WIDTH=3`, passed in 13 s both times. Nor the whole run as CI deals it:
+`38b62f4f4` with the capture below, `SYNCCLOUD_SKIP_MACHINE_PINNED=all SYNC_TESTS_POOL_WIDTH=3
+scripts/test-shards --jobs 2 Modules/Sync`, went green, all 8 chunks in 71 s, chunk 6 in 12 s.
+The pool was narrowed, but the two processes still shared ten cores, not three vCPUs.
 
-**Open.** What held the main actor or the last pool thread past the gate's bound is not known. The
-next sighting should capture it: a gate that expires is the moment to `sample` the test process (or
-`swift-inspect dump-concurrency`), which `test-shards` does only for a chunk past its 20-minute stall.
-A rerun of the same commit is no evidence here; the same dealing fails the same way.
+The gate gave up at ~303 s, its wall-clock ceiling (thirty times its 10 s), not at its 500 turns:
+the turn probe needs a pool thread and the main actor, so one of the two was held for the whole
+five minutes.
+
+**Open.** What held the main actor or the last pool thread past the gate's bound is not known. A
+rerun of the same commit is no evidence here; the same dealing fails the same way.
+
+**The next sighting captures it.** Since 2026-12-11 every gate that records an expiry takes
+`GateExpiryEvidence` (`Modules/Sync/Tests/Sync/GateExpiryEvidence.swift`) on its own thread before
+it lets go: a 2 s `sample` of every thread, then `swift-inspect dump-concurrency`. That covers
+`ParkGate`, `FirstStatGate`, `awaitSignal`, and the suites' own gates that keep a
+`releasedByTimeout`-style flag. It has to happen there. Once the gate returns, the thread it held
+is back, the hold clears (here, the 15 `UnansweredListingTests` finished within seconds), and a
+`sample` taken after the failure is printed finds nothing. It runs once per process. A later
+expiry prints one `=== gate expiry (no evidence: …)` line, because it is aftermath. The output goes
+to stderr, so `test-shards` prints it inside the red chunk's log group. A copy is kept in
+`$TMPDIR/SyncTests-gate-expiry-<pid>.txt`.
+
+How to read it, in the CI log of the red chunk:
+
+1. **The header,** `=== gate expiry evidence, pid …: <gate>, in <test id>, gave up after X s and N
+   scheduler turns`, then the pool width, the park budget and `uptime`. A few turns at ~300 s means
+   the pool or the main actor was held throughout. Hundreds of turns means both were turning, so the
+   release itself never came: look at the test's own task.
+2. **`sample`'s call graph.** Find the thread in `ParkGate.park` → `GateExpiryEvidence.capture`
+   (or the gate named in the header): that one is the gate's own. Then read every other
+   `com.apple.root.*.cooperative` thread. On a runner there are three, so the other two are the
+   answer: a test in a synchronous loop, a semaphore, a `usleep`. Then read `Thread_… com.apple.main-thread`.
+   Main parked in `mach_msg` means idle. A stack in test or product code means the main actor was
+   held, and that frame is the holder.
+3. **`swift-inspect`'s `TASKS`.** Each test is a `groupChildTask` whose async backtrace names it,
+   and its `resume function` is what it awaits. The gated test is usually waiting on `awaitSignal`
+   or a `waitUntil`. `THREADS` maps each pool thread to the task running on it, which names a
+   holder that `sample` shows only as anonymous frames. `ACTORS` with jobs queued on a `state=running`
+   actor is a held actor.
+
+Reproduced without CI, 2026-12-11, with a scratch test that parked a `ParkGate` from
+`Task.detached` and never released it (not committed). Its evidence named the test, showed the
+parked `com.apple.root.default-qos.cooperative` thread inside `ParkGate.park` →
+`GateExpiryEvidence.capture`, and mapped that thread to its task under `THREADS`. It added ~7 s
+to the failing test at load 51. `ParkBudgetTests.aParkThatIsNeverReleasedRecordsItsTimeout` pins
+that the hook runs once, before the park lets go, and names the test that built the gate.
 
 #### Seen: `ScanShownTests.aScanStillRunningWhenTheWaitEndsIsShownUntilItEnds`, 2026-11-02
 

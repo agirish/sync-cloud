@@ -241,6 +241,7 @@ final class ScriptedObservedCopy: ForwardingFileManaging<MockFileManager>, @unch
     private let script: Script
     private let progressBox = LockedBox<Progress?>(nil)
     private let gaveUpBox = LockedBox(false)
+    private let test = GateExpiryEvidence.currentTest
 
     /// True if `.pressCancel` stopped waiting for `installProgress` and copied the file uncancelled,
     /// so "Cancel was never pressed" doesn't read like "Cancel did nothing".
@@ -262,7 +263,10 @@ final class ScriptedObservedCopy: ForwardingFileManaging<MockFileManager>, @unch
             // real-time window" in `docs/flaky-tests.md`).
             let deadline = TurnDeadline(seconds: 30, turns: parkTurnFloor)
             while progressBox.withLock({ $0 }) == nil, !deadline.hasPassed { Thread.sleep(forTimeInterval: 0.005) }
-            if progressBox.withLock({ $0 }) == nil { gaveUpBox.withLock { $0 = true } }
+            if progressBox.withLock({ $0 }) == nil {
+                GateExpiryEvidence.capture("ScriptedObservedCopy's wait for its Progress", test: test, spent: deadline.spent)
+                gaveUpBox.withLock { $0 = true }
+            }
             progressBox.withLock { $0 }?.cancel()
             guard observer.shouldContinue() else { throw CocoaError(.userCancelled) }
             try inner.copyItem(at: s, to: d)

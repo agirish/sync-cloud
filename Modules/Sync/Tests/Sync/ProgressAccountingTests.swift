@@ -17,6 +17,7 @@ import Combine
         var trashGate: DispatchSemaphore?
         private let timeoutLock = NSLock()
         private var timedOut = false
+        private let test = GateExpiryEvidence.currentTest
 
         /// True if a gated call gave up waiting instead of being signalled. A timed-out call resumes
         /// by itself and the assertions would read as though the test had held it, so tests
@@ -29,6 +30,7 @@ import Combine
         private func park(_ gate: DispatchSemaphore?) {
             guard let gate else { return }
             if gate.wait(timeout: .now() + 10) == .timedOut {
+                GateExpiryEvidence.capture("GatedFileManager.park", test: test)
                 timeoutLock.lock(); timedOut = true; timeoutLock.unlock()
             }
         }

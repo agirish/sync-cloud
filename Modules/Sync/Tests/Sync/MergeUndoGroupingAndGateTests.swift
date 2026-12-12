@@ -51,6 +51,7 @@ import Events
         let levelDuringTrash = LockedBox<Int?>(nil)
         /// True if the rendezvous gave up instead of being signalled by its observation.
         let rendezvousExpired = LockedBox<Bool>(false)
+        private let test = GateExpiryEvidence.currentTest
         private let sampled = DispatchSemaphore(value: 0)
 
         override func trashItem(at url: URL, resultingItemURL: AutoreleasingUnsafeMutablePointer<NSURL?>?) throws {
@@ -66,6 +67,7 @@ import Events
                 sampled.signal()
             }
             if sampled.wait(timeout: .now() + 10) == .timedOut {
+                GateExpiryEvidence.capture("SamplerObservedTrash", test: test)
                 rendezvousExpired.withLock { $0 = true }
             }
             try trash.trashItem(at: url, resultingItemURL: resultingItemURL)

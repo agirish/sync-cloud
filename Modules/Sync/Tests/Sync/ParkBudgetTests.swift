@@ -43,15 +43,27 @@ import Testing
     }
 
     /// The bound expires, and that is recorded too. Fails if the assignment behind
-    /// `releasedByTimeout` is deleted, which every consumer's `#require` would miss.
+    /// `releasedByTimeout` is deleted, which every consumer's `#require` would miss. The expiry
+    /// hook runs too, once, naming this test, before the park lets go; replaced here so a
+    /// deliberate expiry costs no `sample` (``GateExpiryEvidence``).
     @Test func aParkThatIsNeverReleasedRecordsItsTimeout() async {
-        let gate = ParkGate()
+        let expiries = LockedBox<[(test: String?, stillParked: Bool)]>([])
+        let parked = LockedBox<ParkGate?>(nil)
+        let gate = ParkGate { test, _ in
+            expiries.withLock { $0.append((test, parked.withLock { $0 }?.isParked ?? false)) }
+        }
+        parked.withLock { $0 = gate }
         DispatchQueue(label: "ParkBudgetTests.park").async { gate.park(timeout: 0.2, turns: 0) }
         await awaitSignal(gate.entered, timeout: 5, "the park never engaged")
         // Deliberately never signalled.
         await waitForCondition("the parked call gives up") { !gate.isParked }
         #expect(gate.releasedByTimeout, "a park that reached its bound must record the expiry")
         #expect(gate.didPark)
+        let seen = expiries.withLock { $0 }
+        #expect(seen.count == 1, "the expiry hook ran \(seen.count) times")
+        #expect(seen.first?.stillParked == true, "the evidence must be taken before the park lets go")
+        #expect(seen.first?.test?.contains("aParkThatIsNeverReleasedRecordsItsTimeout") == true,
+                "the hook must name the test that built the gate, not \(String(describing: seen.first?.test))")
     }
 
     /// A gate that never parks never signals `entered`, which is what makes a disengaged gate
@@ -218,9 +230,9 @@ import Testing
             // nor GCD's global one, which does not overcommit and can start a block seconds late in
             // a package run. The two parks are the gates' own; their tests declare them.
             "TestSupport.swift": [
-                "cont.resume(returning: semaphore.wait(until: deadline))",
-                "let expired = !release.wait(until: TurnDeadline(seconds: timeout, turns: turns))",   // ParkGate.park
-                "if !release.wait(until: TurnDeadline(seconds: 10, turns: parkTurnFloor)) {",         // FirstStatGate
+                "let signalled = semaphore.wait(until: deadline)",    // awaitSignal
+                "let expired = !release.wait(until: deadline)",       // ParkGate.park
+                "if !release.wait(until: deadline) {",                // FirstStatGate
                 "if self.wait(timeout: .now() + 0.05) == .success { return true }",   // wait(until:)'s slice
                 // SYNC_TESTS_POOL_WIDTH's hold: a pool thread kept from the run on purpose, so the
                 // pool is as narrow as a hosted runner's. Never reached without that variable.

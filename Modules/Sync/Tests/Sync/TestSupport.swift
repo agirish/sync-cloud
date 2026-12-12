@@ -22,9 +22,14 @@ func awaitSignal(
     // writer's deadline"). A late start never cut the wait short, since the semaphore is tried
     // first, but the test and the park reservation it holds waited for the pool too: 15 s for a
     // signal already in, with 64 blocks sleeping there.
+    let test = GateExpiryEvidence.currentTest
     let arrived = await withCheckedContinuation { cont in
         DispatchQueue(label: "awaitSignal").async {
-            cont.resume(returning: semaphore.wait(until: deadline))
+            let signalled = semaphore.wait(until: deadline)
+            if !signalled {
+                GateExpiryEvidence.capture("awaitSignal (\(what.rawValue))", test: test, spent: deadline.spent)
+            }
+            cont.resume(returning: signalled)
         }
     }
     #expect(arrived, "\(what.rawValue) — \(deadline.spent)", sourceLocation: sourceLocation)
@@ -128,7 +133,7 @@ extension DispatchSemaphore {
 /// let the parked call resume on its own and the test assert against a state it never held. Every
 /// user must `try #require(!gate.releasedByTimeout)` once the work under test has finished.
 /// `FirstStatGate` carries the same flag; use this wherever a gate isn't also a `FileManaging`
-/// stand-in.
+/// stand-in. An expiry also leaves ``GateExpiryEvidence`` of what held the release up.
 public final class ParkGate: @unchecked Sendable {
     public let entered = DispatchSemaphore(value: 0)
     public let release = DispatchSemaphore(value: 0)
@@ -136,8 +141,16 @@ public final class ParkGate: @unchecked Sendable {
     private var timedOut = false
     private var parked = false
     private var everParked = false
+    private let test = GateExpiryEvidence.currentTest
+    private let onExpiry: @Sendable (_ test: String?, _ spent: String) -> Void
 
-    public init() {}
+    /// `onExpiry` runs on the parked thread when the bound runs out, before the park lets go.
+    /// Replaced only by `ParkBudgetTests`, whose expiry is deliberate.
+    init(onExpiry: @escaping @Sendable (_ test: String?, _ spent: String) -> Void = {
+        GateExpiryEvidence.capture("ParkGate.park", test: $0, spent: $1)
+    }) {
+        self.onExpiry = onExpiry
+    }
 
     /// True if the parked call gave up waiting instead of being released.
     public var releasedByTimeout: Bool {
@@ -172,7 +185,9 @@ public final class ParkGate: @unchecked Sendable {
     public func park(timeout: TimeInterval = 10, turns: Int = parkTurnFloor) {
         lock.lock(); parked = true; everParked = true; lock.unlock()
         entered.signal()
-        let expired = !release.wait(until: TurnDeadline(seconds: timeout, turns: turns))
+        let deadline = TurnDeadline(seconds: timeout, turns: turns)
+        let expired = !release.wait(until: deadline)
+        if expired { onExpiry(test, deadline.spent) }
         lock.lock(); parked = false; if expired { timedOut = true }; lock.unlock()
     }
 }
@@ -503,6 +518,7 @@ final class FirstStatGate<Inner: FileManaging>: ForwardingFileManaging<Inner>, @
     private let lock = NSLock()
     private var gated = false
     private var timedOut = false
+    private let test = GateExpiryEvidence.currentTest
 
     init(inner: Inner, gatesDirectoryProbe: Bool = true) {
         self.gatesDirectoryProbe = gatesDirectoryProbe
@@ -525,7 +541,9 @@ final class FirstStatGate<Inner: FileManaging>: ForwardingFileManaging<Inner>, @
         // In scheduler turns as well as seconds: a release can come after a `waitUntil`, which a
         // loaded runner paces in turns (`docs/flaky-tests.md`, "A park's bound counted seconds
         // while its release waited for scheduler turns").
-        if !release.wait(until: TurnDeadline(seconds: 10, turns: parkTurnFloor)) {
+        let deadline = TurnDeadline(seconds: 10, turns: parkTurnFloor)
+        if !release.wait(until: deadline) {
+            GateExpiryEvidence.capture("FirstStatGate", test: test, spent: deadline.spent)
             lock.lock(); timedOut = true; lock.unlock()
         }
     }

@@ -43,7 +43,11 @@ import Events
             return timedOut
         }
 
-        private func recordTimeout() { lock.lock(); timedOut = true; lock.unlock() }
+        private let test = GateExpiryEvidence.currentTest
+        private func recordTimeout() {
+            GateExpiryEvidence.capture("BarrierCancelGate", test: test)
+            lock.lock(); timedOut = true; lock.unlock()
+        }
 
         init(inner: MockFileManager, width: Int) { self.width = width; super.init(inner: inner) }
 

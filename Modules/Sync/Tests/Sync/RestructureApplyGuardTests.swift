@@ -338,6 +338,7 @@ import Testing
         private var tripped = false
         private var armed = true
         private var timedOut = false
+        private let test = GateExpiryEvidence.currentTest
 
         init() { super.init(inner: .default) }
 
@@ -370,6 +371,7 @@ import Testing
             guard fire else { return }
             entered.signal()
             if !release.wait(until: TurnDeadline(seconds: 10, turns: parkTurnFloor)) {
+                GateExpiryEvidence.capture("GateFileManager.gate", test: test)
                 lock.lock(); timedOut = true; lock.unlock()
             }
         }

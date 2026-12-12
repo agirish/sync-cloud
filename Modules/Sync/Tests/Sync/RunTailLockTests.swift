@@ -44,6 +44,7 @@ import EventsTestSupport
         let read = LockedBox<(@MainActor () -> Sample?)?>(nil)
         let samples = LockedBox<[Sample?]>([])
         let rendezvousExpired = LockedBox<Bool>(false)
+        private let test = GateExpiryEvidence.currentTest
         let trashedAt = LockedBox<Date?>(nil)
 
         init(trash: ScratchTrash, watched: String, armedFromStart: Bool, trashReportsNoLocation: Bool = false) {
@@ -77,6 +78,7 @@ import EventsTestSupport
                     done.signal()
                 }
                 if done.wait(timeout: .now() + 10) == .timedOut {
+                    GateExpiryEvidence.capture("TailSampler", test: test)
                     rendezvousExpired.withLock { $0 = true }
                 }
             }
