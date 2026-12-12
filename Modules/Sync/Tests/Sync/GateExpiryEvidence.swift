@@ -16,8 +16,30 @@ import Testing
 /// Once per process: the first expiry is the hold; later ones are its aftermath, and each costs
 /// the run a few seconds. Those get one line each. Under `test-shards` the stderr lands in the
 /// chunk's output, which a red chunk prints whole, so a CI log carries it.
+///
+/// A park its test left behind (never released, or the test failed before releasing it) runs out
+/// after the test has ended, in a run that may be green. That expiry holds up nothing, so it gets
+/// one line and no evidence, and the one capture is kept for a gate whose test is still waiting.
+/// `ParksThreads` records which gated tests are running; every gate's test declares it.
 enum GateExpiryEvidence {
     private static let taken = LockedBox(false)
+    /// Gated tests by id: how many of their cases are running now. Present once one has begun.
+    private static let gatedTests = LockedBox<[String: Int]>([:])
+
+    static func testBegan(_ id: String) { gatedTests.withLock { $0[id, default: 0] += 1 } }
+    static func testEnded(_ id: String) { gatedTests.withLock { $0[id, default: 1] -= 1 } }
+
+    /// True only for a test that `ParksThreads` saw begin and has seen end, every case of it. A
+    /// test it never saw (no trait, or no test at all) is not known to have ended.
+    static func isRunning(_ test: String?) -> Bool {
+        guard let test else { return false }
+        return gatedTests.withLock { ($0[test] ?? 0) > 0 }
+    }
+
+    static func hasEnded(_ test: String?) -> Bool {
+        guard let test else { return false }
+        return gatedTests.withLock { $0[test].map { $0 <= 0 } ?? false }
+    }
 
     /// The running test's id, for a gate to keep when it is built: the thread a gate parks on is a
     /// detached one, which carries no `Test.current`.
@@ -27,6 +49,11 @@ enum GateExpiryEvidence {
     /// machine, and each tool is stopped after 60 s.
     static func capture(_ gate: String, test: String? = nil, spent: String? = nil) {
         let what = [gate, test.map { "in \($0)" }, spent].compactMap { $0 }.joined(separator: ", ")
+        if hasEnded(test) {
+            FileHandle.standardError.write(Data(
+                "=== gate expiry after its test had ended (a park left behind; no evidence): \(what)\n".utf8))
+            return
+        }
         guard taken.withLock({ value -> Bool in defer { value = true }; return !value }) else {
             FileHandle.standardError.write(Data(
                 "=== gate expiry (no evidence: taken for an earlier expiry in this process): \(what)\n".utf8))

@@ -329,6 +329,10 @@ struct ParksThreads: SuiteTrait, TestTrait, TestScoping {
                       performing function: @Sendable () async throws -> Void) async throws {
         // The suite-level invocation wraps the whole suite; only the per-test one should reserve.
         guard testCase != nil else { return try await function() }
+        // So a park this test leaves behind is known for one when it runs out (`GateExpiryEvidence`).
+        let id = "\(test.id)"
+        GateExpiryEvidence.testBegan(id)
+        defer { GateExpiryEvidence.testEnded(id) }
         await ParkThreadBudget.shared.reserve(threads)
         do {
             try await function()

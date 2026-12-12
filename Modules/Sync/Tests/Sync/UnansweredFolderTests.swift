@@ -324,6 +324,9 @@ import Testing
         for folder in [stuck, other] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
 
         let gate = ParkGate()
+        // Both reads stay parked to the end; let them go then, rather than leave two parks to run
+        // out after the test, in whatever test is running then.
+        defer { gate.release.signal(); gate.release.signal() }
         let reads = FileSyncManager.DatalessFolderReads(deadline: .milliseconds(100))
         #expect(await reads.read(stuck.path) { gate.park(timeout: 30); return 1 } == nil)
         #expect(await reads.read(other.path) { gate.park(timeout: 30); return 2 } == nil)

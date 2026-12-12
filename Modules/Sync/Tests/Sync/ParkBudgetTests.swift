@@ -66,6 +66,25 @@ import Testing
                 "the hook must name the test that built the gate, not \(String(describing: seen.first?.test))")
     }
 
+    /// A park its test left behind runs out after the test has ended, in a run that may be green,
+    /// and must not spend the process's one capture (`GateExpiryEvidence`). The trait records the
+    /// running test, and a gate's expiry after its test has ended returns at once: a capture would
+    /// take at least `sample`'s 2 s.
+    @Test(.parksAThread) func aParkLeftBehindByAnEndedTestTakesNoEvidence() {
+        #expect(GateExpiryEvidence.isRunning(GateExpiryEvidence.currentTest),
+                "`.parksAThread` did not record this test as running")
+        #expect(!GateExpiryEvidence.hasEnded(GateExpiryEvidence.currentTest))
+        #expect(!GateExpiryEvidence.hasEnded("never-seen-\(UUID())"), "an unknown test counted as ended")
+
+        let ended = "ended-\(UUID())"
+        GateExpiryEvidence.testBegan(ended)
+        GateExpiryEvidence.testEnded(ended)
+        #expect(GateExpiryEvidence.hasEnded(ended))
+        let start = ContinuousClock.now
+        GateExpiryEvidence.capture("ParkBudgetTests' left-behind park", test: ended)
+        #expect(ContinuousClock.now - start < .seconds(1), "a left-behind park's expiry took evidence")
+    }
+
     /// A gate that never parks never signals `entered`, which is what makes a disengaged gate
     /// detectable: `releasedByTimeout` is false then too, so the consumer's `awaitSignal` on
     /// `entered` is the assertion that fails.
