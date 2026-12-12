@@ -183,4 +183,23 @@ import AppKit
                 "Activity's Events is not told when a run is going")
         #expect(app.contains("RunUndoGate.shared.install()"))
     }
+
+    /// An Ask Claude PDF card's Undo trashes files, so it waits out a reorganization's landing,
+    /// as every Sync undo handler does (`UndoReplayLandingGuardScanTests`): Edit ▸ Undo through
+    /// the shared guard, the card's button by reading the landing flag before it drops its step. The landing flag has
+    /// no setter outside Sync, so the wiring is read from source.
+    @Test func thePDFCardsUndoWaitsOutALanding() throws {
+        let pdf = sourceCodeOnly(try repoFile("MacApp/ContentView+AskClaudePDF.swift"))
+        let register = try #require(pdf.range(of: "func askClaudePDFRegisterUndo("))
+        let menuGuard = try #require(pdf.range(of: "guard !syncManager.undoReplayBlockedByLanding(title) else { return }"),
+                                     "Edit ▸ Undo of a PDF card runs while a reorganization lands")
+        let menuCall = try #require(pdf.range(of: "askClaudePDFUndo(target.card, fromMenu: true)"))
+        #expect(register.lowerBound < menuGuard.lowerBound && menuGuard.lowerBound < menuCall.lowerBound)
+        let undo = try #require(pdf.range(of: "func askClaudePDFUndo("))
+        let buttonGuard = try #require(pdf.range(of: "if !fromMenu, syncManager.restructureLandingInProgress {"),
+                                       "the card's Undo runs while a reorganization lands")
+        let stepTaken = try #require(pdf.range(of: "askClaudeChat.pdfUndoSteps.removeValue(forKey: id)", range: undo.upperBound..<pdf.endIndex))
+        #expect(undo.lowerBound < buttonGuard.lowerBound && buttonGuard.lowerBound < stepTaken.lowerBound,
+                "the refusal comes after the step is dropped, so the card stops offering Undo")
+    }
 }

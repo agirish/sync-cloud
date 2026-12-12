@@ -605,7 +605,12 @@ struct AskClaudePDFCards {
         let target = AskClaudePDFUndoTarget(card: id)
         askClaudeChat.pdfUndoSteps[id] = (target, undo)
         undo.registerUndo(withTarget: target) { target in
-            MainActor.assumeIsolated { askClaudePDFUndo(target.card, fromMenu: true) }
+            MainActor.assumeIsolated {
+                // A landing moves files under the panes: no Trash beside it. The card's own Undo
+                // stays offered for after it (its step is still held).
+                guard !syncManager.undoReplayBlockedByLanding(title) else { return }
+                askClaudePDFUndo(target.card, fromMenu: true)
+            }
         }
         undo.setActionName(title)
     }
@@ -622,6 +627,12 @@ struct AskClaudePDFCards {
     /// wrote it and not open in Edit. **Never a delete:** a file with no Trash to go to stays.
     func askClaudePDFUndo(_ id: UUID, fromMenu: Bool) {
         guard let card = askClaudeChat.pdfCard(id), card.state == .done || card.state == .partlyDone else { return }
+        // The card's button, refused before its step is dropped, so Undo stays offered for after
+        // the landing (Edit ▸ Undo refuses in its own handler, `undoReplayBlockedByLanding`).
+        if !fromMenu, syncManager.restructureLandingInProgress {
+            syncManager.banner = .refusal("A reorganization is landing right now — Undo once it finishes.", log: .info)
+            return
+        }
         if let step = askClaudeChat.pdfUndoSteps.removeValue(forKey: id), !fromMenu {
             step.manager.removeAllActions(withTarget: step.target)
         }

@@ -41,7 +41,7 @@ extension FileSyncManager {
     ///
     /// A refused redo leaves an empty step of that name on the undo stack, since NSUndoManager
     /// keeps the group a redo opens even when nothing registers into it; its ⌘Z does nothing.
-    func undoReplayBlockedByLanding(_ actionName: String) -> Bool {
+    public func undoReplayBlockedByLanding(_ actionName: String) -> Bool {
         guard restructureLandingInProgress else { return false }
         guard !landingReplayRefusalNoted else { return true }
         landingReplayRefusalNoted = true
