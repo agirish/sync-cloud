@@ -16862,3 +16862,19 @@ for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s copyIntoNew=%s\n' $l \
 said why they failed only in the log; the row stayed with no reason. The folder's rows now lead
 with "Didn’t go through: …" until an answer for it goes through or its rows go. One-way sync exists
 only on `main` (measured with the writer's row above: every maintenance line `writer=0`).
+
+## Lens filing makes the picker's new folder — owed to v6.x, v5.x, v4.x
+
+2026-12-11. Choose a Folder… in the Lens, for a card or a group, let the picker make its New Folder
+before filing: a plain create, past ⌘Z, and left behind empty when the filing was refused. Both
+requests now pass `onCommitIntoNewFolder`, so the filing makes the folder (`newSegments`; for a group
+`applyFilingGroup(…, makesFolder: true)`): one ⌘Z takes back the files and the folder. v4.x–v6.x
+open the picker from the Lens too and make the folder up front, with no hook to hand it over
+(`onCommitIntoNewFolder` is main only); v3.x and v2.x open no picker from the Lens.
+
+```sh
+for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s hook=%s lensPicker=%s\n' $l \
+  "$(git show origin/$l:Modules/FileExplorer/Sources/FileExplorer/DestinationPicker.swift 2>/dev/null | grep -c 'onCommitIntoNewFolder')" \
+  "$(git show origin/$l:Modules/FileExplorer/Sources/FileExplorer/LensWorkspaceView.swift 2>/dev/null | grep -c 'PendingDestination(')"; done
+# measured 2026-12-11, before this landed: main hook=9 lensPicker=2; v6.x v5.x v4.x hook=0 lensPicker=1; v3.x v2.x hook=0 lensPicker=0
+```

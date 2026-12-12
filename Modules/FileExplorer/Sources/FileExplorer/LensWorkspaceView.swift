@@ -4848,13 +4848,20 @@ public struct LensWorkspaceView: View {
                     ?? ((providerName?.isEmpty == false) ? providerName! : "this provider"),
                 openAt: groupFolder(group)
             ),
-            onCommit: { destination in
-                filedThisSession = true
-                let teach = offersRemember(group) && (rememberAccountChoice[group.id] ?? true)
-                Task { await syncManager.applyFilingGroup(group, into: destination, teach: teach) }
-            },
-            onOther: { Self.runSystemFolderPanel(for: first.fileName, startingAt: groupFolder(group)) }
+            onCommit: { destination in fileGroup(group, into: destination) },
+            onOther: { Self.runSystemFolderPanel(for: first.fileName, startingAt: groupFolder(group)) },
+            // The picker's New Folder is made by the filing, not by the card first: one ⌘Z takes
+            // back the files and the folder, and a refused filing leaves no empty folder behind.
+            onCommitIntoNewFolder: { name, parent in
+                fileGroup(group, into: (parent as NSString).appendingPathComponent(name), makesFolder: true)
+            }
         ))
+    }
+
+    private func fileGroup(_ group: FilingCardGroup, into destination: String, makesFolder: Bool = false) {
+        filedThisSession = true
+        let teach = offersRemember(group) && (rememberAccountChoice[group.id] ?? true)
+        Task { await syncManager.applyFilingGroup(group, into: destination, makesFolder: makesFolder, teach: teach) }
     }
 
     private func filingSectionHeader(_ section: FilingCardSection) -> some View {
@@ -5189,16 +5196,23 @@ public struct LensWorkspaceView: View {
                 } ?? root
             ),
             onCommit: { destination in file(suggestion, into: destination) },
-            onOther: panel
+            onOther: panel,
+            // As for a group: the filing makes the picker's new folder, undoably.
+            onCommitIntoNewFolder: { name, parent in
+                file(suggestion, into: (parent as NSString).appendingPathComponent(name), newSegments: [name])
+            }
         ))
     }
 
     /// Files `suggestion` into `destination` and, when this overrode the suggested home and the
     /// filename has something distinctive to key on, offers to remember it. Shared by the picker
     /// and the system panel, so one path reaches the transfer whichever answered.
-    private func file(_ suggestion: FilingSuggestion, into destination: String) {
+    ///
+    /// `newSegments`: the folders below an existing one that the filing makes (the picker's New
+    /// Folder); empty, `destination` must already exist.
+    private func file(_ suggestion: FilingSuggestion, into destination: String, newSegments: [String] = []) {
         var dest = FilingDestination(path: destination, confidence: .high,
-                                     reasons: ["You chose this folder"], newSegments: [])
+                                     reasons: ["You chose this folder"], newSegments: newSegments)
         // The copies into the other accounts it names stay, except one into where it now goes.
         dest.alsoCopiesTo = (suggestion.best?.alsoCopiesTo ?? []).filter {
             !PathBoundary.contains(destination, under: $0.account.root)

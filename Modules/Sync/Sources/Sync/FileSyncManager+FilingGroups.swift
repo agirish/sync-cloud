@@ -10,29 +10,38 @@ extension FileSyncManager {
     /// and the banner says how many.
     /// Returns how many moved; the members that couldn't be filed are in ``filingGroupFailures``,
     /// which the lens shows as cards of their own.
+    ///
+    /// `makesFolder`: `folder` is one the picker offered to make (its New Folder). Filing makes it,
+    /// so it is in the same ⌘Z and is taken away again if the filing fails; without the flag a
+    /// chosen folder must already exist, and one gone since the pick is refused, not recreated.
     @discardableResult
-    public func applyFilingGroup(_ group: FilingCardGroup, into folder: String? = nil,
+    public func applyFilingGroup(_ group: FilingCardGroup, into folder: String? = nil, makesFolder: Bool = false,
                                  typed: FilingDestination? = nil, teach: Bool = false,
                                  fileOnce: Bool = false, exceptCopiesTo: Set<String> = []) async -> Int {
         // A folder he chose is checked as a typed one is: never the source, an inbox, or outside
         // the tree.
-        if let folder, let first = group.toFile.first,
-           case .failure(let refusal) = filingDestination(typed: folder, for: first) {
-            // Said as a choice, not something typed.
-            if case .outsideTree(let root) = refusal {
-                banner = .refusal("Choose a folder inside “\((root as NSString).lastPathComponent)”", log: .info)
-            } else {
-                banner = .refusal(refusal.sentence, log: .info)
+        var newSegments: [String] = []
+        if let folder, let first = group.toFile.first {
+            switch filingDestination(typed: folder, for: first) {
+            case .failure(let refusal):
+                // Said as a choice, not something typed.
+                if case .outsideTree(let root) = refusal {
+                    banner = .refusal("Choose a folder inside “\((root as NSString).lastPathComponent)”", log: .info)
+                } else {
+                    banner = .refusal(refusal.sentence, log: .info)
+                }
+                return 0
+            case .success(let checked):
+                if makesFolder { newSegments = checked.newSegments }
             }
-            return 0
         }
-        return await fileFilingGroup(group, into: folder, typed: typed, teach: teach, fileOnce: fileOnce,
-                                     exceptCopiesTo: exceptCopiesTo)
+        return await fileFilingGroup(group, into: folder, folderNewSegments: newSegments, typed: typed, teach: teach,
+                                     fileOnce: fileOnce, exceptCopiesTo: exceptCopiesTo)
     }
 
     /// ``applyFilingGroup(_:into:typed:teach:fileOnce:)``, with an account folder moved out of its
     /// archive just before (`moveOutOfArchiveThenFile`) undone in the same step.
-    func fileFilingGroup(_ group: FilingCardGroup, into folder: String? = nil,
+    func fileFilingGroup(_ group: FilingCardGroup, into folder: String? = nil, folderNewSegments: [String] = [],
                          typed: FilingDestination? = nil, teach: Bool = false, fileOnce: Bool = false,
                          exceptCopiesTo: Set<String> = [],
                          priorFolderMove: PriorFolderMove? = nil, holdsGuard: Bool = false) async -> Int {
@@ -54,7 +63,8 @@ extension FileSyncManager {
         let homes: [(FilingSuggestion, FilingDestination)] = group.toFile.compactMap { s in
             guard let own = s.best else { return nil }
             var dest = typed ?? folder.map {
-                FilingDestination(path: $0, confidence: .high, reasons: ["You chose this folder"], newSegments: [])
+                FilingDestination(path: $0, confidence: .high, reasons: ["You chose this folder"],
+                                  newSegments: folderNewSegments)
             } ?? own
             if dest.path != own.path || typed != nil {
                 dest.alsoCopiesTo = own.alsoCopiesTo.filter { !PathBoundary.contains(dest.path, under: $0.account.root) }
