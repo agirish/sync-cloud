@@ -63,7 +63,9 @@ enum GateExpiryEvidence {
         let file = FileManager.default.temporaryDirectory
             .appendingPathComponent("SyncTests-gate-expiry-\(pid).txt").path
         // Each tool's output goes to the file first and is printed whole after, so the two never
-        // interleave; a tool that fails says so in its place. The watchdog ends a tool that hangs.
+        // interleave; a tool that fails says so in its place. The watchdog ends a tool that hangs,
+        // writing nowhere: killing it leaves its `sleep` behind, which must not keep the test
+        // process's stdout and stderr open for a minute after the evidence is out.
         let script = #"""
             pid=$1; file=$2
             { echo "=== gate expiry evidence, pid $pid: $3"
@@ -71,7 +73,7 @@ enum GateExpiryEvidence {
             run() {
               echo "--- $*" >> "$file"
               "$@" >> "$file" 2>&1 & tool=$!
-              ( sleep 60; kill "$tool" 2>/dev/null ) & dog=$!
+              ( sleep 60; kill "$tool" ) >/dev/null 2>&1 & dog=$!
               wait "$tool" || echo "--- (exit $?)" >> "$file"
               kill "$dog" 2>/dev/null
             }
