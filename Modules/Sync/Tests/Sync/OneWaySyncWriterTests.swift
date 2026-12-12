@@ -146,6 +146,79 @@ import Testing
                                         isCloudOnly: { _ in true }) != nil)
     }
 
+    /// Stop gives up a copy's wait for its iCloud file to download, as it does a hash's: back
+    /// within moments with `CancellationError`, not at the 10-minute deadline, and nothing
+    /// written. A writer holding the file stands in for iCloud still downloading it.
+    @Test(.parksAThread) func stopGivesUpACopysWaitForItsDownload() throws {
+        let world = try OneWayDiskWorld()
+        defer { world.remove() }
+        let source = try world.write(.iCloud, "Finance/busy.pdf", "busy")
+        let writer = try world.writer()
+        writer.evict = { _ in }
+        let holding = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let done = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            NSFileCoordinator().coordinate(writingItemAt: source, options: [], error: nil) { _ in
+                holding.signal()
+                _ = release.wait(timeout: .now() + 40)
+            }
+            done.signal()
+        }
+        #expect(holding.wait(timeout: .now() + 30) == .success)
+        let stop = StopSwitch()
+        writer.isCancelled = { stop.isOn }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { stop.flip() }
+        let start = ContinuousClock.now
+        #expect(throws: CancellationError.self) {
+            try writer.copy(from: "Finance/busy.pdf", to: "Finance/busy.pdf", needsDownload: true)
+        }
+        // Back at Stop, not when the writer let go.
+        #expect(ContinuousClock.now - start < .seconds(20))
+        #expect(world.read(.dropbox, "Finance/busy.pdf") == nil)
+        release.signal()
+        #expect(done.wait(timeout: .now() + 30) == .success)
+    }
+
+    /// A pass stopped while a step waits for its file: the step is left for the next pass as
+    /// stopped, not failed, and nothing is written. Stop reads false at the step's own check (its
+    /// first read) and true from then on, so only the wait can see it.
+    @Test(.parksAThread) func aStepStoppedWhileItWaitsIsLeftForTheNextPass() async throws {
+        let world = try OneWayDiskWorld()
+        defer { world.remove() }
+        let run = OneWaySyncRunTests()
+        let source = try run.write(world, .iCloud, "Finance/busy.pdf", "busy", modified: OneWaySyncRunTests.earlier)
+        let sync = try OneWaySyncRunTests.Sync(world: world, folders: ["Finance"])
+        let look = sync.look()
+        try #require(look.plan.steps.count == 1, "premise: one copy to write")
+        let holding = StopSwitch(), done = StopSwitch()
+        let release = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            NSFileCoordinator().coordinate(writingItemAt: source, options: [], error: nil) { _ in
+                holding.flip()
+                _ = release.wait(timeout: .now() + 40)
+            }
+            done.flip()
+        }
+        await waitUntil("the writer holds the file", timeout: 30) { holding.isOn }
+        let stop = StopAfterFirstRead()
+        let start = ContinuousClock.now
+
+        let result = try await sync.apply(look, isCancelled: { stop.read() })
+
+        #expect(result.notDone.map(\.why) == ["the sync was stopped"], "\(result.notDone)")
+        #expect(ContinuousClock.now - start < .seconds(20), "the wait ran to its deadline")
+        #expect(world.read(.dropbox, "Finance/busy.pdf") == nil)
+        release.signal()
+        await waitUntil("the writer lets go", timeout: 30) { done.isOn }
+    }
+
+    final class StopAfterFirstRead: @unchecked Sendable {
+        private let lock = NSLock()
+        private var reads = 0
+        func read() -> Bool { lock.lock(); defer { lock.unlock() }; reads += 1; return reads > 1 }
+    }
+
     final class StopSwitch: @unchecked Sendable {
         private let lock = NSLock()
         private var on = false

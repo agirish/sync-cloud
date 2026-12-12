@@ -16830,3 +16830,15 @@ for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s denylistGate=%s allowlis
 | Line | Carries | Status |
 |---|---|---|
 | `v6.x` / `v5.x` / `v4.x` / `v3.x` / `v2.x` | The denylist, in Delete and the undo paths | RECORDED — not owed |
+
+## One-way sync: Stop ends a copy's or replace's wait for its file — main only, not owed
+
+2026-12-11. A pass's copy or replace waited up to ten minutes for an offloaded iCloud file to
+download, Stop or no Stop; the writer now takes the pass's Stop, and a step stopped mid-wait is
+left for the next pass as stopped rather than failed. One-way sync exists only on `main`.
+
+```sh
+for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s writer=%s\n' $l \
+  "$(git show origin/$l:Modules/Sync/Sources/Sync/OneWaySyncWriter.swift 2>/dev/null | grep -c 'downloadDeadline')"; done
+# measured 2026-12-11, before this landed: main writer=2; every maintenance line writer=0
+```

@@ -384,6 +384,8 @@ public enum OneWaySyncRun {
         let entry = try history.begin(steps: plan.steps, held: plan.waits, firstRun: firstRun, now: now())
 
         nonisolated(unsafe) let writer = writer
+        // Stop ends the writer's waits too: a download for a copy or replace can take minutes.
+        writer.isCancelled = isCancelled
         let applied = await onWriteQueue {
             writeSteps(look, writer: writer, history: history, entry: entry?.id, holdingBack: holdingBack, isCancelled: isCancelled,
                        now: now, progress: progress)
@@ -747,6 +749,11 @@ public enum OneWaySyncRun {
                     outcomes[index] = .landed(dropboxID: nil)
                     tick(index, .confirmed)
                 }
+            } catch is CancellationError {
+                // Stopped while the step waited for its file (a download, say): left for the next
+                // pass, like the steps after it.
+                notDone.append((touched.first ?? "", "the sync was stopped"))
+                tick(index, .skipped("the sync was stopped"))
             } catch {
                 let why = describe(error)
                 notDone.append((touched.first ?? "", why))

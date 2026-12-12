@@ -68,6 +68,10 @@ public final class OneWaySyncWriter {
     public var coordinationDeadline: TimeInterval = 30
     /// The same, for an iCloud file that has to download first.
     public var downloadDeadline: TimeInterval = 10 * 60
+    /// Stop: ends a coordinated read's wait (`CancellationError`), an iCloud download's
+    /// included, rather than holding the pass for up to `downloadDeadline`. A read already
+    /// granted runs to the end.
+    public var isCancelled: @Sendable () -> Bool = { false }
     public var now: () -> Date = Date.init
     /// Offloads an iCloud file again after it was downloaded only to be copied.
     public var evict: (URL) -> Void = { try? FileManager.default.evictUbiquitousItem(at: $0) }
@@ -164,7 +168,8 @@ public final class OneWaySyncWriter {
         // The ID alone: a staged name never runs past the 255-unit limit a long name is near.
         let staged = places.staging.appendingPathComponent(UUID().uuidString)
         do {
-            try OneWaySyncDisk.coordinatedRead(source, deadline: needsDownload ? downloadDeadline : coordinationDeadline) { read in
+            try OneWaySyncDisk.coordinatedRead(source, deadline: needsDownload ? downloadDeadline : coordinationDeadline,
+                                               isCancelled: isCancelled) { read in
                 let before = try OneWaySyncDisk.state(at: read.path)
                 try OneWaySyncDisk.copy(read, to: staged)
                 afterCopy(read)
@@ -242,7 +247,7 @@ public final class OneWaySyncWriter {
     func keepVersion(of target: URL, unchanged seen: OneWaySyncFileState, origin: OneWaySyncRemovedItem.Origin) throws -> OneWaySyncRemovedItem {
         let clone = places.staging.appendingPathComponent(UUID().uuidString)
         defer { OneWaySyncDisk.removeStaged(clone) }
-        try OneWaySyncDisk.coordinatedRead(target, deadline: coordinationDeadline) { read in
+        try OneWaySyncDisk.coordinatedRead(target, deadline: coordinationDeadline, isCancelled: isCancelled) { read in
             try OneWaySyncDisk.copy(read, to: clone)
             afterCopy(read)
             guard try OneWaySyncDisk.state(at: read.path) == seen else { throw OneWaySyncWriteError.changedSinceDiff(read.path) }
