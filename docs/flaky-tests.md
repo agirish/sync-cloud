@@ -1768,6 +1768,35 @@ them registered as known — it just cannot know whether a registered line owes 
 list-based scan is the one that answers that, and a list matched by name is one typo from a hole
 that reports itself as covered.
 
+#### Seen: `ScanSupersedenceTests` and `ProgressAccountingTests`, red 3 of 3 at one commit, 2026-12-11
+
+Hosted CI at `38b62f4f4` (run 48913142935) went red in `Modules/Sync` on all three attempts, always in
+`test-shards` chunk 6 of 8. Attempts 1 and 3:
+`ScanSupersedenceTests.testScanQueuedFromCancelledPredecessorStillPublishes(cancelA: true)` failed
+after ~303 s with `!gate.releasedByTimeout`. Attempt 2: `ProgressAccountingTests.testQueuedOperationDoesNotClobberRunningProgress`,
+`!copyFM.releasedByTimeout`. Fifteen `UnansweredListingTests` cases in the same chunk passed after
+305–312 s each, all finishing within seconds of the gate's expiry: they were queued behind it, not
+slow on their own.
+
+**What the commit changed was the dealing, not the code under test.** It added one 3-test suite
+(`FilingGroupNewFolderTests`, in another chunk, green each time). `test-shards` deals whole suites
+by count onto the lightest chunk, so one new suite re-deals them all. Replayed with its own `deal()`
+over the commit's `swift test list`: at the base `b38753eab` both park suites shared chunk 3 and the
+run was green; at `38b62f4f4` they shared chunk 6; at the next commit `296d24a19` (4 more tests) chunk
+2, and that run was green on the first attempt. The thread-parking suites in the red and green
+chunks were the same 27 `.parksAThread`/`.parksThreads` tests; the chunks differed only in 15
+non-parking suites each, and none of the red chunk's 15 blocks a thread (checked for semaphore
+waits, sleeps and run-loop spins).
+
+**Not reproduced locally.** The red chunk's exact filter, run twice under
+`SYNC_TESTS_POOL_WIDTH=3`, passed in 13 s both times. On CI the chunk also runs beside another
+(`--jobs 2` on 3 vCPUs), which this does not model.
+
+**Open.** What held the main actor or the last pool thread past the gate's bound is not known. The
+next sighting should capture it: a gate that expires is the moment to `sample` the test process (or
+`swift-inspect dump-concurrency`), which `test-shards` does only for a chunk past its 20-minute stall.
+A rerun of the same commit is no evidence here; the same dealing fails the same way.
+
 #### Seen: `ScanShownTests.aScanStillRunningWhenTheWaitEndsIsShownUntilItEnds`, 2026-11-02
 
 Red once on hosted CI at `290e3d7c2`, a Help-and-docs commit. `Modules/Sync` was the same tree hash
