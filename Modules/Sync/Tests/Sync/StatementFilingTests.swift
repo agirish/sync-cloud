@@ -196,7 +196,8 @@ import Testing
         let loose = root.appendingPathComponent("TODO/Statement_20250331.pdf")
         try writeBytes(loose, bytes: 7)
 
-        let manager = FileSyncManager(defaults: ScratchDefaults("StatementFilingTests.copy"))
+        let trash = ScratchTrash(in: root)
+        let manager = FileSyncManager(fileManager: trash, defaults: ScratchDefaults("StatementFilingTests.copy"))
         let undo = UndoManager()
         undo.groupsByEvent = false
         manager.undoManager = undo
@@ -219,6 +220,7 @@ import Testing
                 && FileManager.default.fileExists(atPath: loose.path)
         }
         #expect(size(roth.appendingPathComponent("2. Jun 2025.pdf")) == 101)
+        #expect(trash.names == ["2. Mar 2025.pdf"], "the copy went to the test's Trash, not his")
     }
 
     @MainActor
@@ -230,7 +232,8 @@ import Testing
         try writeBytes(april, bytes: 4)
         try writeBytes(march, bytes: 3)
 
-        let manager = FileSyncManager(defaults: ScratchDefaults("StatementFilingTests.batch"))
+        let trash = ScratchTrash(in: root)
+        let manager = FileSyncManager(fileManager: trash, defaults: ScratchDefaults("StatementFilingTests.batch"))
         let undo = UndoManager()
         undo.groupsByEvent = false
         manager.undoManager = undo
@@ -262,5 +265,6 @@ import Testing
         }
         #expect(size(roth.appendingPathComponent("2. Jun 2025.pdf")) == 101)
         #expect(size(brokerage.appendingPathComponent("2. Jun 2025.pdf")) == 101)
+        #expect(trash.names == ["2. Mar 2025.pdf", "3. Apr 2025.pdf"], "both copies went to the test's Trash, not his")
     }
 }

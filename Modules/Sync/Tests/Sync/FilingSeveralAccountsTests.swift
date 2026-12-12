@@ -15,7 +15,8 @@ import Foundation
         Roth IRA Account Number: 228-235442
         """
 
-    private func fixture(_ prefix: String) throws -> (root: URL, docs: URL, inbox: URL, file: URL, m: FileSyncManager) {
+    private func fixture(_ prefix: String) throws -> (root: URL, docs: URL, inbox: URL, file: URL, m: FileSyncManager,
+                                                       trash: ScratchTrash) {
         let root = try makeCanonicalTempRoot(prefix: prefix)
         let docs = root.appendingPathComponent("Docs")
         for (i, month) in ["Jan", "Feb", "Mar", "Apr", "May", "Jun"].enumerated() {
@@ -27,12 +28,13 @@ import Foundation
         let inbox = root.appendingPathComponent("Inbox")
         let file = inbox.appendingPathComponent("Fairmont/03. Mar 2026.pdf")
         try writeBytes(file, Data(repeating: 0x5A, count: 80))
-        let m = FileSyncManager(defaults: ScratchDefaults("FilingSeveralAccountsTests.1"))
+        let trash = ScratchTrash(in: root)
+        let m = FileSyncManager(fileManager: trash, defaults: ScratchDefaults("FilingSeveralAccountsTests.1"))
         m.filingContentExtractor = { _ in [] }
         m.filingTokensFromText = { _ in [] }
         m.filingSnippetExtractor = { $0 == file.path ? Self.page : nil }
         m.setFilingScansSubfolders(true, for: inbox.path)
-        return (root, docs, inbox, file, m)
+        return (root, docs, inbox, file, m, trash)
     }
 
     @Test func aStatementNamingTwoAccountsIsFiledInTheFirstAndCopiedToTheOther() async throws {
@@ -59,6 +61,7 @@ import Foundation
         }
         #expect(FileManager.default.fileExists(atPath: f.file.path), "one ⌘Z moves it back")
         #expect(!FileManager.default.fileExists(atPath: copy), "and takes the copy away")
+        #expect(f.trash.names == ["03. Mar 2026.pdf"], "to the test's Trash, not his")
     }
 
     @Test func fileOnceAtTheNarrowestScopeStopsTheCopy() async throws {
