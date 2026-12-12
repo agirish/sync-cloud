@@ -128,6 +128,25 @@ jobs:
           swift --version
           sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string
           df -h "${GITHUB_WORKSPACE}" | tail -1
+          # Whether an expired Sync test gate can leave evidence here (GateExpiryEvidence.swift):
+          # `sample` and `swift-inspect` against a stand-in signed like the test helper, ad hoc
+          # with get-task-allow.
+          probe="${RUNNER_TEMP}/gate-evidence-probe"
+          cp /bin/sleep "${probe}"
+          printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>com.apple.security.get-task-allow</key><true/></dict></plist>\n' > "${probe}.plist"
+          codesign -f -s - --entitlements "${probe}.plist" "${probe}" 2>/dev/null
+          "${probe}" 60 & pid=$!
+          if /usr/bin/sample "${pid}" 1 -file "${probe}.sample" >/dev/null 2>&1 && grep -q Thread_ "${probe}.sample"; then
+            echo "PROBE gate evidence: sample works"
+          else
+            echo "PROBE gate evidence: sample FAILED"
+          fi
+          inspect=$(/usr/bin/swift-inspect dump-concurrency "${pid}" 2>&1 || true)
+          case "${inspect}" in
+            *"does not have libswiftCore"*) echo "PROBE gate evidence: swift-inspect works" ;;
+            *) echo "PROBE gate evidence: swift-inspect FAILED: $(echo "${inspect}" | head -2 | tr '\n' ' ')" ;;
+          esac
+          kill "${pid}" 2>/dev/null || true
 
       # Every package runs even after a failure, and each one's build and test seconds are
       # printed on one line, in the job summary.
