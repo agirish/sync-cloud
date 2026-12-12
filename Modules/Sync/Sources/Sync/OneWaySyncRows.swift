@@ -38,6 +38,34 @@ public enum OneWaySyncRows {
     public static let prefix = "ows:"
     public static let stopPrefix = "ows:stop:"
 
+    // MARK: A folder answer that didn't go through
+
+    /// The line a folder's rows lead their detail with while its last answer (Make in Dropbox,
+    /// Rename There Too, Move to SyncCloud Removed, Match iCloud) didn't go through.
+    public static let answerFailurePrefix = "Didn’t go through: "
+
+    /// `rows` with each folder row's failure line set from `failures` (by folder), or taken off:
+    /// one line, first, whatever line a raise before put there. Rows with no button to answer
+    /// are left alone.
+    public static func noting(answerFailures failures: [String: String], on rows: [OneWaySyncNotice]) -> [OneWaySyncNotice] {
+        rows.map { row in
+            guard case .folder(let folder) = row.scope, !row.buttons.isEmpty else { return row }
+            var row = row
+            var base = row.detail
+            if let detail = base, detail.hasPrefix(answerFailurePrefix) {
+                let rest = detail.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).dropFirst().first
+                base = rest.map(String.init)
+            }
+            if let why = failures[folder] {
+                let line = answerFailurePrefix + why
+                row.detail = base.map { "\(line)\n\($0)" } ?? line
+            } else {
+                row.detail = base
+            }
+            return row
+        }
+    }
+
     // MARK: Stops
 
     public static func stop(_ reason: OneWaySyncStopReason, at now: Date) -> OneWaySyncNotice {

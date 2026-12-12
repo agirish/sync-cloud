@@ -151,6 +151,17 @@ extension OneWaySyncController {
 
     // MARK: Folders
 
+    /// Says on `folder`'s rows why its answer didn't go through, or takes that line off (`nil`),
+    /// at once: a failed answer may start no pass to raise them again.
+    func noteAnswerFailure(_ folder: String, _ why: String?) {
+        guard answerFailures[folder] != why else { return }
+        answerFailures[folder] = why
+        let rows = center.oneWaySync.rows.filter { row in
+            if case .folder(let f) = row.scope { return f == folder } else { return false }
+        }
+        if !rows.isEmpty { center.raiseOneWaySync(OneWaySyncRows.noting(answerFailures: answerFailures, on: rows)) }
+    }
+
     func answerFolder(_ button: OneWaySyncNoticeButton, folder: String) async {
         guard let record, !isRunning, !isAnswering else { return }
         switch button {
@@ -165,8 +176,10 @@ extension OneWaySyncController {
                 try OneWaySyncAnswers.createInDropbox(folder, places: places)
             }) {
                 Logger.shared.warning("One-way sync: \(folder) couldn’t be made in Dropbox: \(failure)")
+                noteAnswerFailure(folder, failure)
                 return
             }
+            noteAnswerFailure(folder, nil)
             let draft = await draft(iCloudParent: places.iCloudParent, dropboxParent: places.dropboxParent)
             // The record as it is now, not as it was before the awaits.
             guard let current = self.record,
@@ -186,6 +199,7 @@ extension OneWaySyncController {
             let failure = await answer("renamed \(folder) in Dropbox too", then: false) { writer in
                 renamed = try OneWaySyncAnswers.renameDropboxFolderToo(folder, look: look, writer: writer)
             }
+            noteAnswerFailure(folder, failure)
             if failure == nil, let renamed {
                 // Dropbox's folder is renamed already: a record left naming the old one would
                 // read as a rename made in Dropbox.
@@ -199,9 +213,10 @@ extension OneWaySyncController {
             nonisolated(unsafe) var result: (OneWaySyncRecord, failed: [String])?
             // Refused, nothing moved, when iCloud's folder is back or can't be checked: the
             // warning names why, and the pass after it brings the row up to date.
-            _ = await answer("moved \(folder)’s synced files to SyncCloud Removed", then: false) { writer in
+            let failure = await answer("moved \(folder)’s synced files to SyncCloud Removed", then: false) { writer in
                 result = try OneWaySyncAnswers.moveFolderToRemoved(folder, look: look, writer: writer)
             }
+            noteAnswerFailure(folder, failure)
             guard let result else {
                 syncNow()
                 return
@@ -215,17 +230,19 @@ extension OneWaySyncController {
                                            result.failed) {
                     Logger.shared.warning(line)
                 }
+                noteAnswerFailure(folder, "\(result.failed.count) of its files didn’t move to SyncCloud Removed — the log names them")
             }
             syncNow()
         case .matchICloud:
             guard let look = await freshLook() else { return }
-            _ = await answer("put \(folder) back as it is in iCloud") { writer in
+            let failure = await answer("put \(folder) back as it is in iCloud") { writer in
                 let failed = try OneWaySyncAnswers.matchICloudFolder(folder, look: look, writer: writer)
                 if !failed.isEmpty {
                     throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey:
                         "\(failed.count) files weren’t copied back: " + failed.prefix(5).joined(separator: "; ")])
                 }
             }
+            noteAnswerFailure(folder, failure)
         default:
             break
         }

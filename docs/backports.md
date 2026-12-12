@@ -16855,3 +16855,10 @@ for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s copyIntoNew=%s\n' $l \
   "$(git show origin/$l:Modules/Dashboard/Sources/Dashboard/FileActionHandler.swift 2>/dev/null | grep -c 'func copyItems(_ nodes: \[FileNode\], intoNewFolder')"; done
 # measured 2026-12-11, before this landed: main copyIntoNew=1; every maintenance line 0
 ```
+
+## One-way sync: a folder answer that didn't go through says why on its row — main only, not owed
+
+2026-12-11, his call. Make in Dropbox, Rename There Too, Move to SyncCloud Removed and Match iCloud
+said why they failed only in the log; the row stayed with no reason. The folder's rows now lead
+with "Didn’t go through: …" until an answer for it goes through or its rows go. One-way sync exists
+only on `main` (measured with the writer's row above: every maintenance line `writer=0`).

@@ -176,6 +176,9 @@ public final class OneWaySyncController: ObservableObject {
     private let stopFlag = OneWaySyncStopFlag()
     /// An answer is writing: no pass starts until it is done, and no second answer.
     @Published public internal(set) var isAnswering = false
+    /// Why a folder's last answer didn't go through, by folder: said on that folder's rows until
+    /// an answer for it goes through or its rows go.
+    var answerFailures: [String: String] = [:]
     /// When the setup sheet opened: Start needs Dropbox running and quiet since.
     public private(set) var setupOpenedAt: Date?
 
@@ -756,7 +759,13 @@ public final class OneWaySyncController: ObservableObject {
             return true
         }
         center.clearOneWaySync(stale)
-        center.raiseOneWaySync(rows)
+        // A folder answer that didn't go through stays said on that folder's rows while they
+        // are raised; a folder with none raised has nothing left to answer.
+        let raisedFolders = Set(rows.compactMap { row -> String? in
+            if case .folder(let folder) = row.scope { return folder } else { return nil }
+        })
+        answerFailures = answerFailures.filter { raisedFolders.contains($0.key) }
+        center.raiseOneWaySync(OneWaySyncRows.noting(answerFailures: answerFailures, on: rows))
         if !announced.isEmpty {
             saveState { $0.knownUnsyncedFolders = Array(Set($0.knownUnsyncedFolders).union(announced)).sorted() }
         }

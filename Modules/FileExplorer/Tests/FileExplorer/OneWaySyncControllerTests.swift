@@ -245,6 +245,24 @@ import Sync
     }
 
     /// History says a copy of a file moved in was a move in, and from where.
+    /// A folder answer that didn't go through says why on the folder's row in Activity at once,
+    /// and the line comes off when an answer for it goes through.
+    @Test func aFailedFolderAnswerSaysWhyOnItsRow() throws {
+        let scratch = try Scratch()
+        let (controller, center) = scratch.controller()
+        let row = OneWaySyncNotice(id: "ows:folder-gone:Legal", kind: .needsYou, scope: .folder("Legal"),
+                                   title: "“Legal” is gone from iCloud", detail: "iCloud no longer has this folder.",
+                                   buttons: [.moveToSyncCloudRemoved, .stopSyncing], raisedAt: Date())
+        center.raiseOneWaySync([row])
+
+        controller.noteAnswerFailure("Legal", "iCloud’s folder is back")
+        #expect(center.oneWaySync.rows.first { $0.id == row.id }?.detail
+                == "Didn’t go through: iCloud’s folder is back\niCloud no longer has this folder.")
+
+        controller.noteAnswerFailure("Legal", nil)
+        #expect(center.oneWaySync.rows.first { $0.id == row.id }?.detail == "iCloud no longer has this folder.")
+    }
+
     @Test func historyNamesAMoveInAndWhereFrom() {
         let movedIn = OneWaySyncStep(action: .copy(from: "Finance/Invoice.pdf", to: "Finance/Invoice.pdf", needsDownload: false),
                                      movedInFrom: "Work/Invoice.pdf")
