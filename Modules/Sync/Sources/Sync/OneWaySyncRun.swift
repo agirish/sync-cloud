@@ -332,14 +332,23 @@ public enum OneWaySyncRun {
         @discardableResult
         mutating func read(_ wanted: (iCloud: [String], dropbox: [String]), into pass: inout OneWaySyncPass) -> Bool {
             var changed = false
-            for (side, paths) in [(OneWaySyncSide.iCloud, wanted.iCloud), (.dropbox, wanted.dropbox)] {
+            for (side, paths) in [(OneWaySyncSide.iCloud, wanted.iCloud), (.dropbox, wanted.dropbox)] where !paths.isEmpty {
                 let base = side == .iCloud ? places.iCloudParent : places.dropboxParent
+                // Taken out of the pass while read, so setting a hash doesn't copy the listing;
+                // and found by an index built once: a scan per path made a first run of
+                // thousands of files take minutes.
+                var items: [OneWaySyncItem]
+                if side == .iCloud { items = pass.iCloud.items; pass.iCloud.items = [] } else { items = pass.dropbox.items; pass.dropbox.items = [] }
+                var byKey: [String: Int] = [:]
+                for (index, item) in items.enumerated() {
+                    let key = side.nameKey(item.path)
+                    if byKey[key] == nil { byKey[key] = index }
+                }
                 for path in paths {
-                    let tag = (side == .iCloud ? "i:" : "d:") + side.nameKey(path)
+                    let key = side.nameKey(path)
+                    let tag = (side == .iCloud ? "i:" : "d:") + key
                     guard !isCancelled(), tried.insert(tag).inserted else { continue }
-                    var items = side == .iCloud ? pass.iCloud.items : pass.dropbox.items
-                    guard let index = items.firstIndex(where: { side.nameKey($0.path) == side.nameKey(path) }),
-                          items[index].contentHash == nil else { continue }
+                    guard let index = byKey[key], items[index].contentHash == nil else { continue }
                     if side == .iCloud, !items[index].isDownloaded, !download {
                         leftUnread.insert(items[index].path)
                         continue
@@ -349,9 +358,9 @@ public enum OneWaySyncRun {
                                                              isCancelled: isCancelled) else { continue }
                     leftUnread.remove(items[index].path)
                     items[index].contentHash = hash
-                    if side == .iCloud { pass.iCloud.items = items } else { pass.dropbox.items = items }
                     changed = true
                 }
+                if side == .iCloud { pass.iCloud.items = items } else { pass.dropbox.items = items }
             }
             return changed
         }
