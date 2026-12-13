@@ -225,6 +225,32 @@ import Testing
         }
     }
 
+    /// A result whose tree couldn't be read when it was made (an unreadable folder in it) records
+    /// `.indeterminate`; read the same way at ⌘Z, `==` called the two equal and trashed it, edits
+    /// and all. "Couldn't tell" must refuse.
+    @Test func aResultThatCouldNotBeReadStaysOnUndo() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "archive-unreadable-undo")
+        let made = root.appendingPathComponent("Expanded")
+        let locked = made.appendingPathComponent("Locked")
+        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+        try writeText("mine", made.appendingPathComponent("edited since.txt"))
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let m = manager()
+        defer { removeHistoryStoreFiles(m.syncHistoryStore) }
+        let trash = ScratchTrash(in: root)
+        #expect(ItemIdentity.deepSnapshot(at: made, fileManager: trash) == .indeterminate, "the fixture must be unreadable")
+
+        m.registerTrashCreatedItemUndo(made, identity: .indeterminate, actionName: "Expand “Expanded.zip”", fileManager: trash)
+        m.undoManager?.undo()
+        await waitUntil("the undo drains") { m.banner != nil && m.activeFileOperationsCount == 0 }
+        #expect(entryExists(made), "an undo that can't read what it made leaves it")
+        #expect(m.banner?.message.contains("couldn’t be read") == true, "banner: \(String(describing: m.banner?.message))")
+    }
+
     @Test func dittoFailureMessageKeepsTheFirstLine() {
         #expect(FileSyncManager.dittoFailureMessage("", status: 1) == "ditto stopped with status 1.")
         #expect(FileSyncManager.dittoFailureMessage("ditto: a: Permission denied\n", status: 1) == "ditto: a: Permission denied")

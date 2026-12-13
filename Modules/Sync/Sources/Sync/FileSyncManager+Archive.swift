@@ -222,6 +222,8 @@ extension FileSyncManager {
     enum CreatedItemUndo: Sendable {
         case trashed(URL)
         case changed
+        /// Part of it couldn't be read, so it can't be shown unchanged: it stays.
+        case unreadable
         case noTrash
         case failed(String)
     }
@@ -242,7 +244,12 @@ extension FileSyncManager {
             let slot = target.claimFileOperationSlot()
             Task {
                 let outcome: CreatedItemUndo = await target.enqueueFileOperation(slot: slot) {
-                    guard ItemIdentity.deepSnapshot(at: item, fileManager: fm) == identity else { return .changed }
+                    // `drift`, never `==`: two `.indeterminate` reads are equal and prove nothing.
+                    switch identity.drift(at: item, fileManager: fm) {
+                    case .unchanged: break
+                    case .changed: return .changed
+                    case .indeterminate: return .unreadable
+                    }
                     var trashed: NSURL?
                     do {
                         try fm.trashItem(at: item, resultingItemURL: &trashed)
@@ -257,6 +264,9 @@ extension FileSyncManager {
                 case .changed:
                     await trashedAt.resolve(nil)
                     target.banner = .warning("“\(item.lastPathComponent)” was changed since, so it stays where it is.", log: .info)
+                case .unreadable:
+                    await trashedAt.resolve(nil)
+                    target.banner = .warning("Part of “\(item.lastPathComponent)” couldn’t be read, so it can’t be shown unchanged and stays where it is.", log: .info)
                 case .noTrash:
                     await trashedAt.resolve(nil)
                     guard target.permanentDeleteConfirmer([item.lastPathComponent]) else { return }

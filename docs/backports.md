@@ -16973,3 +16973,7 @@ Mac's share sheet for the selection.
 ## Compress: a working name the orphan sweep takes — main only, not owed
 
 2026-12-12 (v7.3 review). Fixes v7.3-only code (RD74): no maintenance line has Compress.
+
+## Compress and Expand: an undo that can't read the result keeps it — main only, not owed
+
+2026-12-12 (v7.3 review). Fixes v7.3-only code (RD74): no maintenance line has Compress or Expand.
