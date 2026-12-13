@@ -39,7 +39,8 @@ public struct OpenWithApp: Equatable, Sendable {
     public let name: String
     /// The first file's default app, drawn first as "Name (default)".
     public let isDefault: Bool
-    /// This app itself. Listed only as the default (SA), where it acts as Open does.
+    /// This app itself. Listed only as the default (SA); picked, it takes every file to this
+    /// running copy, and one text file to Edit, as Open does.
     public let isSelf: Bool
 
     public var title: String { isDefault ? "\(name) (default)" : name }
@@ -136,6 +137,9 @@ public struct FileOpener {
     var defaultApp: (URL) -> URL? = { NSWorkspace.shared.urlForApplication(toOpen: $0) }
     var bundleID: (URL) -> String? = { Bundle(url: $0)?.bundleIdentifier }
     var ownBundleID: String? = Bundle.main.bundleIdentifier
+    /// This running copy, where Open With ▸ sends files picked for this app: the listed copy may
+    /// be another one (the one in /Applications, while a worktree build runs).
+    var ownBundleURL: URL = Bundle.main.bundleURL
     var openInDefaultApp: (URL) -> Void = { NSWorkspace.shared.open($0) }
     var openWithApp: ([URL], URL) -> Void = { urls, app in
         NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
@@ -148,12 +152,14 @@ public struct FileOpener {
     /// Edit, as Open in Edit does, rather than out through Launch Services and back in. Several
     /// files go out, each to its own app, this one included.
     ///
-    /// `app` set: every file in that app, once; the default never changes.
+    /// `app` set: every file in that app, once; the default never changes. This app is its running
+    /// copy, and one text file in it is Edit, as Open does.
     public func open(_ paths: [String], with app: URL?, openInEditor: (String) -> Void) {
         let urls = paths.map { URL(fileURLWithPath: $0) }
         if let app {
-            if paths.count == 1, isSelf(app), opensInEdit(paths[0]) { openInEditor(paths[0]); return }
-            openWithApp(urls, app)
+            guard isSelf(app) else { openWithApp(urls, app); return }
+            if paths.count == 1, opensInEdit(paths[0]) { openInEditor(paths[0]); return }
+            openWithApp(urls, ownBundleURL)
             return
         }
         if paths.count == 1, let url = urls.first, let app = defaultApp(url), isSelf(app), opensInEdit(paths[0]) {
@@ -222,8 +228,9 @@ public struct OpenWithSubmenu: View {
         Menu {
             ForEach(Array(lines.enumerated()), id: \.offset) { index, app in
                 Button {
-                    // This app, on its default line, is Open: one text file goes to Edit.
-                    delegate.handleOpenInApps(nodes, with: app.isSelf ? nil : app.url)
+                    // Every file in the app on the line, this one included: Open would send the
+                    // others in a mixed selection to their own defaults.
+                    delegate.handleOpenInApps(nodes, with: app.url)
                 } label: {
                     if let icon = OpenWithIconStore.shared.icon(for: app.url) {
                         Label { Text(app.title) } icon: { Image(nsImage: icon) }

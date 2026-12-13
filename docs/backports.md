@@ -16981,3 +16981,7 @@ Mac's share sheet for the selection.
 ## Compress: says what ditto left out — main only, not owed
 
 2026-12-12 (v7.3 review). Fixes v7.3-only code (RD74): no maintenance line has Compress.
+
+## Open With: the SyncCloud line takes every file — main only, not owed
+
+2026-12-12 (v7.3 review). Fixes v7.3-only code (RD72): no maintenance line has Open With.

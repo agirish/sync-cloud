@@ -227,6 +227,25 @@ import UniformTypeIdentifiers
         #expect(calls.defaults.isEmpty)
     }
 
+    /// Open With ▸ SyncCloud (default) over x.txt and y.md, whose default is another app: both come
+    /// here, to this running copy, rather than y.md to its own default.
+    @Test func thisAppPickedTakesThemAllToThisRunningCopy() {
+        let calls = Calls()
+        var opener = Self.opener(default: Self.textEdit, calls: calls)
+        let running = URL(fileURLWithPath: "/worktree/Build/SyncCloud.app")
+        opener.ownBundleURL = running
+        opener.open(["/a/x.txt", "/a/y.md"], with: Self.me, openInEditor: { calls.editor.append($0) })
+        #expect(calls.defaults.isEmpty, "no file goes to its own default")
+        #expect(calls.withApp.count == 1)
+        #expect(calls.withApp.first?.0.map(\.path) == ["/a/x.txt", "/a/y.md"])
+        #expect(calls.withApp.first?.1 == running)
+        #expect(calls.editor.isEmpty)
+
+        let one = Calls()
+        Self.opener(default: Self.textEdit, calls: one).open(["/a/x.txt"], with: Self.me, openInEditor: { one.editor.append($0) })
+        #expect(one.editor == ["/a/x.txt"], "one text file picked for this app is Edit")
+    }
+
     @Test func aFileEditCannotOpenLeavesThroughTheSystemEvenWhenThisAppIsItsDefault() {
         let calls = Calls()
         Self.opener(default: Self.me, calls: calls).open(["/a/x.bin"], with: nil, openInEditor: { calls.editor.append($0) })
