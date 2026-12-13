@@ -135,6 +135,51 @@ import Testing
         #expect(Self.leftovers(in: root).isEmpty)
     }
 
+    /// ditto writes a line per file it can't read. Past the pipe's 64 KB, a reader that waits for
+    /// the exit first never gets one: Compress hung, holding the file-operation queue, until Cancel.
+    @Test func aFolderOfUnreadableFilesFailsRatherThanHangs() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "archive-unreadable")
+        let locked = root.appendingPathComponent("Locked")
+        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+        // About 200 bytes of stderr each, so well past 64 KB.
+        for i in 0..<700 {
+            let file = locked.appendingPathComponent("a-file-whose-name-takes-room-in-ditto-s-error-line-\(i).txt")
+            try writeText("x", file)
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        }
+        defer {
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: locked.path)) ?? [] {
+                try? FileManager.default.setAttributes([.posixPermissions: 0o644],
+                                                       ofItemAtPath: locked.appendingPathComponent(name).path)
+            }
+            try? FileManager.default.removeItem(at: root)
+        }
+        let m = manager()
+        defer { removeHistoryStoreFiles(m.syncHistoryStore) }
+
+        var finished = false
+        let run = Task { @MainActor in
+            let made = await m.compressItems([Self.node(locked, folder: true)], fileManager: ScratchTrash(in: root))
+            finished = true
+            return made
+        }
+        await waitUntil("Compress comes back without a Cancel", timeout: 60) { finished }
+        if !finished { m.activeProgress?.cancel() }
+        #expect(await run.value == nil)
+        let message = m.currentError?.message ?? ""
+        #expect(message.contains("Permission denied") && message.contains("more like it"),
+                "one line and a count, not 700 lines: \(message.prefix(300))")
+        #expect(message.count < 1_000)
+        #expect(Self.leftovers(in: root).isEmpty)
+    }
+
+    @Test func dittoFailureMessageKeepsTheFirstLine() {
+        #expect(FileSyncManager.dittoFailureMessage("", status: 1) == "ditto stopped with status 1.")
+        #expect(FileSyncManager.dittoFailureMessage("ditto: a: Permission denied\n", status: 1) == "ditto: a: Permission denied")
+        #expect(FileSyncManager.dittoFailureMessage("ditto: a: x\nditto: b: x\nditto: c: x\n", status: 1)
+                == "ditto: a: x (and 2 more like it)")
+    }
+
     @Test func aResultChangedSinceStaysOnUndo() async throws {
         let root = try makeCanonicalTempRoot(prefix: "archive-changed")
         defer { try? FileManager.default.removeItem(at: root) }

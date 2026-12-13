@@ -162,6 +162,10 @@ extension FileSyncManager {
     }
 
     /// Runs `/usr/bin/ditto`, ended by the progress capsule's Cancel.
+    ///
+    /// Its stderr is read while it runs, not after: a pipe holds 64 KB, and ditto writes a line per
+    /// file it can't read, so a folder of a few hundred unreadable files would leave ditto waiting
+    /// to write and this waiting for it to exit, holding the file-operation queue until Cancel.
     nonisolated static func runDitto(_ arguments: [String], progress: Progress) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
@@ -171,17 +175,38 @@ extension FileSyncManager {
         process.standardOutput = FileHandle.nullDevice
         progress.cancellationHandler = { [weak process] in process?.terminate() }
         try process.run()
+        let said = DittoErrorSink()
+        let drained = DispatchGroup()
+        drained.enter()
+        DispatchQueue.global(qos: .utility).async {
+            said.data = errors.fileHandleForReading.readDataToEndOfFile()
+            drained.leave()
+        }
         if progress.isCancelled { process.terminate() }
         process.waitUntilExit()
+        drained.wait()
         progress.cancellationHandler = nil
         if progress.isCancelled { throw CocoaError(.userCancelled) }
         guard process.terminationStatus == 0 else {
-            let said = String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError,
-                          userInfo: [NSLocalizedDescriptionKey: said.isEmpty ? "ditto stopped with status \(process.terminationStatus)." : said])
+                          userInfo: [NSLocalizedDescriptionKey: dittoFailureMessage(String(decoding: said.data, as: UTF8.self),
+                                                                                    status: process.terminationStatus)])
         }
         progress.completedUnitCount = progress.totalUnitCount
+    }
+
+    /// What the failure alert says: ditto's first line, and how many more it wrote, never all of
+    /// them (one per unreadable file can run to hundreds of kilobytes).
+    nonisolated static func dittoFailureMessage(_ said: String, status: Int32) -> String {
+        let lines = said.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard let first = lines.first else { return "ditto stopped with status \(status)." }
+        return lines.count == 1 ? first : "\(first) (and \(lines.count - 1) more like it)"
+    }
+
+    /// ditto's stderr, filled by the reader thread and read only after it is done.
+    private final class DittoErrorSink: @unchecked Sendable {
+        var data = Data()
     }
 
     // MARK: Undo: the made item goes to the Trash, and Redo brings it back

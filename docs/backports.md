@@ -16961,3 +16961,7 @@ either made, unless it changed since.
 
 2026-12-11 (v7.3, RD75). A new verb, not a defect: Share… in the row menu and File ▸ opens the
 Mac's share sheet for the selection.
+
+## Compress and Expand: ditto's errors read as it runs — main only, not owed
+
+2026-12-12 (v7.3 review). Fixes v7.3-only code (RD74): no maintenance line has Compress or Expand.
