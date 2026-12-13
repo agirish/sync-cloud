@@ -4,9 +4,10 @@ import Sync
 import Testing
 @testable import FileExplorer
 
-/// Ask Claude About This on a row's menu, and File with Claude after it, read off the real row
-/// menu through `NSHostingMenu`: where they sit, what they say for one row and for several, and
-/// that a hidden row gets both greyed and Show to Claude instead of Hide.
+/// Ask Claude About This, File with Claude and Hide from Claude on a row's menu, inside one Claude ▸
+/// submenu (SW), read off the real row menu through `NSHostingMenu`: where the submenu sits, what
+/// its items say for one row and for several, and that a hidden row gets both greyed and Show to
+/// Claude instead of Hide.
 @MainActor
 @Suite struct AskClaudeRowMenuTests {
 
@@ -37,20 +38,37 @@ import Testing
 
     private let file = FileNode(id: "/a/never-on-disk-lease.pdf", name: "never-on-disk-lease.pdf", isDirectory: false)
 
-    @Test func oneRowGetsAskFileAndHideRightAfterCopyPath() throws {
-        let titles = Self.menu(selecting: [], row: file, delegate: Stub()).map(\.title)
-        let copyPath = try #require(titles.firstIndex(of: "Copy Path"), "the menu reads \(titles)")
-        #expect(Array(titles.dropFirst(copyPath + 1).prefix(3)) == ["Ask Claude About This", "File with Claude", "Hide from Claude"],
-                "the menu reads \(titles)")
+    /// The Claude ▸ submenu's items, or none when the menu has no submenu of that name.
+    private static func claude(selecting nodes: [FileNode], row: FileNode, delegate: Stub) -> [NSMenuItem] {
+        guard let sub = menu(selecting: nodes, row: row, delegate: delegate)
+            .first(where: { $0.title == AskClaudeMenuItems.submenuTitle })?.submenu else { return [] }
+        sub.update()
+        return sub.items
+    }
+
+    private static func titles(_ items: [NSMenuItem]) -> [String] {
+        items.map { $0.isSeparatorItem ? "" : $0.title }
+    }
+
+    /// One row: one Claude ▸, opening the tools section, holding the two that ask, then Hide apart.
+    @Test func oneRowGetsOneClaudeSubmenuWithAskFileAndHide() throws {
+        let top = Self.titles(Self.menu(selecting: [], row: file, delegate: Stub()))
+        let at = try #require(top.firstIndex(of: "Claude"), "the menu reads \(top)")
+        #expect(at > 0 && top[at - 1] == "", "Claude ▸ does not open a section: \(top)")
+        #expect(top.filter { $0 == "Claude" }.count == 1, "the menu reads \(top)")
+        #expect(!top.contains { $0.hasPrefix("Ask Claude") || $0.hasSuffix("from Claude") || $0 == "File with Claude" },
+                "a Claude item is still on the menu itself: \(top)")
+        let sub = Self.titles(Self.claude(selecting: [], row: file, delegate: Stub()))
+        #expect(sub == ["Ask Claude About This", "File with Claude", "", "Hide from Claude"], "Claude ▸ reads \(sub)")
     }
 
     /// File with Claude's tooltip says what it asks: where files go, or a folder's loose files.
     @Test func fileWithClaudeSaysWhatItAsksForFilesAndFolders() throws {
         let folder = FileNode(id: "/a/Scans", name: "Scans", isDirectory: true)
-        let forFile = try #require(Self.menu(selecting: [], row: file, delegate: Stub()).first { $0.title == "File with Claude" })
+        let forFile = try #require(Self.claude(selecting: [], row: file, delegate: Stub()).first { $0.title == "File with Claude" })
         #expect(forFile.isEnabled)
         #expect(forFile.toolTip == "Asks Claude where this goes. Nothing moves until you press Apply.")
-        let forFolder = try #require(Self.menu(selecting: [], row: folder, delegate: Stub()).first { $0.title == "File with Claude" })
+        let forFolder = try #require(Self.claude(selecting: [], row: folder, delegate: Stub()).first { $0.title == "File with Claude" })
         #expect(forFolder.toolTip == "Asks Claude to file the loose files in this folder. Nothing moves until you press Apply.")
     }
 
@@ -58,13 +76,9 @@ import Testing
         let a = FileNode(id: "/a/x.txt", name: "x.txt", isDirectory: false)
         let b = FileNode(id: "/a/y.txt", name: "y.txt", isDirectory: false)
         let c = FileNode(id: "/a/z", name: "z", isDirectory: true)
-        let titles = Self.menu(selecting: [a, b, c], row: a, delegate: Stub()).map(\.title)
-        let ask = try #require(titles.firstIndex(of: "Ask Claude About These 3 Items"), "the menu reads \(titles)")
-        // One title for any count: the item above it counts them.
-        #expect(titles.dropFirst(ask + 1).first == "File with Claude", "the menu reads \(titles)")
-        #expect(titles.filter { $0 == "File with Claude" }.count == 1)
-        #expect(!titles.contains("Hide from Claude"))
-        let items = Self.menu(selecting: [a, b, c], row: a, delegate: Stub())
+        let items = Self.claude(selecting: [a, b, c], row: a, delegate: Stub())
+        // One title for any count: the item above it counts them. No Hide: it is for one row.
+        #expect(Self.titles(items) == ["Ask Claude About These 3 Items", "File with Claude"], "Claude ▸ reads \(Self.titles(items))")
         #expect(items.first { $0.title == "File with Claude" }?.toolTip
                 == "Asks Claude where these go, and to file the loose files in each folder. Nothing moves until you press Apply.")
     }
@@ -72,7 +86,7 @@ import Testing
     @Test func aHiddenRowIsGreyedAndOffersShow() throws {
         let stub = Stub()
         stub.hidden = [file.id]
-        let items = Self.menu(selecting: [], row: file, delegate: stub)
+        let items = Self.claude(selecting: [], row: file, delegate: stub)
         let ask = try #require(items.first { $0.title == "Ask Claude About This" }, "the menu reads \(items.map(\.title))")
         #expect(!ask.isEnabled)
         let fileItem = try #require(items.first { $0.title == "File with Claude" }, "the menu reads \(items.map(\.title))")
@@ -86,7 +100,7 @@ import Testing
         let stub = Stub()
         stub.hidden = [file.id]
         stub.covers = [file.id: "Taxes"]
-        let items = Self.menu(selecting: [], row: file, delegate: stub)
+        let items = Self.claude(selecting: [], row: file, delegate: stub)
         let show = try #require(items.first { $0.title.hasPrefix("Show") }, "the menu reads \(items.map(\.title))")
         #expect(show.title == "Show “Taxes” to Claude")
         #expect(show.toolTip?.contains("takes Taxes off the Hidden from Claude list, with everything in it") == true,
@@ -99,7 +113,7 @@ import Testing
         stub.asks = false
         let titles = Self.menu(selecting: [], row: file, delegate: stub).map(\.title)
         #expect(titles.contains("Copy Path"), "the premise: a real menu was built — \(titles)")
-        #expect(!titles.contains { $0.hasPrefix("Ask Claude") || $0.hasSuffix("Claude") })
+        #expect(!titles.contains { $0.hasPrefix("Ask Claude") || $0.hasSuffix("Claude") || $0 == "Claude" })
     }
 
     @Test func aDifferencesRowAttachesTheSidesThatExist() throws {

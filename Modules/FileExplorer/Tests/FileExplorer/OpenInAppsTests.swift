@@ -64,26 +64,69 @@ import UniformTypeIdentifiers
         menu.items.map { $0.isSeparatorItem ? "" : $0.title }
     }
 
-    /// SJ: Open, Open With, then Open in Edit, first after Refresh.
-    @Test func oneFileLeadsWithOpenThenOpenWithThenOpenInEdit() {
-        let titles = Self.titles(Self.menu(selecting: [Self.pdf], row: Self.pdf, delegate: Host()))
-        #expect(Array(titles.prefix(5)) == ["Refresh", "", "Open", "Open With", "Open in Edit"],
-                "the menu reads \(titles)")
+    /// SJ: Open, then Open With, first on the menu and a section of their own. Open in Edit is
+    /// not on the menu itself: it leads Open With (SV).
+    @Test func oneFileLeadsWithOpenThenOpenWith() {
+        for singleSource in [true, false] {
+            let titles = Self.titles(Self.menu(selecting: [Self.pdf], row: Self.pdf, delegate: Host(),
+                                               singleSource: singleSource))
+            #expect(Array(titles.prefix(3)) == ["Open", "Open With", ""], "the menu reads \(titles)")
+            #expect(!titles.contains("Open in Edit"), "the menu reads \(titles)")
+        }
     }
 
-    @Test func compareDrawsThemTooInTheSamePlace() {
-        let titles = Self.titles(Self.menu(selecting: [Self.pdf], row: Self.pdf, delegate: Host(), singleSource: false))
-        #expect(Array(titles.prefix(5)) == ["Refresh", "", "Open", "Open With", "Open in Edit"],
-                "the menu reads \(titles)")
-    }
-
-    /// R73.14: with several rows, a slot of their own after Refresh, then a divider.
-    @Test func severalFilesGetASlotOfTheirOwn() throws {
+    /// R73.14: with several rows, the same slot, then a divider.
+    @Test func severalFilesGetTheSameSlot() throws {
         let titles = Self.titles(Self.menu(selecting: [Self.pdf, Self.txt], row: Self.pdf, delegate: Host()))
-        let open = try #require(titles.firstIndex(of: "Open 2 Items"), "the menu reads \(titles)")
-        #expect(titles[open + 1] == "Open With", "the menu reads \(titles)")
-        #expect(titles[open + 2] == "", "the menu reads \(titles)")
-        #expect(open == 2, "first after Refresh's divider; the menu reads \(titles)")
+        #expect(Array(titles.prefix(3)) == ["Open 2 Items", "Open With", ""], "the menu reads \(titles)")
+    }
+
+    // MARK: Open in Edit, in Open With (SV)
+
+    private static func openWith(_ menu: NSMenu) throws -> [String] {
+        let sub = try #require(menu.items.first { $0.title == "Open With" }?.submenu, "no Open With in \(titles(menu))")
+        sub.update()
+        return titles(sub)
+    }
+
+    /// A file Edit opens, text or PDF: Open in Edit leads Open With, apart from the apps.
+    @Test func aFileEditOpensHasOpenInEditFirstInOpenWith() throws {
+        for file in [Self.pdf, Self.txt] {
+            let sub = try Self.openWith(Self.menu(selecting: [file], row: file, delegate: Host()))
+            #expect(Array(sub.prefix(2)) == ["Open in Edit", ""], "Open With reads \(sub)")
+            #expect(sub.filter { $0 == "Open in Edit" }.count == 1)
+        }
+    }
+
+    /// The control: a photo, and several files, have no Edit line; Edit opens one file.
+    @Test func aPhotoOrSeveralFilesHaveNoEditLine() throws {
+        let photo = FileNode(id: "/a/beach.jpg", name: "beach.jpg", isDirectory: false)
+        let photoSub = try Self.openWith(Self.menu(selecting: [photo], row: photo, delegate: Host()))
+        #expect(photoSub.last == "Other…", "the premise: a real submenu — \(photoSub)")
+        #expect(!photoSub.contains("Open in Edit"), "Open With reads \(photoSub)")
+        let several = try Self.openWith(Self.menu(selecting: [Self.pdf, Self.txt], row: Self.pdf, delegate: Host()))
+        #expect(!several.contains("Open in Edit"), "Open With reads \(several)")
+    }
+
+    /// This app's own line, listed only as the default (SA), goes when the Edit line is there: for a
+    /// file Edit opens, both did the same thing. With no Edit line it stays.
+    @Test func thisAppsDefaultLineGivesWayToTheEditLine() throws {
+        let table: [String: (URL?, [URL])] = ["txt": (Self.me, [Self.textEdit, Self.me])]
+        var withEdit = OpenWithSubmenu(nodes: [Self.txt], delegate: Host(), editPath: Self.txt.id)
+        withEdit.apps = Self.apps(table)
+        let edited = NSHostingMenu(rootView: withEdit)
+        edited.update()
+        let editSub = try #require(edited.items.first?.submenu)
+        editSub.update()
+        #expect(Self.titles(editSub) == ["Open in Edit", "", "TextEdit", "", "Other…"], "Open With reads \(Self.titles(editSub))")
+
+        var plain = OpenWithSubmenu(nodes: [Self.txt], delegate: Host())
+        plain.apps = Self.apps(table)
+        let menu = NSHostingMenu(rootView: plain)
+        menu.update()
+        let sub = try #require(menu.items.first?.submenu)
+        sub.update()
+        #expect(Self.titles(sub) == ["SyncCloud (default)", "", "TextEdit", "", "Other…"], "Open With reads \(Self.titles(sub))")
     }
 
     @Test func aFolderInTheSelectionDrawsNeither() {

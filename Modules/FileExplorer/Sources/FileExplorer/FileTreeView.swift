@@ -1341,53 +1341,70 @@ struct FileContextMenu: View {
         let selectedNodes = Self.menuNodes(row: row, selection: selection, tree: tree,
                                            resolver: selectionResolver)
         let count = selectedNodes.count
+        let single = count == 1 ? selectedNodes.first : nil
         // The other pane's selection, for "Copy '…' from ⟨pane⟩" and the cross-pane Compare item,
         // resolved once for every row. The rail withholds both, so never asks.
         let otherSelectedNodes = isSingleSource
             ? [] : selectionResolver.nodes(at: otherSelection, in: otherTree)
-        
+
+        // Every offer is read once, here: whether a section draws decides the separator after it,
+        // so two separators never stack and none ends the menu's top.
+        let opensInApps = delegate.canOpenInApps && OpenInAppsOffer.offers(selectedNodes)
+        // Open in Edit is Open With ▸'s first line (SV). A host with no Open With keeps it on the
+        // menu itself, so the door never disappears.
+        let editPath = single.flatMap { !$0.isDirectory && EditableText.opensInEdit(path: $0.id) ? $0.id : nil }
+        let editOnMenu = editPath != nil && !opensInApps
+        // One file `lstat`s what the badge memo hasn't answered; several ask the memo only, since
+        // each opened menu rebuilds with its row and an `lstat` per file would cost rows × selection.
+        let cloud = count == 0 ? nil : cloudOffers(for: selectedNodes, statsFiles: count == 1)
+        // Hidden, not greyed, for a folder, another kind or a cloud-only file, and when the reads
+        // hang. Several files take the batch forms only.
+        let pdfTools: PanePDFToolOffer? = {
+            guard delegate.canRunPDFTools, count > 0,
+                  let offer = PanePDFToolOffer.forSelection(selectedNodes, reads: cloudReads) else { return nil }
+            if count > 1, case .single = offer { return nil }
+            return offer
+        }()
+        // Never beside PDF Tools: a PDF keeps its tools and is never offered this.
+        let saveAsPDF: SaveAsPDFOffer? = {
+            guard delegate.canSaveAsPDF, count > 0,
+                  let offer = SaveAsPDFOffer.forSelection(selectedNodes, reads: cloudReads) else { return nil }
+            if count > 1, case .single = offer { return nil }
+            return offer
+        }()
+        let hasTools = (count > 0 && delegate.canAskClaude) || pdfTools != nil || saveAsPDF != nil
+        let newFolderTitle = NewFolderWithSelectionOffer.title(for: selectedNodes, delegate: delegate)
+        let offersDuplicate = DuplicateOffer.offers(selectedNodes, delegate: delegate, isComparing: !isSingleSource)
+        let offersCompress = ArchiveOffer.offersCompress(selectedNodes, delegate: delegate, isComparing: !isSingleSource)
+        let offersExpand = ArchiveOffer.offersExpand(selectedNodes, delegate: delegate, isComparing: !isSingleSource)
+        let hasChange = single != nil || newFolderTitle != nil || offersDuplicate || offersCompress || offersExpand
+        let findsDuplicates = single.map { !$0.isDirectory && delegate.canFindDuplicates } ?? false
+        let hasCompare = (delegate.canCompareFilePair && !node.isDirectory) || findsDuplicates || !isSingleSource
+
         Group {
-            SharedFileMenuItems.refresh(delegate: delegate)
-            Divider()
-            // Several PDFs: the batch tools, first after Refresh. Hidden if the selection holds
-            // anything a tool can't read (a folder, another kind, a cloud-only file). The
-            // single-file submenu is in the branch below.
-            if count > 1, delegate.canRunPDFTools,
-               case .several(let paths)? = PanePDFToolOffer.forSelection(selectedNodes, reads: cloudReads) {
-                PanePDFToolsSubmenu(offer: .several(paths: paths), delegate: delegate)
+            // Open: Open and Open With ▸, as Finder orders them (SJ), for files or packages; a plain
+            // folder opens by moving the pane, below.
+            if opensInApps || editOnMenu {
+                if opensInApps {
+                    OpenInAppsMenuItems(nodes: selectedNodes, delegate: delegate, editPath: editPath)
+                }
+                if editOnMenu, let editPath {
+                    SharedFileMenuItems.openInEditor(editPath, delegate: delegate)
+                }
                 Divider()
             }
-            // Several files Save as PDF can convert: the same slot, never shared with PDF Tools (a
-            // PDF hides this, anything but PDFs hides that). Hidden for a folder, a kind nothing
-            // converts, or a cloud-only file.
-            if count > 1, delegate.canSaveAsPDF,
-               case .several(let paths)? = SaveAsPDFOffer.forSelection(selectedNodes, reads: cloudReads) {
-                SaveAsPDFMenuItem(offer: .several(paths: paths), delegate: delegate)
-                Divider()
-            }
-            // Several items: Download All and Keep Downloaded over the lot, in the same slot. Memo
-            // only: each opened menu rebuilds with its row, so an `lstat` per file would cost
-            // rows × selection.
-            if count > 1, let cloud = cloudOffers(for: selectedNodes, statsFiles: false),
-               cloud.download != nil || cloud.keep != nil {
-                downloadItem(cloud.download)
-                keepDownloadedToggle(cloud.keep, for: selectedNodes)
-                Divider()
-            }
-            // Several files: Open and Open With ▸ in a slot of their own after the batch tools
-            // (R73.14), since the open-and-inspect section below exists only for one row. Left out
-            // with a plain folder in the selection, which opens by moving the pane.
-            if count > 1, delegate.canOpenInApps, OpenInAppsOffer.offers(selectedNodes) {
-                OpenInAppsMenuItems(nodes: selectedNodes, delegate: delegate)
-                Divider()
-            }
-            if count == 1, let singleNode = selectedNodes.first {
-                // Open and Open With ▸ first, as Finder orders them (SJ), for a file or a package.
-                OpenInAppsMenuItems(nodes: [singleNode], delegate: delegate)
-                // Then the door into Edit, this app's own workspace, ahead of Get Info and Reveal
-                // in Finder: every surface with rows has it.
-                if !singleNode.isDirectory {
-                    SharedFileMenuItems.openInEditor(singleNode.id, delegate: delegate)
+
+            // Look at it, and where it lives. Several items have only the cloud pair here.
+            if let singleNode = single {
+                // Ahead of Quick Look: with no ＋ on screen until a second tab exists, this item is
+                // how people discover tabs.
+                if singleNode.isDirectory, delegate.canOpenInNewTab {
+                    Button(action: { delegate.handleOpenInNewTab(singleNode) }) {
+                        Label("Open in New Tab", systemImage: "plus.rectangle.on.rectangle")
+                    }
+                }
+                Button(action: { onQuickLook(URL(fileURLWithPath: singleNode.id)) }) {
+                    Label("Quick Look", systemImage: "doc.viewfinder")
                 }
                 SharedFileMenuItems.getInfo(for: singleNode.id, delegate: delegate)
                 // Same direct reveal the Differences row menu and the error alert use;
@@ -1401,49 +1418,49 @@ struct FileContextMenu: View {
                         Label("Show in iCloud", systemImage: "icloud")
                     }
                 }
-                // Ahead of Quick Look: with no ＋ on screen until a second tab exists, this item is
-                // how people discover tabs.
-                if singleNode.isDirectory, delegate.canOpenInNewTab {
-                    Button(action: { delegate.handleOpenInNewTab(singleNode) }) {
-                        Label("Open in New Tab", systemImage: "plus.rectangle.on.rectangle")
-                    }
-                }
-                Button(action: { onQuickLook(URL(fileURLWithPath: singleNode.id)) }) {
-                    Label("Quick Look", systemImage: "doc.viewfinder")
-                }
-                // As on tabs, the Info sidebar and the Differences rows.
-                SharedFileMenuItems.copyPath(singleNode.id)
-                // After Copy Path, so the positions the pinned order tests read stay put.
-                if delegate.canAskClaude {
-                    AskClaudeMenuItems(nodes: [singleNode], delegate: delegate)
-                }
-                // Download a cloud-only placeholder: one file, or Download All for every cloud-only
-                // file in a cloud folder. Works on iCloud and Google Drive; Dropbox and OneDrive are
-                // untested. A refused request reveals the item in Finder. Uses the row's ☁ answer
-                // when it has one, else an `lstat`.
-                //
-                // Keep Downloaded beside it, iCloud Drive only, the one provider known to honour it
-                // (`KeepDownloaded`); ticked and greyed under a kept folder. Both read off the main
-                // thread, and neither is offered when the reads hang.
-                let cloud = cloudOffers(for: [singleNode], statsFiles: true)
-                downloadItem(cloud?.download)
-                keepDownloadedToggle(cloud?.keep, for: [singleNode])
-                // Its own section under the open-and-inspect items, so it never shifts Rename or
-                // comes between Refresh and Open in Edit. Hidden, not greyed, for a folder, a non-PDF
-                // or a cloud-only file, and when its reads hang.
-                if delegate.canRunPDFTools, let offer = PanePDFToolOffer.forSelection([singleNode], reads: cloudReads) {
-                    Divider()
-                    PanePDFToolsSubmenu(offer: offer, delegate: delegate)
-                        .lockedDuringRun()
-                }
-                // Save as PDF, in PDF Tools' section, so Rename never moves. A PDF keeps its tools
-                // and is never offered this.
-                if delegate.canSaveAsPDF, let offer = SaveAsPDFOffer.forSelection([singleNode], reads: cloudReads) {
-                    Divider()
-                    SaveAsPDFMenuItem(offer: offer, delegate: delegate)
-                        .lockedDuringRun()
-                }
+            }
+            // Download a cloud-only placeholder: one file, or Download All for every cloud-only file
+            // in a cloud folder or the selection. Works on iCloud and Google Drive; Dropbox and
+            // OneDrive are untested. A refused request reveals the item in Finder. Keep Downloaded
+            // beside it, iCloud Drive only, the one provider known to honour it (`KeepDownloaded`);
+            // ticked and greyed under a kept folder. Neither is offered when the reads hang.
+            downloadItem(cloud?.download)
+            keepDownloadedToggle(cloud?.keep, for: selectedNodes)
+            if single != nil || cloud?.download != nil || cloud?.keep != nil {
                 Divider()
+            }
+
+            // Tools: Claude ▸ (SW), then PDF Tools ▸ or Save as PDF.
+            if count > 0, delegate.canAskClaude {
+                Menu {
+                    AskClaudeMenuItems(nodes: selectedNodes, delegate: delegate)
+                } label: {
+                    Label(AskClaudeMenuItems.submenuTitle, systemImage: AskClaudeMenuItems.glyph)
+                }
+            }
+            if let pdfTools {
+                if count == 1 {
+                    PanePDFToolsSubmenu(offer: pdfTools, delegate: delegate)
+                        .lockedDuringRun()
+                } else {
+                    PanePDFToolsSubmenu(offer: pdfTools, delegate: delegate)
+                }
+            }
+            if let saveAsPDF {
+                if count == 1 {
+                    SaveAsPDFMenuItem(offer: saveAsPDF, delegate: delegate)
+                        .lockedDuringRun()
+                } else {
+                    SaveAsPDFMenuItem(offer: saveAsPDF, delegate: delegate)
+                }
+            }
+            if hasTools {
+                Divider()
+            }
+
+            // Change it, or make something new beside it: Rename with Duplicate and Compress, as
+            // Finder groups them.
+            if let singleNode = single {
                 // A file one-way sync keeps as a copy is renamed in iCloud: not offered here.
                 let syncedCopy = OneWaySyncController.shared.refusal(forChanging: [singleNode.id])
                 Button(action: { delegate.handleRename(singleNode) }) {
@@ -1477,167 +1494,18 @@ struct FileContextMenu: View {
                               + "The file is not changed.")
                     }
                 }
-
-                // Beside "Fix name", the same door for the other lens. A standing item, not a
-                // finding: "does this file have copies?" needs a scan, so the offer is to go look.
-                // Files only: a folder overlap group is a different unit, drawn differently.
-                //
-                // **No `.keyboardShortcut`**: this menu is built per row, so a window-level key
-                // equivalent binds to whichever row's menu registered, and this one opens a
-                // workspace and starts a scan. See the destination verbs below.
-                if !singleNode.isDirectory, delegate.canFindDuplicates {
-                    Button(action: { delegate.handleFindDuplicates(singleNode) }) {
-                        Label("Find Duplicates of This", systemImage: "doc.on.doc")
-                    }
-                    .help("Open Duplicates and reveal the group holding “\(singleNode.name)”.")
-                }
-
-                if singleNode.isDirectory {
-                    // Point Organize at this folder, the folder counterpart to "Find duplicates of
-                    // this". It must land somewhere before any scan has found anything.
-                    if delegate.canOrganizeFolder {
-                        // Glyphed like the rest: AppKit indents every title to clear the widest
-                        // image, so an item without one reads as a hanging line.
-                        Button {
-                            delegate.handleOrganizeFolder(singleNode)
-                        } label: {
-                            Label("Organize This Folder…", systemImage: "folder.badge.gearshape")
-                        }
-                        // The shape question, from the row you are on. Same gate as its sibling:
-                        // one workspace behind both.
-                        Button {
-                            delegate.handleCheckFolderShape(singleNode)
-                        } label: {
-                            Label("Check This Folder’s Shape", systemImage: "rectangle.3.group")
-                        }
-                        Divider()
-                    }
-                    // The sidebar's Favorites list, from the folder under the pointer, which the
-                    // sidebar and the pane header's jump menu can't reach.
-                    if delegate.canFavoriteFolder {
-                        // The label is decided when the menu is built, so the click does what it
-                        // said: an "Add" already done adds nothing rather than removing the folder.
-                        let isFavorite = delegate.isFolderFavorite(singleNode)
-                        Button {
-                            guard Self.favoriteLabelStillHolds(labelSaidFavorite: isFavorite,
-                                                               isFavoriteNow: delegate.isFolderFavorite(singleNode))
-                            else { return }
-                            delegate.handleToggleFolderFavorite(singleNode)
-                        } label: {
-                            // A star and a struck-through star, the pair Finder and Safari use.
-                            Label(isFavorite ? "Remove from Favorites" : "Add to Favorites",
-                                  systemImage: isFavorite ? "star.slash" : "star")
-                        }
-                        Divider()
-                    }
-                    SharedFileMenuItems.newFolder(at: singleNode.id, delegate: delegate)
-                    Divider()
-                    Button(action: { delegate.handleFocus(singleNode) }) {
-                        // On the comparison panes this isolates one folder mapping; on the rail,
-                        // with nothing to compare, it just drills in, so it reads "Open", or
-                        // Finder's "Show Package Contents" on a package, whose Open is its app.
-                        if isSingleSource {
-                            Label(singleNode.isPackage ? OpenInAppsOffer.showPackageContentsTitle : "Open",
-                                  systemImage: "arrow.forward")
-                        } else {
-                            Label("Compare Only This Folder", systemImage: "scope")
-                        }
-                    }
-                }
             }
-
-            if count > 1, delegate.canAskClaude {
-                AskClaudeMenuItems(nodes: selectedNodes, delegate: delegate)
-                Divider()
-            }
-
-            // Comparison-only: Ignore and Copy/Move to the other provider are meaningless on the
-            // single-source rail (there is no opposite pane), so they're dropped there.
-            if !isSingleSource {
-                let allIgnored = selectedNodes.allSatisfy { n in
-                    delegate.isNodeIgnored(n, currentPath: currentPath)
-                }
-                Button(action: { delegate.handleIgnore(selectedNodes) }) {
-                    Label(allIgnored ? "Include in Comparison" : "Ignore in Comparison", systemImage: allIgnored ? "eye" : "eye.slash")
-                }
-            }
-
-            // Separator before the clipboard section, skipped when nothing sits between it and the
-            // Refresh divider (single-source multi-select), so two dividers never stack.
-            if count == 1 || !isSingleSource {
-                Divider()
-            }
-
-            // One section for every verb that puts the selection somewhere: Cut, Copy, the two
-            // transfers, then Paste Here, the one item acting on the clicked row's folder instead.
-            Button(action: { delegate.handleCopyToClipboard(selectedNodes, isCut: true) }) {
-                Label(count > 1 ? "Cut \(count) Items" : "Cut", systemImage: "scissors")
-            }
-            
-            Button(action: { delegate.handleCopyToClipboard(selectedNodes, isCut: false) }) {
-                Label(count > 1 ? "Copy \(count) Items" : "Copy", systemImage: "doc.on.doc")
-            }
-
-            // The absolute destination verbs, in the comparison transfers' slot. Single-source only:
-            // on the two-pane menu they would sit beside "Move to <other pane>", two items opening
-            // with the same words, one asking a question and one not.
-            //
-            // **No `.keyboardShortcut` on either.** This menu is built per row, and `selectedNodes`
-            // falls back to this row's node, so a window-level key equivalent would bind to
-            // whichever row's menu registered and file a file the user never pointed at. It is also
-            // consulted before the first responder. Such a shortcut belongs on the window's command
-            // set, keyed off the live selection.
-            if isSingleSource {
-                // Copy before Move, as in the two-pane items below and File ▸ Copy to… / Move to….
-                Button(action: { delegate.handleChooseDestination(selectedNodes, isMove: false) }) {
-                    Label(count > 1 ? "Copy \(count) Items to…" : "Copy to…", systemImage: TransferGlyph.copy)
-                }
-                .lockedDuringRun()
-
-                Button(action: { delegate.handleChooseDestination(selectedNodes, isMove: true) }) {
-                    Label(count > 1 ? "Move \(count) Items to…" : "Move to…", systemImage: TransferGlyph.move(toRight: true))
-                }
-                .lockedDuringRun()
-            }
-
-            if !isSingleSource {
-                // The toolbar's `TransferGlyph`s: Copy is non-directional (the label names the
-                // pane), and Move points its arrow at the target pane, as the toolbar does.
-                Button(action: { delegate.handleCopy(selectedNodes) }) {
-                    Label(count > 1 ? "Copy \(count) Items to \(otherPaneName)" : "Copy to \(otherPaneName)", systemImage: TransferGlyph.copy)
-                }
-                .lockedDuringRun()
-
-                Button(action: { delegate.handleMove(selectedNodes) }) {
-                    Label(count > 1 ? "Move \(count) Items to \(otherPaneName)" : "Move to \(otherPaneName)", systemImage: TransferGlyph.move(toRight: isLeft))
-                }
-                .lockedDuringRun()
-            }
-
-            // Finder's New Folder with Selection, last of the verbs that put the selection
-            // somewhere. Only for items in one folder: there is no one place for the new folder
-            // otherwise. Greyed with Move to Trash for a file one-way sync keeps as a copy.
-            if let title = NewFolderWithSelectionOffer.title(for: selectedNodes, delegate: delegate) {
-                Button(action: { delegate.handleNewFolderWithSelection(selectedNodes) }) {
-                    Label(title, systemImage: "folder.badge.plus")
-                }
-                .disabled(OneWaySyncController.shared.refusal(forChanging: selectedNodes.map(\.id)) != nil)
-                .lockedDuringRun()
-            }
-
-            // Finder's Duplicate, after New Folder with Selection so Paste Here keeps its place, and
-            // away from Find Duplicates of This. Not in Compare (SH).
-            if DuplicateOffer.offers(selectedNodes, delegate: delegate, isComparing: !isSingleSource) {
+            // Finder's Duplicate. Not in Compare (SH).
+            if offersDuplicate {
                 Button(action: { delegate.handleDuplicate(selectedNodes) }) {
                     Label(DuplicateOffer.title, systemImage: DuplicateOffer.glyph)
                 }
                 .help(DuplicateOffer.help(count: count))
                 .lockedDuringRun()
             }
-
-            // Compress and Expand (RD74), after Duplicate: they too put something new beside the
-            // selection. Greyed for a cloud-only file, whose Download is in this same menu.
-            if ArchiveOffer.offersCompress(selectedNodes, delegate: delegate, isComparing: !isSingleSource) {
+            // Compress and Expand (RD74): they too put something new beside the selection. Greyed
+            // for a cloud-only file, whose Download is in this same menu.
+            if offersCompress {
                 let waits = ArchiveOffer.waitsForDownload(selectedNodes)
                 Button(action: { delegate.handleCompress(selectedNodes) }) {
                     Label(ArchiveOffer.compressTitle(selectedNodes), systemImage: ArchiveOffer.compressGlyph)
@@ -1646,7 +1514,7 @@ struct FileContextMenu: View {
                 .help(waits ? ArchiveOffer.downloadFirst : ArchiveOffer.compressHelp(count: count))
                 .lockedDuringRun()
             }
-            if ArchiveOffer.offersExpand(selectedNodes, delegate: delegate, isComparing: !isSingleSource) {
+            if offersExpand {
                 let waits = ArchiveOffer.waitsForDownload(selectedNodes)
                 Button(action: { delegate.handleExpand(selectedNodes[0]) }) {
                     Label(ArchiveOffer.expandTitle(selectedNodes[0]), systemImage: ArchiveOffer.expandGlyph)
@@ -1655,11 +1523,41 @@ struct FileContextMenu: View {
                 .help(waits ? ArchiveOffer.downloadFirst : ArchiveOffer.expandHelp)
                 .lockedDuringRun()
             }
+            // Finder's New Folder with Selection. Only for items in one folder: there is no one place
+            // for the new folder otherwise. Greyed with Move to Trash for a file one-way sync keeps
+            // as a copy.
+            if let newFolderTitle {
+                Button(action: { delegate.handleNewFolderWithSelection(selectedNodes) }) {
+                    Label(newFolderTitle, systemImage: "folder.badge.plus")
+                }
+                .disabled(OneWaySyncController.shared.refusal(forChanging: selectedNodes.map(\.id)) != nil)
+                .lockedDuringRun()
+            }
+            if hasChange {
+                Divider()
+            }
 
+            if let singleNode = single, singleNode.isDirectory {
+                folderItems(singleNode)
+            }
+
+            // The clipboard: Cut, Copy, Copy Path (SX), then Paste Here, the one item acting on the
+            // clicked row's folder instead. Paste Here stays greyed rather than hidden: the menu is
+            // built at a row's first right-click and kept, and nothing rebuilds it when Finder puts
+            // files on the clipboard (CR1).
+            Button(action: { delegate.handleCopyToClipboard(selectedNodes, isCut: true) }) {
+                Label(count > 1 ? "Cut \(count) Items" : "Cut", systemImage: "scissors")
+            }
+            Button(action: { delegate.handleCopyToClipboard(selectedNodes, isCut: false) }) {
+                Label(count > 1 ? "Copy \(count) Items" : "Copy", systemImage: "doc.on.doc")
+            }
+            // As on tabs, the Info sidebar and the Differences rows.
+            if let singleNode = single {
+                SharedFileMenuItems.copyPath(singleNode.id)
+            }
             SharedFileMenuItems.pasteHere(clipboardHasItems: delegate.clipboardHasItems) {
                 delegate.handlePaste(node)
             }
-
             // Pruned like every entry point, so the count isn't wrong ("Copy 3 items" for a folder
             // and two of its children, which transfer as 1). Empty on the rail and with no selection.
             if !otherSelectedNodes.isEmpty {
@@ -1672,17 +1570,75 @@ struct FileContextMenu: View {
                 }
                 .lockedDuringRun()
             }
+            Divider()
 
-            compareItems(node: node, selectedNodes: selectedNodes)
+            // Send it somewhere: the transfers, then Share….
+            //
+            // **No `.keyboardShortcut` on Copy to… or Move to….** This menu is built per row, and
+            // `selectedNodes` falls back to this row's node, so a window-level key equivalent would
+            // bind to whichever row's menu registered and file a file the user never pointed at. It
+            // is also consulted before the first responder. Such a shortcut belongs on the window's
+            // command set, keyed off the live selection.
+            if isSingleSource {
+                // The absolute destination verbs. Single-source only: on the two-pane menu they would
+                // sit beside "Move to <other pane>", two items opening with the same words, one
+                // asking a question and one not. Copy before Move, as File ▸ Copy to… / Move to….
+                Button(action: { delegate.handleChooseDestination(selectedNodes, isMove: false) }) {
+                    Label(count > 1 ? "Copy \(count) Items to…" : "Copy to…", systemImage: TransferGlyph.copy)
+                }
+                .lockedDuringRun()
 
-            // Share… (RD75) in a section of its own above Move to Trash…, as Finder has it.
+                Button(action: { delegate.handleChooseDestination(selectedNodes, isMove: true) }) {
+                    Label(count > 1 ? "Move \(count) Items to…" : "Move to…", systemImage: TransferGlyph.move(toRight: true))
+                }
+                .lockedDuringRun()
+            } else {
+                // The toolbar's `TransferGlyph`s: Copy is non-directional (the label names the
+                // pane), and Move points its arrow at the target pane, as the toolbar does.
+                Button(action: { delegate.handleCopy(selectedNodes) }) {
+                    Label(count > 1 ? "Copy \(count) Items to \(otherPaneName)" : "Copy to \(otherPaneName)", systemImage: TransferGlyph.copy)
+                }
+                .lockedDuringRun()
+
+                Button(action: { delegate.handleMove(selectedNodes) }) {
+                    Label(count > 1 ? "Move \(count) Items to \(otherPaneName)" : "Move to \(otherPaneName)", systemImage: TransferGlyph.move(toRight: isLeft))
+                }
+                .lockedDuringRun()
+            }
+            // Share… (RD75).
             if ShareOffer.offers(selectedNodes, delegate: delegate) {
-                Divider()
                 ShareMenuItem(nodes: selectedNodes, enabled: !ShareOffer.waitsForDownload(selectedNodes))
             }
-
             Divider()
-            
+
+            // Compare it: the file-pair doors, Find Duplicates of This, and Ignore in Comparison.
+            if hasCompare {
+                compareItems(node: node, selectedNodes: selectedNodes)
+                // A standing item, not a finding: "does this file have copies?" needs a scan, so the
+                // offer is to go look. Files only: a folder overlap group is a different unit, drawn
+                // differently.
+                //
+                // **No `.keyboardShortcut`**: this menu is built per row, so a window-level key
+                // equivalent binds to whichever row's menu registered, and this one opens a
+                // workspace and starts a scan.
+                if findsDuplicates, let singleNode = single {
+                    Button(action: { delegate.handleFindDuplicates(singleNode) }) {
+                        Label("Find Duplicates of This", systemImage: "doc.on.doc")
+                    }
+                    .help("Open Duplicates and reveal the group holding “\(singleNode.name)”.")
+                }
+                // Comparison-only: meaningless on the single-source rail, with no opposite pane.
+                if !isSingleSource {
+                    let allIgnored = selectedNodes.allSatisfy { n in
+                        delegate.isNodeIgnored(n, currentPath: currentPath)
+                    }
+                    Button(action: { delegate.handleIgnore(selectedNodes) }) {
+                        Label(allIgnored ? "Include in Comparison" : "Ignore in Comparison", systemImage: allIgnored ? "eye" : "eye.slash")
+                    }
+                }
+                Divider()
+            }
+
             // Ellipsis, as File ▸ Move Selection to Trash… has it: it asks first whenever "Confirm
             // before deleting" is on (the default), and this menu cannot see that setting.
             let syncedCopies = OneWaySyncController.shared.refusal(forChanging: selectedNodes.map(\.id))
@@ -1692,6 +1648,63 @@ struct FileContextMenu: View {
             .disabled(syncedCopies != nil)
             .lockedDuringRun()
         }
+    }
+
+    /// A folder's own blocks, after the change section: Organize's two doors, Favorites, New
+    /// Folder, then the pane's Open or Compare Only This Folder, each block closed by a separator.
+    @ViewBuilder
+    private func folderItems(_ folder: FileNode) -> some View {
+        // Point Organize at this folder, the folder counterpart to "Find duplicates of this". It
+        // must land somewhere before any scan has found anything.
+        if delegate.canOrganizeFolder {
+            // Glyphed like the rest: AppKit indents every title to clear the widest image, so an
+            // item without one reads as a hanging line.
+            Button {
+                delegate.handleOrganizeFolder(folder)
+            } label: {
+                Label("Organize This Folder…", systemImage: "folder.badge.gearshape")
+            }
+            // The shape question, from the row you are on. Same gate as its sibling: one workspace
+            // behind both.
+            Button {
+                delegate.handleCheckFolderShape(folder)
+            } label: {
+                Label("Check This Folder’s Shape", systemImage: "rectangle.3.group")
+            }
+            Divider()
+        }
+        // The sidebar's Favorites list, from the folder under the pointer, which the sidebar and the
+        // pane header's jump menu can't reach.
+        if delegate.canFavoriteFolder {
+            // The label is decided when the menu is built, so the click does what it said: an "Add"
+            // already done adds nothing rather than removing the folder.
+            let isFavorite = delegate.isFolderFavorite(folder)
+            Button {
+                guard Self.favoriteLabelStillHolds(labelSaidFavorite: isFavorite,
+                                                   isFavoriteNow: delegate.isFolderFavorite(folder))
+                else { return }
+                delegate.handleToggleFolderFavorite(folder)
+            } label: {
+                // A star and a struck-through star, the pair Finder and Safari use.
+                Label(isFavorite ? "Remove from Favorites" : "Add to Favorites",
+                      systemImage: isFavorite ? "star.slash" : "star")
+            }
+            Divider()
+        }
+        SharedFileMenuItems.newFolder(at: folder.id, delegate: delegate)
+        Divider()
+        Button(action: { delegate.handleFocus(folder) }) {
+            // On the comparison panes this isolates one folder mapping; on the rail, with nothing to
+            // compare, it just drills in, so it reads "Open", or Finder's "Show Package Contents" on
+            // a package, whose Open is its app.
+            if isSingleSource {
+                Label(folder.isPackage ? OpenInAppsOffer.showPackageContentsTitle : "Open",
+                      systemImage: "arrow.forward")
+            } else {
+                Label("Compare Only This Folder", systemImage: "scope")
+            }
+        }
+        Divider()
     }
 }
 

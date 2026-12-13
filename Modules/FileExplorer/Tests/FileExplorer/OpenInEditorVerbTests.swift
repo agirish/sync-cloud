@@ -73,13 +73,16 @@ import FileExplorerTestSupport
     /// The menu as drawn, in order, not the source that describes it (a source read can't see a
     /// `@ViewBuilder` branch that never builds). The hosted rows carry no readable text, so a row is
     /// recognised by its width: each item rendered alone, then matched in the whole menu.
-    @Test func theDrawnMenuPutsOpenInEditAboveGetInfo() throws {
+    @Test func theDrawnMenuLeadsWithOpenInEditWhereThereIsNoOpenWith() throws {
+        // `NoOpFileActionDelegate` opens no apps, so it draws no Open With ▸, where Open in Edit
+        // otherwise lives (SV): the item stays on the menu itself (CR4), first.
         let delegate = NoOpFileActionDelegate()
+        #expect(!delegate.canOpenInApps, "the premise: a host with no Open With")
         let editorWidth = Self.soloWidth(SharedFileMenuItems.openInEditor("/a/notes.md", delegate: delegate))
         let getInfoWidth = Self.soloWidth(SharedFileMenuItems.getInfo(for: "/a/notes.md", delegate: delegate))
-        let refreshWidth = Self.soloWidth(SharedFileMenuItems.refresh(delegate: delegate))
-        #expect(editorWidth > 0 && getInfoWidth > 0 && refreshWidth > 0, "an item drew nothing at all")
-        #expect(Set([editorWidth, getInfoWidth, refreshWidth]).count == 3,
+        let quickLookWidth = Self.soloWidth(Button(action: {}) { Label("Quick Look", systemImage: "doc.viewfinder") })
+        #expect(editorWidth > 0 && getInfoWidth > 0 && quickLookWidth > 0, "an item drew nothing at all")
+        #expect(Set([editorWidth, getInfoWidth, quickLookWidth]).count == 3,
                 "two of these labels now measure the same, so a row cannot be told from its neighbour")
 
         let drawn = Self.drawnRowWidths(for: "/a/notes.md", delegate: delegate)
@@ -87,19 +90,17 @@ import FileExplorerTestSupport
         let editor = try #require(drawn.firstIndex(of: editorWidth), "Open in Edit is not drawn at all")
         let getInfo = try #require(drawn.firstIndex(of: getInfoWidth), "Get Info is not drawn at all")
         #expect(editor < getInfo, "Open in Edit is drawn below Get Info")
-        // Refresh and its divider are all that precede it: the item leads the single-file branch.
-        #expect(editor == 1, "Open in Edit is the \(editor + 1)th item drawn, not the first after Refresh")
-        #expect(drawn.first == refreshWidth, "Refresh no longer leads the menu")
+        #expect(editor == 0, "Open in Edit is the \(editor + 1)th item drawn, not the first")
+        #expect(drawn.dropFirst().first == quickLookWidth, "Quick Look no longer follows it")
 
         // …and the same menu over an archive draws no editor row at all, which makes the index
-        // above a fact about this item rather than about whatever sits second.
+        // above a fact about this item rather than about whatever sits first.
         let archive = Self.drawnRowWidths(for: "/a/bundle.zip", delegate: delegate)
         #expect(!archive.contains(editorWidth), "an archive row draws Open in Edit")
-        #expect(archive.first == refreshWidth && archive.dropFirst().first == getInfoWidth,
-                "with no editor item, Get Info should lead the single-file branch")
+        #expect(archive.first == quickLookWidth, "with no editor item, Quick Look should lead the menu")
         // A PDF row draws it, in the same place.
         let pdf = Self.drawnRowWidths(for: "/a/report.pdf", delegate: delegate)
-        #expect(pdf.firstIndex(of: editorWidth) == 1, "a PDF row does not lead with Open in Edit")
+        #expect(pdf.firstIndex(of: editorWidth) == 0, "a PDF row does not lead with Open in Edit")
     }
 
     /// One item hosted alone, measured at the width the menu gives it.

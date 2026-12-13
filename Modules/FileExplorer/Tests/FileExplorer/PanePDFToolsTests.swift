@@ -90,8 +90,8 @@ private struct PDFToolDelegate: NoOpFileActions {
                                            delegate: PDFToolDelegate(box: ToolBox())))
     }
 
-    /// A single PDF row draws the submenu in its own section, after the open-and-inspect items and
-    /// before Rename, and Open in Edit still leads the branch, first after Refresh.
+    /// A single PDF row draws the submenu in the tools section, after the look-at-it items and
+    /// before Rename. Open in Edit leads the menu, on this host with no Open With (CR4).
     @Test func aSinglePDFRowDrawsTheSubmenuBetweenQuickLookAndRename() throws {
         let file = path("Statement.pdf")
         PDFFixtures.write(file, pages: 2)
@@ -109,7 +109,7 @@ private struct PDFToolDelegate: NoOpFileActions {
         let quickLookAt = try #require(drawn.firstIndex(of: quickLook))
         let renameAt = try #require(drawn.firstIndex(of: rename))
         #expect(quickLookAt < at && at < renameAt, "PDF Tools is at \(at), Quick Look \(quickLookAt), Rename \(renameAt)")
-        #expect(drawn.firstIndex(of: editor) == 1, "Open in Edit no longer leads the single-file branch")
+        #expect(drawn.firstIndex(of: editor) == 0, "Open in Edit no longer leads the menu")
     }
 
     /// Hidden, not greyed: a folder, a `.docx`, a cloud-only PDF and a selection holding anything
@@ -151,7 +151,8 @@ private struct PDFToolDelegate: NoOpFileActions {
                 "one PDF draws no submenu: \(one)")
     }
 
-    /// Three PDFs draw the batch submenu, first after Refresh, with four items and no password item.
+    /// Three PDFs draw the batch submenu, with four items and no password item. On this host, which
+    /// opens no apps, has no Claude and nothing in the cloud, the tools section leads the menu.
     @Test func threePDFsDrawTheBatchSubmenuWithFourItems() throws {
         let paths = ["One.pdf", "Two.pdf", "Three.pdf"].map(path)
         for file in paths { PDFFixtures.write(file, pages: 1) }
@@ -159,7 +160,7 @@ private struct PDFToolDelegate: NoOpFileActions {
         let delegate = PDFToolDelegate(box: box)
         let several = Self.soloWidth(PanePDFToolsSubmenu(offer: .several(paths: paths), delegate: delegate))
         let drawn = Self.drawnRowWidths(paths.map { node($0) }, delegate: delegate)
-        #expect(drawn.firstIndex { Self.same($0, several) } == 1, "the batch submenu is not first after Refresh: \(drawn)")
+        #expect(drawn.firstIndex { Self.same($0, several) } == 0, "the batch submenu does not lead the menu: \(drawn)")
 
         let items = Self.rings(AnyView(VStack(alignment: .leading) {
             PanePDFToolsSubmenu.severalItems(count: 3) { box.asked.append(($0, paths)) }

@@ -197,6 +197,8 @@ public struct FileOpener {
 struct OpenInAppsMenuItems: View {
     let nodes: [FileNode]
     let delegate: FileActionDelegate
+    /// The one file Edit opens, whose Open in Edit leads Open With ▸ (SV); nil for anything else.
+    var editPath: String? = nil
 
     var body: some View {
         if delegate.canOpenInApps, OpenInAppsOffer.offers(nodes) {
@@ -206,26 +208,41 @@ struct OpenInAppsMenuItems: View {
                 Label(OpenInAppsOffer.openTitle(count: nodes.count), systemImage: OpenInAppsOffer.openGlyph)
             }
             .help(OpenInAppsOffer.openHelp(count: nodes.count))
-            OpenWithSubmenu(nodes: nodes, delegate: delegate)
+            OpenWithSubmenu(nodes: nodes, delegate: delegate, editPath: editPath)
         }
     }
 }
 
 /// Open With ▸: the first file's default, then every app that opens all of them, then Other….
 /// Public so File ▸ Open With draws the same submenu.
+///
+/// The row menu passes `editPath` for one file Edit opens, and Open in Edit leads (SV). This
+/// app's own line then goes: it is listed only as the default, and for that file it opens Edit
+/// too. File ▸ passes none, since its own Open in Edit, with ⌘O, sits beside the submenu.
 public struct OpenWithSubmenu: View {
     let nodes: [FileNode]
     let delegate: FileActionDelegate
+    let editPath: String?
     var apps: OpenWithApps = OpenWithApps()
 
     public init(nodes: [FileNode], delegate: FileActionDelegate) {
+        self.init(nodes: nodes, delegate: delegate, editPath: nil)
+    }
+
+    init(nodes: [FileNode], delegate: FileActionDelegate, editPath: String?) {
         self.nodes = nodes
         self.delegate = delegate
+        self.editPath = editPath.flatMap { EditableText.opensInEdit(path: $0) ? $0 : nil }
     }
 
     public var body: some View {
-        let lines = apps.list(for: nodes.map(\.id))
+        let listed = apps.list(for: nodes.map(\.id))
+        let lines = editPath == nil ? listed : listed.filter { !$0.isSelf }
         Menu {
+            if let editPath {
+                SharedFileMenuItems.openInEditor(editPath, delegate: delegate)
+                Divider()
+            }
             ForEach(Array(lines.enumerated()), id: \.offset) { index, app in
                 Button {
                     // Every file in the app on the line, this one included: Open would send the

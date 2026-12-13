@@ -433,6 +433,11 @@ struct AskClaudeMenuItems: View {
     /// One title however many rows: Ask Claude About These N Items, just above, counts them.
     static let fileTitle = "File with Claude"
 
+    /// The row menu's submenu holding these (SW). The items inside keep their full names: Organize ▸
+    /// File with Claude, the Differences rows and Help call them that.
+    static let submenuTitle = "Claude"
+    static let glyph = "bubble.left.and.text.bubble.right"
+
     static func fileHelp(_ nodes: [FileNode]) -> String {
         let folders = nodes.filter(\.isDirectory).count
         if folders == 0 { return "Asks Claude where \(nodes.count == 1 ? "this goes" : "these go"). Nothing moves until you press Apply." }
@@ -454,7 +459,7 @@ struct AskClaudeMenuItems: View {
             guard delegate.askClaudeRefusal(nodes) == nil else { return }
             delegate.handleAskClaude(nodes)
         } label: {
-            Label(Self.askTitle(nodes.count), systemImage: "bubble.left.and.text.bubble.right")
+            Label(Self.askTitle(nodes.count), systemImage: Self.glyph)
         }
         .disabled(refusal != nil)
         .help(refusal ?? "Opens Ask Claude with \(nodes.count == 1 ? "this" : "these") attached, for your question.")
@@ -469,6 +474,8 @@ struct AskClaudeMenuItems: View {
         .disabled(refusal != nil)
         .help(refusal ?? Self.fileHelp(nodes))
         if nodes.count == 1, let node = nodes.first {
+            // Apart from the two that ask: this one changes what Claude may see.
+            Divider()
             let hidden = delegate.isHiddenFromClaude(node)
             // Hidden by a folder above it: Show takes that folder off the list, and all it holds
             // with it, so the item names it rather than reading as this row alone.

@@ -16985,3 +16985,8 @@ Mac's share sheet for the selection.
 ## Open With: the SyncCloud line takes every file — main only, not owed
 
 2026-12-12 (v7.3 review). Fixes v7.3-only code (RD72): no maintenance line has Open With.
+
+## Row menu in sections: Open in Edit in Open With, one Claude submenu — main only, not owed
+
+2026-12-12. Regroups the v7.3 row menu (RD71–RD75 items) and drops its Refresh; no maintenance line
+has Open With, Duplicate, Compress or Share, so there is nothing to carry.

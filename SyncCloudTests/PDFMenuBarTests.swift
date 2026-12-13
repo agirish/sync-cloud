@@ -378,10 +378,10 @@ import Testing
         #expect(pdfTools.contains(normalizedCode("run: { delegate.handlePDFTool($0, paths: $1) }")),
                 "the selection's tools do not run through the row menu's handler: \(pdfTools)")
 
-        // …and the row menu still asks it, both times.
+        // …and the row menu still asks it, once for one file and several alike.
         let pane = try repoFile("Modules/FileExplorer/Sources/FileExplorer/FileTreeView.swift")
-        #expect(CodeText(pane).count(of: "PanePDFToolOffer.forSelection(") == 2,
-                "the row menu no longer asks forSelection for both its submenus")
+        #expect(CodeText(pane).count(of: "PanePDFToolOffer.forSelection(") == 1,
+                "the row menu no longer asks forSelection for its submenu")
     }
 
     @Test func thePageVerbsAreResolvedThroughTheRule() throws {

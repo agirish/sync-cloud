@@ -394,7 +394,7 @@ private struct SaveDelegate: NoOpFileActions {
         return FocusRings.frames(in: host).sorted { $0.minY < $1.minY }
     }
 
-    /// One convertible file draws Save as PDF in PDF Tools' section, after Quick Look and before
+    /// One convertible file draws Save as PDF in the tools section, after Quick Look and before
     /// Rename.
     @Test func oneFileDrawsTheItemBetweenQuickLookAndRename() throws {
         let doc = path("Lease Renewal 2026.docx")
@@ -436,15 +436,15 @@ private struct SaveDelegate: NoOpFileActions {
             SourceText.normalized("Button(action: { delegate.handleSaveAsPDF(paths: offer.paths) })")))
     }
 
-    /// Several files draw "Save as PDF · 3 files" first after Refresh; a selection with a PDF in it
-    /// draws none.
-    @Test func severalFilesDrawTheBatchItemFirstAfterRefresh() throws {
+    /// Several files draw "Save as PDF · 3 files" in the tools section, which leads the menu on this
+    /// host (no apps, no Claude, nothing in the cloud); a selection with a PDF in it draws none.
+    @Test func severalFilesDrawTheBatchItemInTheToolsSection() throws {
         let paths = ["Lease.docx", "Deck.pptx", "Trip.md"].map(path)
         for file in paths { try Data("x".utf8).write(to: URL(fileURLWithPath: file)) }
         let delegate = SaveDelegate()
         let item = Self.soloWidth(SaveAsPDFMenuItem(offer: .several(paths: paths), delegate: delegate))
         let drawn = Self.drawnRowWidths(paths.map { node($0) }, delegate: delegate)
-        #expect(drawn.firstIndex(of: item) == 1, "Save as PDF · 3 files is not first after Refresh: \(drawn)")
+        #expect(drawn.firstIndex(of: item) == 0, "Save as PDF · 3 files does not lead the menu: \(drawn)")
 
         let pdf = path("Statement.pdf")
         PDFFixtures.write(pdf, pages: 1)

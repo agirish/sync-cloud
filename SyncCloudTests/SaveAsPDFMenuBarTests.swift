@@ -80,8 +80,9 @@ import Testing
         #expect(app.contains("PDFFillSignCommand() SaveAsPDFCommand()"), "Save as PDF is not in File's print group")
 
         let pane = try repoFile("Modules/FileExplorer/Sources/FileExplorer/FileTreeView.swift")
-        #expect(CodeText(pane).count(of: "SaveAsPDFOffer.forSelection(") == 2,
-                "the row menu no longer asks forSelection for both its items")
+        // Once, for one file and several alike.
+        #expect(CodeText(pane).count(of: "SaveAsPDFOffer.forSelection(") == 1,
+                "the row menu no longer asks forSelection for its item")
     }
 
     /// The pane delegate's act reaches the window's run, and the window draws its banner.

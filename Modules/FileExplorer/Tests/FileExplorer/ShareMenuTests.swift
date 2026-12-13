@@ -4,7 +4,7 @@ import Sync
 import Testing
 @testable import FileExplorer
 
-/// The row menu's Share… (RD75): one item, in a section of its own above Move to Trash…, in Compare
+/// The row menu's Share… (RD75): one item, last of the send-it section after Move to…, in Compare
 /// too (SH), greyed for a cloud-only file. Read off the real row menu.
 @MainActor
 @Suite struct ShareMenuTests {
@@ -34,12 +34,15 @@ import Testing
     private static let x = FileNode(id: "/a/x.pdf", name: "x.pdf", isDirectory: false)
     private static let folder = FileNode(id: "/a/Taxes", name: "Taxes", isDirectory: true, children: [])
 
-    @Test func itIsOneItemInItsOwnSectionAboveTheTrash() throws {
+    @Test func itIsLastOfTheSendSectionAfterMoveTo() throws {
         for (nodes, single) in [([Self.x], true), ([Self.x, Self.folder], true), ([Self.x], false)] {
             let titles = Self.titles(Self.menu(selecting: nodes, delegate: Host(), singleSource: single))
             let item = try #require(titles.firstIndex(of: "Share…"), "the menu reads \(titles)")
-            #expect(titles[item - 1] == "" && titles[item + 1] == "", "a section of its own: \(titles)")
-            #expect(titles[item + 2].hasPrefix("Move") && titles[item + 2].hasSuffix("to Trash…"), "the menu reads \(titles)")
+            try #require(item > 0 && item + 1 < titles.count, "the menu reads \(titles)")
+            #expect(titles[item - 1].hasPrefix("Move") && !titles[item - 1].hasSuffix("to Trash…"),
+                    "Share… does not follow the Move transfer: \(titles)")
+            #expect(titles[item + 1] == "", "Share… does not end its section: \(titles)")
+            #expect(titles.last?.hasSuffix("to Trash…") == true, "the menu reads \(titles)")
             #expect(titles.filter { $0 == "Share…" }.count == 1)
         }
     }

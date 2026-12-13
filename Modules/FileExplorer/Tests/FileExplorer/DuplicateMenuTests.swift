@@ -4,8 +4,9 @@ import Sync
 import Testing
 @testable import FileExplorer
 
-/// The row menu's Duplicate (RD73): after New Folder with Selection, before Paste Here, outside
-/// Compare only (SH), and only from a host that can duplicate. Read off the real row menu.
+/// The row menu's Duplicate (RD73): in the change section, after Rename and before New Folder with
+/// Selection, outside Compare only (SH), and only from a host that can duplicate. Read off the real
+/// row menu.
 @MainActor
 @Suite struct DuplicateMenuTests {
 
@@ -31,12 +32,14 @@ import Testing
     private static let x = FileNode(id: "/a/x.txt", name: "x.txt", isDirectory: false)
     private static let y = FileNode(id: "/a/y.txt", name: "y.txt", isDirectory: false)
 
-    @Test func itSitsBetweenNewFolderWithSelectionAndPasteHere() throws {
+    @Test func itSitsAfterRenameAndBeforeNewFolderWithSelection() throws {
         for nodes in [[Self.x], [Self.x, Self.y]] {
             let titles = Self.titles(selecting: nodes, delegate: Host())
             let item = try #require(titles.firstIndex(of: "Duplicate"), "the menu reads \(titles)")
-            #expect(titles[item - 1].hasPrefix("New Folder with Selection"), "the menu reads \(titles)")
-            #expect(titles[item + 1] == "Paste Here", "the menu reads \(titles)")
+            try #require(item + 1 < titles.count, "the menu reads \(titles)")
+            // Several rows have no Rename: Duplicate opens the section, here the menu's first.
+            #expect((item == 0 ? "" : titles[item - 1]) == (nodes.count == 1 ? "Rename" : ""), "the menu reads \(titles)")
+            #expect(titles[item + 1].hasPrefix("New Folder with Selection"), "the menu reads \(titles)")
         }
     }
 

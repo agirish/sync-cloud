@@ -4,9 +4,8 @@ import Sync
 import Testing
 @testable import FileExplorer
 
-/// The row menu's New Folder with Selection: Finder's title with the count, last of the verbs that
-/// put the selection somewhere, offered only for items in one folder and only by a host that can
-/// make the folder. Read off the real row menu through `NSHostingMenu`.
+/// The row menu's New Folder with Selection: Finder's title with the count, last of the change
+/// section, offered only for items in one folder and only by a host that can make the folder. Read off the real row menu through `NSHostingMenu`.
 @MainActor
 @Suite struct NewFolderWithSelectionMenuTests {
 
@@ -35,12 +34,12 @@ import Testing
     private static let x = FileNode(id: "/a/x.txt", name: "x.txt", isDirectory: false)
     private static let y = FileNode(id: "/a/y.txt", name: "y.txt", isDirectory: false)
 
-    @Test func severalItemsInOneFolderAreOfferedItAheadOfPasteHere() throws {
+    @Test func severalItemsInOneFolderAreOfferedItAheadOfTheClipboard() throws {
         let titles = Self.titles(Self.menu(selecting: [Self.x, Self.y], row: Self.x, delegate: Host()))
         let item = try #require(titles.firstIndex(of: "New Folder with Selection (2 Items)"), "the menu reads \(titles)")
-        let paste = try #require(titles.firstIndex(of: "Paste Here"), "the menu reads \(titles)")
-        #expect(item + 1 == paste, "the menu reads \(titles)")
-        #expect(titles[item - 1] == "Move 2 Items to…", "the menu reads \(titles)")
+        try #require(item + 2 < titles.count, "the menu reads \(titles)")
+        // It ends the change section; Cut opens the next.
+        #expect(titles[item + 1] == "" && titles[item + 2] == "Cut 2 Items", "the menu reads \(titles)")
     }
 
     @Test func oneItemReadsOneItem() {

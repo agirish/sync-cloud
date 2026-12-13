@@ -1584,30 +1584,41 @@ import Sync
                 "the header menu offers Close Tab at one tab, where it would close the window")
     }
 
-    /// Open in Edit leads the single-file branch, ahead of Get Info and Reveal in Finder: Edit is this
-    /// app's own workspace, and the other two hand the file elsewhere. `OpenInEditorVerbTests` pins the
-    /// item and its gate; this pins the order, sliced to `FileContextMenu`'s body because
-    /// `SharedFileMenuItems.openInEditor` is declared above it and a whole-file scan finds that first.
-    @Test func openInEditLeadsTheRowMenusSingleFileBranch() throws {
+    /// Open in Edit leads Open With ▸ (SV), the row menu's first section, so it still sits ahead of
+    /// Quick Look, Get Info and Reveal in Finder: Edit is this app's own workspace, and those hand
+    /// the file elsewhere. A host with no Open With draws it on the menu itself, in the same place
+    /// (CR4). `OpenInEditorVerbTests` and `OpenInAppsTests` read the drawn menus; this pins the source,
+    /// sliced to `FileContextMenu` because `SharedFileMenuItems.openInEditor` is declared above it.
+    @Test func openInEditLeadsTheRowMenuThroughOpenWith() throws {
         let code = try repoFile("Modules/FileExplorer/Sources/FileExplorer/FileTreeView.swift")
         let menu = sourceCodeOnly(try declarationBody(of: "struct FileContextMenu: View {", in: code))
         // The region really is the menu, and not an empty or wrongly-sliced one.
         #expect(menu.contains("Label(\"Reveal in Finder\""), "the slice is not FileContextMenu's body")
-        #expect(menu.contains("Label(\"Quick Look\""), "the slice is not FileContextMenu's body")
 
-        let editor = try #require(menu.range(of: "SharedFileMenuItems.openInEditor("),
-                                  "the row menu no longer offers Open in Edit")
-        let getInfo = try #require(menu.range(of: "SharedFileMenuItems.getInfo("),
-                                   "the row menu no longer offers Get Info")
+        // Gated on one file Edit opens: leading the menu must not mean offering a folder to the
+        // editor, which the verb's own text gate would then silently refuse.
+        #expect(menu.contains("single.flatMap { !$0.isDirectory && EditableText.opensInEdit(path: $0.id) ? $0.id : nil }"),
+                "the Edit path is no longer one file Edit opens")
+        let openWith = try #require(menu.range(of: "OpenInAppsMenuItems(nodes: selectedNodes, delegate: delegate, editPath: editPath)"),
+                                    "Open With is no longer handed the Edit path")
+        let fallback = try #require(menu.range(of: "SharedFileMenuItems.openInEditor(editPath,"),
+                                    "a host with no Open With loses Open in Edit")
+        let quickLook = try #require(menu.range(of: "Label(\"Quick Look\""))
+        let getInfo = try #require(menu.range(of: "SharedFileMenuItems.getInfo("))
         let reveal = try #require(menu.range(of: "Label(\"Reveal in Finder\""))
-        #expect(editor.lowerBound < getInfo.lowerBound,
-                "Open in Edit sank below Get Info — it is no longer where the eye lands")
-        #expect(getInfo.lowerBound < reveal.lowerBound, "Get Info and Reveal in Finder swapped")
+        #expect(openWith.lowerBound < quickLook.lowerBound && fallback.lowerBound < quickLook.lowerBound,
+                "Open in Edit sank below Quick Look — it is no longer where the eye lands")
+        #expect(quickLook.lowerBound < getInfo.lowerBound && getInfo.lowerBound < reveal.lowerBound,
+                "the look-at-it section is out of order")
 
-        // And it is still gated on the row being a file: leading the menu must not mean offering
-        // the editor for a folder, which the verb's own text gate would then silently refuse.
-        let lead = String(menu[..<editor.lowerBound].suffix(200))
-        #expect(lead.contains("!singleNode.isDirectory"), "a FOLDER is offered to the editor")
+        // Inside Open With, the line comes before the apps.
+        let submenu = sourceCodeOnly(try declarationBody(
+            of: "public struct OpenWithSubmenu: View {",
+            in: try repoFile("Modules/FileExplorer/Sources/FileExplorer/OpenInApps.swift")))
+        let line = try #require(submenu.range(of: "SharedFileMenuItems.openInEditor(editPath,"),
+                                "Open With no longer draws Open in Edit")
+        let apps = try #require(submenu.range(of: "ForEach(Array(lines.enumerated())"))
+        #expect(line.lowerBound < apps.lowerBound, "Open in Edit sank below the apps in Open With")
     }
 
     /// Discovery beats tidiness: the row menu's tab item sits above Quick Look, not at the bottom

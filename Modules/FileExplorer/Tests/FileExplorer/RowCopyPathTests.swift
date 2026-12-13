@@ -22,13 +22,14 @@ import Testing
         return menu.items.map(\.title)
     }
 
-    /// One file: Copy Path, right after Quick Look.
-    @Test func aFileRowOffersCopyPathAfterQuickLook() throws {
+    /// One file: Copy Path in the clipboard section, right after Copy (SX).
+    @Test func aFileRowOffersCopyPathAfterCopy() throws {
         let file = FileNode(id: "/a/never-on-disk-report.txt", name: "never-on-disk-report.txt",
                             isDirectory: false)
         let titles = Self.titles(selecting: [], row: file)
-        let quickLook = try #require(titles.firstIndex(of: "Quick Look"), "the menu reads \(titles)")
-        #expect(titles.dropFirst(quickLook + 1).first == "Copy Path", "the menu reads \(titles)")
+        let copy = try #require(titles.firstIndex(of: "Copy"), "the menu reads \(titles)")
+        #expect(titles.dropFirst(copy + 1).first == "Copy Path", "the menu reads \(titles)")
+        #expect(titles.filter { $0 == "Copy Path" }.count == 1, "the menu reads \(titles)")
     }
 
     /// The control: a selection of two has no single path, so no Copy Path; the item rides on the
