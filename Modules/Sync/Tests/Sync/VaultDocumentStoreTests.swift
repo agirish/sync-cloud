@@ -162,6 +162,16 @@ import Testing
         #expect(store.backups.count == 2)
     }
 
+    /// Runs a save that waits for the lock on a thread of its own. The wait blocks its thread, and
+    /// on a cooperative one two such waits and a parked gate held a 3-core runner's whole pool, so
+    /// the test could never resume to let the lock go (docs/flaky-tests.md, "Every gate parks at
+    /// once").
+    private static func onItsOwnThread(_ work: @escaping @Sendable () -> Bool) -> Task<Bool, Never> {
+        Task.detached {
+            await withCheckedContinuation { done in Thread { done.resume(returning: work()) }.start() }
+        }
+    }
+
     @Test func theLockIsHeldAroundTheSwapAndLetGo() async throws {
         let setup = try Setup(); defer { setup.scratch.remove() }
         let store = setup.store()
@@ -173,7 +183,7 @@ import Testing
         #expect(flock(descriptor, LOCK_EX | LOCK_NB) == 0, "free once the save is done")
         // Held by another: the save waits for it.
         let url = setup.scratch.fileURL, keychain = setup.keychain
-        let saving = Task.detached { () -> Bool in
+        let saving = Self.onItsOwnThread { () -> Bool in
             // A minute: a loaded Mac can stretch the test's own wait past the five seconds a save
             // waits, which made this red under a full gate (the second review).
             var other = VaultStore(fileURL: url, keychain: keychain, migrating: true, anotherCopyRunning: { false })
@@ -198,7 +208,7 @@ import Testing
         defer { close(descriptor) }
         #expect(flock(descriptor, LOCK_EX | LOCK_NB) == 0)
         let url = setup.scratch.fileURL, keychain = setup.keychain, now = setup.clock.now
-        let replacing = Task.detached { () -> Bool in
+        let replacing = Self.onItsOwnThread { () -> Bool in
             var other = VaultStore(fileURL: url, keychain: keychain, migrating: true, anotherCopyRunning: { false })
             other.lockWait = 600   // returns at the unlock; only a stalled runner waits longer (docs/flaky-tests.md)
             return (try? other.saveDocument(Self.document([Self.entry(3)]), expecting: .absent, replacingAt: now)) != nil
