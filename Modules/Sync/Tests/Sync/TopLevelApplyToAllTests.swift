@@ -45,7 +45,7 @@ import Testing
         let m = manager(asked, bulk: (.keepBoth, true))
         defer { removeHistoryStoreFiles(m.syncHistoryStore) }
 
-        let copied = await m.copyItems(nodes: f.nodes, toPath: f.dst.path, fileManager: FileManager.default)
+        let copied = await m.copyItems(nodes: f.nodes, toPath: f.dst.path, fileManager: ScratchTrash(in: f.root))
         #expect(copied.count == 3)
         #expect(asked.bulk == 1 && asked.single == 0, "bulk \(asked.bulk), single \(asked.single)")
         #expect(FileManager.default.fileExists(atPath: f.dst.appendingPathComponent("c 2.txt").path))
@@ -57,7 +57,7 @@ import Testing
         let asked = Asked()
         let m = manager(asked, bulk: (.skip, false))
         defer { removeHistoryStoreFiles(m.syncHistoryStore) }
-        _ = await m.copyItems(nodes: f.nodes, toPath: f.dst.path, fileManager: FileManager.default)
+        _ = await m.copyItems(nodes: f.nodes, toPath: f.dst.path, fileManager: ScratchTrash(in: f.root))
         #expect(asked.bulk == 2 && asked.single == 0)
     }
 
@@ -67,7 +67,7 @@ import Testing
         let asked = Asked()
         let m = manager(asked, bulk: (.skip, true))
         defer { removeHistoryStoreFiles(m.syncHistoryStore) }
-        _ = await m.copyItems(nodes: f.nodes, toPath: f.dst.path, fileManager: FileManager.default)
+        _ = await m.copyItems(nodes: f.nodes, toPath: f.dst.path, fileManager: ScratchTrash(in: f.root))
         #expect(asked.single == 1, "the folder is asked on its own")
         #expect(asked.bulk == 1, "the files are asked once")
 
@@ -76,7 +76,7 @@ import Testing
         let asked1 = Asked()
         let m1 = manager(asked1, bulk: (.skip, true))
         defer { removeHistoryStoreFiles(m1.syncHistoryStore) }
-        _ = await m1.copyItems(nodes: one.nodes, toPath: one.dst.path, fileManager: FileManager.default)
+        _ = await m1.copyItems(nodes: one.nodes, toPath: one.dst.path, fileManager: ScratchTrash(in: one.root))
         #expect(asked1.single == 1 && asked1.bulk == 0)
     }
 
@@ -93,8 +93,10 @@ import Testing
         let asked = Asked()
         let m = manager(asked, bulk: (.replace, true))
         defer { removeHistoryStoreFiles(m.syncHistoryStore) }
-        _ = await m.copyItems(nodes: nodes, toPath: f.dst.path, fileManager: FileManager.default)
+        let trash = ScratchTrash(in: f.root)
+        _ = await m.copyItems(nodes: nodes, toPath: f.dst.path, fileManager: trash)
         #expect(asked.bulk == 1, "the files are asked once")
         #expect(asked.single == 1, "the folder onto a file was covered by the files' apply to all")
+        #expect(trash.names == ["a (replaced).txt", "b (replaced).txt"], "the replaced files went to the test's Trash, not his")
     }
 }
