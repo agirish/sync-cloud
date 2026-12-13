@@ -590,6 +590,14 @@ extension FileSyncManager {
         }
     }
 
+    /// The folders a comparison map holds as unread, for the warm scan's log line, by their key
+    /// under the pane's folder. The folder itself is keyed "" (an unreadable root), which would
+    /// print as a blank name, so it is named as itself.
+    nonisolated static func unreadFolderNames(_ info: [String: FileDiffEngine.FileInfo]) -> [String] {
+        info.filter { $0.value.isDirectory && $0.value.isUnexplored }
+            .map { $0.key.isEmpty ? "(the folder itself)" : $0.key }
+    }
+
     /// Post-refresh hygiene: removes `.tmp_<UUID>` working files a crashed or force-quit safe
     /// copy/move left behind (normal exits clean up via `defer`). Candidates come from the trees
     /// this refresh just walked, so no extra I/O. `.rollback_<UUID>` backups stay: they are the
@@ -810,7 +818,7 @@ extension FileSyncManager {
                 // changes what the result means. Read off the maps in this detached task: walking
                 // the trees on the main actor would cost up to 200k nodes per scan there.
                 for (side, root, info) in [("left", leftURL.path, leftFilesInfo), ("right", rightURL.path, rightFilesInfo)] {
-                    let unread = info.filter { $0.value.isDirectory && $0.value.isUnexplored }.map(\.key)
+                    let unread = Self.unreadFolderNames(info)
                     guard !unread.isEmpty else { continue }
                     Logger.shared.warning("[scan] \(scanTag) the \(side) tree is incomplete — this comparison covers what was walked, and reports nothing under an unread folder as missing")
                     // Named once per launch for the same set, as the cold walk's unreadable entries are.
