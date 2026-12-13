@@ -10,7 +10,8 @@ import Events
 
     @Test func theActionFilterNamesTrashMoves() {
         #expect(ActivityEventsView.actionOptions.map(\.label)
-                == ["All Events", "Copies", "Moves", "Moves to Trash & Deletes", "Date Matches", "New Folders"])
+                == ["All Events", "Copies", "Moves", "Moves to Trash & Deletes", "Date Matches", "New Folders",
+                   "Compressions", "Expansions"])
         #expect(ActivityEventsView.actionOptions.first { $0.label == "Moves to Trash & Deletes" }?.action == .action(.delete))
     }
 

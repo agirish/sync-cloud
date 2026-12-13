@@ -15,6 +15,9 @@ public enum PaneEmptyState: Equatable, Sendable {
     case providerDisabled
     /// The provider's root path is missing or not a directory.
     case invalidRoot
+    /// The pane's folder couldn't be listed: unreadable, or (`missing`) no longer there. Never
+    /// "Folder is empty", which would say a folder holds nothing when nobody could look (FR61 U2).
+    case focusUnreadable(missing: Bool)
     /// The directory exists but has no visible entries. `hasOnlyHiddenEntries` is true when
     /// entries exist but the hidden-files filter removed all of them.
     case emptyFolder(hasOnlyHiddenEntries: Bool)
@@ -31,22 +34,31 @@ public enum PaneEmptyState: Equatable, Sendable {
         return "No matching files in \(folder)"
     }
 
+    /// The title for a folder the pane couldn't list.
+    public static func focusUnreadableTitle(missing: Bool) -> String {
+        missing ? "This folder is no longer there" : "Can’t read this folder"
+    }
+
     /// Classifies the placeholder from cheap state, no disk I/O. `rootIsValid` is SettingsManager's
     /// last check of the provider root, so a vanished focused subfolder still reads as empty.
     /// Order matters: loading wins (no pane is called empty while it's read), and a disabled
-    /// provider outranks an invalid root because re-enabling is the actionable fix.
+    /// provider outranks an invalid root because re-enabling is the actionable fix. A folder the
+    /// walk couldn't list (`focusProblem`, the manager's last word on it) comes next: the provider
+    /// is fine, but this folder can't be shown.
     public static func classify(
         treeIsEmpty: Bool,
         isLoading: Bool,
         providerIsEnabled: Bool,
         rootIsValid: Bool,
         hasOnlyHiddenEntries: Bool,
-        typeFilterEmptied: PaneTypeFilter? = nil
+        typeFilterEmptied: PaneTypeFilter? = nil,
+        focusProblem: PaneFocusProblem? = nil
     ) -> PaneEmptyState {
         guard treeIsEmpty else { return .none }
         if isLoading { return .loading }
         if !providerIsEnabled { return .providerDisabled }
         if !rootIsValid { return .invalidRoot }
+        if let focusProblem { return .focusUnreadable(missing: focusProblem == .missing) }
         if let typeFilterEmptied { return .filteredOut(typeFilterEmptied) }
         return .emptyFolder(hasOnlyHiddenEntries: hasOnlyHiddenEntries)
     }

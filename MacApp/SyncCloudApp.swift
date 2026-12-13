@@ -1112,6 +1112,31 @@ class SyncCloudAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Whether one-way sync has a pass or an answer under way: either may be writing in Dropbox or
+    /// iCloud, and neither is in the sync manager's count.
+    nonisolated static func oneWaySyncAQuitWouldInterrupt(isRunning: Bool, isAnswering: Bool) -> Bool {
+        isRunning || isAnswering
+    }
+
+    /// The quit guard's count: the sync manager's operations, and one-way sync's pass or answer as one.
+    nonisolated static func operationsAQuitWouldInterrupt(fileOperations: Int, oneWaySyncBusy: Bool) -> Int {
+        fileOperations + (oneWaySyncBusy ? 1 : 0)
+    }
+
+    /// The quit warning's title and first sentence, naming one-way sync when it is what is under way.
+    nonisolated static func quitWarningWords(fileOperations: Int, oneWaySyncBusy: Bool) -> (message: String, informative: String) {
+        let oneWay = "stops one-way sync partway through the changes it is making"
+        switch (fileOperations > 0, oneWaySyncBusy) {
+        case (false, true):
+            return ("One-Way Sync in Progress", "Quitting now \(oneWay).")
+        case (true, true):
+            return ("File Operations in Progress",
+                    "Quitting now may cause data corruption or partial synchronization, and \(oneWay).")
+        default:
+            return ("File Operations in Progress", "Quitting now may cause data corruption or partial synchronization.")
+        }
+    }
+
     /// Pure decision: which quit path applies, given the in-flight operation count and the
     /// warn-before-quit setting, so `SyncCloudTests` can pin the branches without a modal.
     /// `nonisolated` so the tests need not hop to the main actor.
@@ -1192,7 +1217,11 @@ class SyncCloudAppDelegate: NSObject, NSApplicationDelegate {
         let manager = syncManager ?? Self.sharedSyncManager
         // A Restructure landing counts too: its re-derive queues nothing, and a quit there leaves
         // the survey on a folder with nothing learned in it yet.
-        let activeOperations = manager?.operationsAQuitWouldInterrupt ?? 0
+        let fileOperations = manager?.operationsAQuitWouldInterrupt ?? 0
+        // One-way sync's pass or answer writes too, outside the sync manager's count.
+        let oneWaySync = OneWaySyncController.shared
+        let oneWaySyncBusy = Self.oneWaySyncAQuitWouldInterrupt(isRunning: oneWaySync.isRunning, isAnswering: oneWaySync.isAnswering)
+        let activeOperations = Self.operationsAQuitWouldInterrupt(fileOperations: fileOperations, oneWaySyncBusy: oneWaySyncBusy)
         // Respect the General setting; default to warning when the key was never written.
         let warnBeforeQuit = UserDefaults.standard.object(forKey: GeneralSettings.warnBeforeQuitKey) as? Bool ?? true
 
@@ -1298,11 +1327,12 @@ class SyncCloudAppDelegate: NSObject, NSApplicationDelegate {
 
         case .warn(let count, let unsaved):
             let alert = NSAlert()
-            alert.messageText = "File Operations in Progress"
+            let words = Self.quitWarningWords(fileOperations: fileOperations, oneWaySyncBusy: oneWaySyncBusy)
+            alert.messageText = words.message
             // The document's sentence is appended, not given its own alert: two modal questions in
             // a row teach people to dismiss both unread.
             let name = Self.sharedEditorDocument?.name ?? "the open document"
-            alert.informativeText = "Quitting now may cause data corruption or partial synchronization."
+            alert.informativeText = words.informative
                 + Self.fileOperationsDocumentSentence(name: name, isDirty: isDirty, isOnlyCopy: isOnlyCopy,
                                                       cause: unsaved ? cause : nil)
                 + (keptAside.map { " " + Self.keptAsideSentence(name: name, clause: $0) } ?? "")

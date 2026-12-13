@@ -141,6 +141,11 @@ public struct FileTreeView: View, Equatable {
     /// provider's root the last path component is a container name nobody would recognize.
     public let typeFilterFolderName: String?
     public let onClearTypeFilter: (() -> Void)?
+    /// Why the pane's folder couldn't be listed, or nil (`FileSyncManager.leftFocusProblem`).
+    public let focusProblem: PaneFocusProblem?
+    /// Takes the pane to the folder holding its folder, offered beside "Can't read this folder";
+    /// nil at a provider's root, which has no enclosing folder inside the pane.
+    public let onGoToEnclosingFolder: (() -> Void)?
     /// Which hit ↩/⇧↩ have walked to. This view reveals it on arrival, one hit at a time: expanding
     /// its ancestors and scrolling to it in Tree, opening the columns down to it in Columns.
     public let searchHitIndex: Int
@@ -261,7 +266,9 @@ public struct FileTreeView: View, Equatable {
     /// would clear entries this pane can't serve. Non-private so `FileTreeViewPaneNameTests` pins it.
     var badgeMemoRoot: String { currentPath }
 
-    public init(tree: PaneTree, otherTree: PaneTree, isLoading: Bool, currentPath: String, selection: Binding<Set<String>>, otherSelection: Set<String>, isLeft: Bool, delegate: FileActionDelegate, diffIndex: DiffStatusIndex = .empty, otherPaneName: String? = nil, rootPathIsValid: Bool = true, providerIsEnabled: Bool = true, hasOnlyHiddenEntries: Bool = false, rootPath: String? = nil, onOpenSettings: (() -> Void)? = nil, isSingleSource: Bool = false, placement: PaneBarPlacement? = nil, onBarEdgeFlip: (() -> Void)? = nil, search: PaneSearchResults? = nil, searchHitIndex: Int = 0, searchRevealNonce: Int = 0, rowReveal: PaneRowReveal? = nil, onRowRevealed: ((PaneRowReveal) -> Void)? = nil, isActivePane: Bool = true, viewMode: PaneViewMode = .tree, childrenIndex: PaneChildrenIndex? = nil, browsePath: Binding<PaneBrowsePath> = .constant(PaneBrowsePath()), onColumnNavigate: ((PaneBrowsePath) -> Void)? = nil, onNeedChildren: ((String, Bool) -> Void)? = nil, graftsInFlight: Set<String> = [], sortOption: SortOption = .name, onBackgroundDeselect: ((Int?) -> Void)? = nil, onQuickLook: ((URL) -> Void)? = nil, downloadChannel: NotificationCenter = .default, hostExpanded: Binding<Set<String>>? = nil, typeFilter: PaneTypeFilterDecor? = nil, typeFilterEmptied: PaneTypeFilter? = nil, typeFilterFolderName: String? = nil, onClearTypeFilter: (() -> Void)? = nil) {
+    public init(tree: PaneTree, otherTree: PaneTree, isLoading: Bool, currentPath: String, selection: Binding<Set<String>>, otherSelection: Set<String>, isLeft: Bool, delegate: FileActionDelegate, diffIndex: DiffStatusIndex = .empty, otherPaneName: String? = nil, rootPathIsValid: Bool = true, providerIsEnabled: Bool = true, hasOnlyHiddenEntries: Bool = false, rootPath: String? = nil, onOpenSettings: (() -> Void)? = nil, isSingleSource: Bool = false, placement: PaneBarPlacement? = nil, onBarEdgeFlip: (() -> Void)? = nil, search: PaneSearchResults? = nil, searchHitIndex: Int = 0, searchRevealNonce: Int = 0, rowReveal: PaneRowReveal? = nil, onRowRevealed: ((PaneRowReveal) -> Void)? = nil, isActivePane: Bool = true, viewMode: PaneViewMode = .tree, childrenIndex: PaneChildrenIndex? = nil, browsePath: Binding<PaneBrowsePath> = .constant(PaneBrowsePath()), onColumnNavigate: ((PaneBrowsePath) -> Void)? = nil, onNeedChildren: ((String, Bool) -> Void)? = nil, graftsInFlight: Set<String> = [], sortOption: SortOption = .name, onBackgroundDeselect: ((Int?) -> Void)? = nil, onQuickLook: ((URL) -> Void)? = nil, downloadChannel: NotificationCenter = .default, hostExpanded: Binding<Set<String>>? = nil, typeFilter: PaneTypeFilterDecor? = nil, typeFilterEmptied: PaneTypeFilter? = nil, typeFilterFolderName: String? = nil, onClearTypeFilter: (() -> Void)? = nil, focusProblem: PaneFocusProblem? = nil, onGoToEnclosingFolder: (() -> Void)? = nil) {
+        self.focusProblem = focusProblem
+        self.onGoToEnclosingFolder = onGoToEnclosingFolder
         self.typeFilter = typeFilter
         self.typeFilterEmptied = typeFilterEmptied
         self.typeFilterFolderName = typeFilterFolderName
@@ -338,6 +345,8 @@ public struct FileTreeView: View, Equatable {
             && lhs.typeFilterEmptied == rhs.typeFilterEmptied
             && lhs.typeFilterFolderName == rhs.typeFilterFolderName
             && (lhs.onClearTypeFilter == nil) == (rhs.onClearTypeFilter == nil)
+            && lhs.focusProblem == rhs.focusProblem
+            && (lhs.onGoToEnclosingFolder == nil) == (rhs.onGoToEnclosingFolder == nil)
             && lhs.searchHitIndex == rhs.searchHitIndex
             // In the gate because the reveal's `.onChange` only sees values that cause a re-render.
             && lhs.searchRevealNonce == rhs.searchRevealNonce
@@ -626,7 +635,8 @@ public struct FileTreeView: View, Equatable {
             providerIsEnabled: providerIsEnabled,
             rootIsValid: rootPathIsValid,
             hasOnlyHiddenEntries: hasOnlyHiddenEntries,
-            typeFilterEmptied: typeFilterEmptied
+            typeFilterEmptied: typeFilterEmptied,
+            focusProblem: focusProblem
         )
     }
 
@@ -703,6 +713,17 @@ public struct FileTreeView: View, Equatable {
                     detail: "The configured folder is missing or not a directory.",
                     path: rootPath
                 )
+            case .focusUnreadable(let missing):
+                EmptyStateView(
+                    icon: missing ? "questionmark.folder" : "lock.circle",
+                    tint: SemanticColor.warning,
+                    title: PaneEmptyState.focusUnreadableTitle(missing: missing),
+                    message: missing ? "It was moved, renamed or deleted." : "SyncCloud doesn’t have permission to list it.",
+                    secondary: onGoToEnclosingFolder.map { .init("Go to Enclosing Folder", handler: $0) },
+                    layout: .compact
+                )
+                .frame(maxWidth: 360)
+                .fixedSize(horizontal: false, vertical: true)
             case .emptyFolder(let hasOnlyHiddenEntries):
                 EmptyStateView(
                     icon: "folder",

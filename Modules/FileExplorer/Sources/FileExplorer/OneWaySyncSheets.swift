@@ -708,6 +708,7 @@ struct OneWaySyncReviewSheet: View {
     @State private var look: OneWaySyncLook?
     @State private var pending: [OneWaySyncPendingRemoval] = []
     @State private var ticked: Set<UInt64> = []
+    @State private var problem: String?
 
     /// "Legal: 31 removals", "Legal: 1 replacement", "Legal: 3 removals and replacements".
     static func title(folder: String?, pending: [OneWaySyncPendingRemoval], loaded: Bool) -> String {
@@ -750,30 +751,36 @@ struct OneWaySyncReviewSheet: View {
                     .scaledFont(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if let problem { Text(problem).foregroundStyle(OneWaySyncPalette.hold).scaledFont(.system(size: 12)) }
             }
         } actions: {
             Button("Later") { dismiss() }.keyboardShortcut(.cancelAction)
             Button("Keep All in Dropbox") {
-                if let look { controller.applyReview(go: [], keep: pending, look: look) }
-                dismiss()
+                guard let look else { return dismiss() }
+                apply(controller.applyReview(go: [], keep: pending, look: look))
             }
-            .disabled(pending.isEmpty || controller.isRunning || controller.isAnswering)
+            .disabled(pending.isEmpty || controller.isRunning || controller.isAnswering || controller.answerRefusal(for: .review) != nil)
+            .help(controller.answerRefusal(for: .review) ?? "")
             Button("Apply \(ticked.count)") {
-                if let look {
-                    controller.applyReview(go: pending.filter { ticked.contains($0.record) },
-                                           keep: pending.filter { !ticked.contains($0.record) }, look: look)
-                }
-                dismiss()
+                guard let look else { return dismiss() }
+                apply(controller.applyReview(go: pending.filter { ticked.contains($0.record) },
+                                             keep: pending.filter { !ticked.contains($0.record) }, look: look))
             }
             .keyboardShortcut(.defaultAction)
                 .accentedProminent()
-            .disabled(pending.isEmpty || controller.isRunning || controller.isAnswering)
+            .disabled(pending.isEmpty || controller.isRunning || controller.isAnswering || controller.answerRefusal(for: .review) != nil)
+            .help(controller.answerRefusal(for: .review) ?? "")
         }
         .task {
             look = await controller.freshLook()
             if let look { pending = OneWaySyncAnswers.pendingRemovals(in: look, folder: folder) }
             ticked = Set(pending.map(\.record))
         }
+    }
+
+    /// Closes on an answer that went through; one that didn't stays open saying why.
+    func apply(_ failure: String?) {
+        if let failure { problem = failure } else { dismiss() }
     }
 
     func describe(_ kind: OneWaySyncPendingRemoval.Kind) -> String {
@@ -820,11 +827,15 @@ struct OneWaySyncVersionSheet: View {
             Button("Quick Look Both") { previewing = urls.first }
                 .disabled(urls.isEmpty)
             Button("Copy Dropbox’s into iCloud") { act { await controller.copyDropboxsIntoICloud($0) } }
-                .disabled(versions?.canCopyDropboxsIntoICloud != true || working || controller.isRunning || controller.isAnswering)
+                .disabled(versions?.canCopyDropboxsIntoICloud != true || working || controller.isRunning || controller.isAnswering
+                          || controller.answerRefusal(for: .chooseAVersion) != nil)
+                .help(controller.answerRefusal(for: .chooseAVersion) ?? "")
             Button("Use iCloud’s") { act { await controller.useICloudsVersion($0) } }
                 .keyboardShortcut(.defaultAction)
                 .accentedProminent()
-                .disabled(versions?.dropbox == nil || working || controller.isRunning || controller.isAnswering)
+                .disabled(versions?.dropbox == nil || working || controller.isRunning || controller.isAnswering
+                          || controller.answerRefusal(for: .chooseAVersion) != nil)
+                .help(controller.answerRefusal(for: .chooseAVersion) ?? "")
         }
         .quickLookPreview($previewing, in: urls)
         .task {
@@ -903,7 +914,8 @@ struct OneWaySyncRenameSheet: View {
             .keyboardShortcut(.defaultAction)
                 .accentedProminent()
             .disabled(versions == nil || name.isEmpty || name == OneWaySyncPath.name(versions?.iCloudPath ?? "")
-                      || controller.isRunning || controller.isAnswering)
+                      || controller.isRunning || controller.isAnswering || controller.answerRefusal(for: .renameIClouds) != nil)
+            .help(controller.answerRefusal(for: .renameIClouds) ?? "")
         }
         .task {
             if let look = await controller.freshLook() { versions = OneWaySyncAnswers.versions(for: subject, in: look) }
@@ -1227,6 +1239,8 @@ struct OneWaySyncGroupSheet: View {
                                         // opens none leaves this open for the next file.
                                         controller.perform(button, row: OneWaySyncNoticeRow(notice), from: controller.sheetHost)
                                     }
+                                    .disabled(controller.answerRefusal(for: button) != nil)
+                                    .help(controller.answerRefusal(for: button) ?? "")
                                 }
                             }
                             .controlSize(.small)

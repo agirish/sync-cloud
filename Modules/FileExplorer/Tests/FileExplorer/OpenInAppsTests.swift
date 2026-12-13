@@ -225,6 +225,9 @@ import UniformTypeIdentifiers
         var editor: [String] = []
         var defaults: [URL] = []
         var withApp: [([URL], URL)] = []
+        var refusedDefaults: Set<String> = []
+        var appRefusal: String?
+        var failures: [String] = []
     }
 
     private static func opener(default app: URL?, calls: Calls) -> FileOpener {
@@ -232,8 +235,8 @@ import UniformTypeIdentifiers
         opener.defaultApp = { _ in app }
         opener.bundleID = { $0.lastPathComponent == "SyncCloud.app" ? "me" : "other" }
         opener.ownBundleID = "me"
-        opener.openInDefaultApp = { calls.defaults.append($0) }
-        opener.openWithApp = { calls.withApp.append(($0, $1)) }
+        opener.openInDefaultApp = { calls.defaults.append($0); return !calls.refusedDefaults.contains($0.lastPathComponent) }
+        opener.openWithApp = { urls, app, done in calls.withApp.append((urls, app)); done(calls.appRefusal) }
         opener.opensInEdit = { $0.hasSuffix(".txt") }
         return opener
     }
@@ -294,5 +297,41 @@ import UniformTypeIdentifiers
         Self.opener(default: Self.me, calls: calls).open(["/a/x.bin"], with: nil, openInEditor: { calls.editor.append($0) })
         #expect(calls.editor.isEmpty)
         #expect(calls.defaults.map(\.path) == ["/a/x.bin"])
+    }
+
+    // MARK: An Open the system refused says so (FR61 U8)
+
+    @Test func aDefaultAppRefusalNamesTheFilesThatDidntOpen() {
+        let calls = Calls()
+        calls.refusedDefaults = ["y.xyz"]
+        Self.opener(default: Self.textEdit, calls: calls).open(["/a/x.pdf", "/a/y.xyz"], with: nil, openInEditor: { _ in },
+                                                               onFailure: { calls.failures.append($0) })
+        #expect(calls.defaults.count == 2, "the one that opened still opened")
+        #expect(calls.failures == ["Couldn’t open “y.xyz”. The reason is in ~/sync-cloud.log."])
+
+        let all = Calls()
+        all.refusedDefaults = ["x.pdf", "y.xyz", "z.xyz"]
+        Self.opener(default: Self.textEdit, calls: all).open(["/a/x.pdf", "/a/y.xyz", "/a/z.xyz"], with: nil,
+                                                            openInEditor: { _ in }, onFailure: { all.failures.append($0) })
+        #expect(all.failures == ["Couldn’t open 3 items. The reason is in ~/sync-cloud.log."])
+        #expect(FileOpener.openFailure(["y", "z"], of: 3, app: nil) == "Couldn’t open 2 of 3 items. The reason is in ~/sync-cloud.log.")
+    }
+
+    @Test func aPickedAppsRefusalNamesTheApp() {
+        let calls = Calls()
+        calls.appRefusal = "The application can’t open this kind of file."
+        Self.opener(default: Self.acrobat, calls: calls).open(["/a/x.pdf"], with: Self.preview, openInEditor: { _ in },
+                                                              onFailure: { calls.failures.append($0) })
+        #expect(calls.failures == ["Couldn’t open “x.pdf” in \(Self.preview.deletingPathExtension().lastPathComponent). The reason is in ~/sync-cloud.log."])
+    }
+
+    @Test func anOpenThatWorkedSaysNothing() {
+        let calls = Calls()
+        Self.opener(default: Self.textEdit, calls: calls).open(["/a/x.pdf"], with: nil, openInEditor: { _ in },
+                                                               onFailure: { calls.failures.append($0) })
+        Self.opener(default: Self.textEdit, calls: calls).open(["/a/x.pdf"], with: Self.preview, openInEditor: { _ in },
+                                                               onFailure: { calls.failures.append($0) })
+        #expect(calls.defaults.count == 1 && calls.withApp.count == 1)
+        #expect(calls.failures.isEmpty)
     }
 }

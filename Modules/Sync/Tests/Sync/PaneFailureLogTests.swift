@@ -40,6 +40,52 @@ import Testing
         message.components(separatedBy: " | Location: ")[0]
     }
 
+    /// A partial failure doesn't read as total, and one failure is named (FR61 U4). Before, 1 in
+    /// 3 read "Couldn’t copy the selected items." The run's "Copied 2 of 3" line is still written.
+    @MainActor
+    @Test func aPartialFailureSaysWhatLandedAndNamesALoneFailure() async throws {
+        let tag = "partial-\(UUID().uuidString.prefix(8))"
+        let names = Self.names(tag, 3)
+        let present = try Self.diskOf(names.dropLast().map { "/src/\($0)" })
+        let dst = "/dst-\(tag)"
+        try present.createDirectory(at: URL(fileURLWithPath: dst), withIntermediateDirectories: true)
+        let manager = makeManager()
+        let nodes = names.map { FileNode(id: "/src/\($0)", name: $0, isDirectory: false) }
+
+        let log = LogCapture()
+        let copied = await manager.copyItems(nodes: nodes, toPath: dst, fileManager: present)
+        #expect(copied.count == 2)
+        #expect(manager.currentError?.message == "Couldn’t copy “\(names[2])” (the other 2 were copied).")
+        #expect(await mine(log, tag).contains { $0.level == .info && $0.message.hasPrefix("Copied 2 of 3 item(s)") },
+                "the run's own line is written on a partial failure")
+
+        // Two of three gone: counted against the selection.
+        let twoGone = try Self.diskOf(["/src/\(names[0])"])
+        try twoGone.createDirectory(at: URL(fileURLWithPath: dst), withIntermediateDirectories: true)
+        manager.currentError = nil
+        _ = await manager.copyItems(nodes: nodes, toPath: dst, fileManager: twoGone)
+        #expect(manager.currentError?.message == "Couldn’t copy 2 of 3 items (the other 1 was copied).")
+    }
+
+    @Test func theFailurePhraseNamesOneCountsManyAndSaysWhatLanded() {
+        let ten = (0..<10).map { "/a/\($0)" }
+        #expect(FileSyncManager.failedItemsPhrase(failed: ["/a/x.txt"], selected: ["/a/x.txt"], landed: 0, isMove: true) == "“x.txt”")
+        #expect(FileSyncManager.failedItemsPhrase(failed: ["/a/x", "/a/y"], selected: ["/a/x", "/a/y"], landed: 0, isMove: true) == "2 items")
+        #expect(FileSyncManager.failedItemsPhrase(failed: ["/a/0", "/a/1"], selected: ten, landed: 8, isMove: true)
+                == "2 of 10 items (the other 8 were moved)")
+        #expect(FileSyncManager.failedItemsPhrase(failed: ["/a/0"], selected: ten, landed: 9, isMove: false)
+                == "“0” (the other 9 were copied)")
+        // Some skipped as well: "the other" would claim they landed.
+        #expect(FileSyncManager.failedItemsPhrase(failed: ["/a/0"], selected: ten, landed: 6, isMove: false)
+                == "“0” (6 of 10 were copied)")
+        // Failures inside a merged folder are no selected item: never named as one.
+        #expect(FileSyncManager.failedItemsPhrase(failed: ["/a/f/x", "/a/f/y"], selected: ["/a/f"], landed: 1, isMove: false)
+                == "2 items")
+        // The destination folder gone: the run failed, not an item called “dst”.
+        #expect(FileSyncManager.failedItemsPhrase(failed: ["/dst"], selected: ["/a/x", "/a/y"], landed: 0, isMove: false)
+                == "the selected items")
+    }
+
     /// 500 copies whose sources are gone: one kind, so one head line and three name lines
     /// (200, 200, 100), every path once, sorted; no line per item, and no alert line.
     @MainActor

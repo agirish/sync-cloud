@@ -268,6 +268,7 @@ public struct OneWaySyncNowRows: View {
                             ForEach(row.buttons, id: \.self) { button in
                                 Button(button.title(on: row)) { controller.perform(button, row: row, from: host) }
                                     .disabled(disabled(button))
+                                    .help(help(button))
                             }
                         }
                     }
@@ -281,6 +282,7 @@ public struct OneWaySyncNowRows: View {
                             ForEach(notice.buttons, id: \.self) { button in
                                 Button(button.title) { controller.perform(button, row: row, from: host) }
                                     .disabled(disabled(button))
+                                    .help(help(button))
                             }
                             Button("Dismiss") { center.dismissOneWaySync(notice.id) }
                         }
@@ -293,7 +295,17 @@ public struct OneWaySyncNowRows: View {
     func disabled(_ button: OneWaySyncNoticeButton) -> Bool {
         switch button {
         case .retry, .syncNow: return controller.syncNowRefusal != nil
-        default: return controller.isRunning && button != .openDropbox && button != .openICloudSettings && button != .showThem
+        default:
+            if controller.answerRefusal(for: button) != nil { return true }
+            return controller.isRunning && button != .openDropbox && button != .openICloudSettings && button != .showThem
+        }
+    }
+
+    /// Why a disabled button is, where it says more than the button: paused, an answer waits.
+    func help(_ button: OneWaySyncNoticeButton) -> String {
+        switch button {
+        case .retry, .syncNow: return controller.syncNowRefusal ?? ""
+        default: return controller.answerRefusal(for: button) ?? ""
         }
     }
 

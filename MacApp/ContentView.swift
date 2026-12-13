@@ -883,11 +883,11 @@ struct ContentView: View {
     func requestDestination(for nodes: [FileNode], isMove: Bool) {
         guard let first = nodes.first else { return }
         let root = lensProviderRootExpanded
-        let commit: (String) -> Void = { destination in
+        let commit: (String, @escaping PendingDestination.Landed) -> Void = { destination, landed in
             if isMove {
-                actionHandler?.moveItems(nodes, toPath: destination)
+                actionHandler?.moveItems(nodes, toPath: destination, onLanded: landed)
             } else {
-                actionHandler?.pasteItems(nodes, toPath: destination, isCut: false)
+                actionHandler?.pasteItems(nodes, toPath: destination, isCut: false, onLanded: landed)
             }
         }
         let panel = {
@@ -899,7 +899,7 @@ struct ContentView: View {
         // card would offer the whole filesystem with a permanently empty first column. The system
         // panel is the honest surface for that, and costs the user nothing.
         guard !root.isEmpty else {
-            if let chosen = panel() { commit(chosen) }
+            if let chosen = panel() { commit(chosen, {}) }
             return
         }
         presentDestination(PendingDestination(
@@ -920,11 +920,11 @@ struct ContentView: View {
             onOther: panel,
             // A folder the card offers to make is made with the transfer, undoably: a move refused
             // leaves none behind, and one ⌘Z takes back the move and the folder.
-            onCommitIntoNewFolder: { name, parent in
+            onCommitIntoNewFolder: { name, parent, landed in
                 if isMove {
-                    actionHandler?.moveItems(nodes, intoNewFolder: name, in: parent)
+                    actionHandler?.moveItems(nodes, intoNewFolder: name, in: parent, onLanded: landed)
                 } else {
-                    actionHandler?.copyItems(nodes, intoNewFolder: name, in: parent)
+                    actionHandler?.copyItems(nodes, intoNewFolder: name, in: parent, onLanded: landed)
                 }
             }
         ))
@@ -2722,10 +2722,13 @@ struct ContentView: View {
             recents: pendingRecents,
             places: pendingPlaces,
             showHidden: syncManager.showHiddenFiles,
+            // A folder becomes a recent only once something landed in it: a move refused, a
+            // confirmation declined or a transfer that moved nothing leaves the recents as they were.
             onCommit: { destination in
-                DestinationRecents.record(destination, providerRoot: destinationRecentsRoot(
-                    for: destination, requestRoot: pending.request.providerRoot))
-                pending.onCommit(destination)
+                let recentsRoot = destinationRecentsRoot(for: destination, requestRoot: pending.request.providerRoot)
+                pending.onCommit(destination) {
+                    DestinationRecents.record(destination, providerRoot: recentsRoot)
+                }
                 pendingDestination = nil
             },
             onChooseOther: {
@@ -2735,17 +2738,19 @@ struct ContentView: View {
                 // unpredictably. Let the card go first.
                 DispatchQueue.main.async {
                     guard let chosen = pending.onOther() else { return }
-                    DestinationRecents.record(chosen, providerRoot: pending.request.providerRoot)
-                    pending.onCommit(chosen)
+                    pending.onCommit(chosen) {
+                        DestinationRecents.record(chosen, providerRoot: pending.request.providerRoot)
+                    }
                 }
             },
             onCancel: { pendingDestination = nil },
             onCommitIntoNewFolder: pending.onCommitIntoNewFolder.map { makeAndFile in
                 { name, parent in
                     let destination = (parent as NSString).appendingPathComponent(name)
-                    DestinationRecents.record(destination, providerRoot: destinationRecentsRoot(
-                        for: destination, requestRoot: pending.request.providerRoot))
-                    makeAndFile(name, parent)
+                    let recentsRoot = destinationRecentsRoot(for: destination, requestRoot: pending.request.providerRoot)
+                    makeAndFile(name, parent) {
+                        DestinationRecents.record(destination, providerRoot: recentsRoot)
+                    }
                     pendingDestination = nil
                 }
             },
@@ -4614,7 +4619,13 @@ struct ContentView: View {
             typeFilter: typeFilterDecor(isLeft: pane.isLeft),
             typeFilterEmptied: typeFilterEmptied(isLeft: pane.isLeft),
             typeFilterFolderName: typeFilterFolderName(isLeft: pane.isLeft),
-            onClearTypeFilter: { typeFilterBinding(isLeft: pane.isLeft).wrappedValue = nil }
+            onClearTypeFilter: { typeFilterBinding(isLeft: pane.isLeft).wrappedValue = nil },
+            // A folder the walk couldn't list says so, not "Folder is empty" (FR61 U2), and offers
+            // the folder holding it; at the source's top there is none inside the pane.
+            focusProblem: pane.isLeft ? syncManager.leftFocusProblem : syncManager.rightFocusProblem,
+            onGoToEnclosingFolder: PaneLogic.enclosingFocus(of: pane.isLeft ? syncManager.leftRelativePath
+                                                                            : syncManager.rightRelativePath)
+                .map { parent in { syncManager.focusOn(relativePath: parent, isLeft: pane.isLeft) } }
         )
         // The point of `FileTreeView: Equatable`. Without this the conformance is inert (SwiftUI
         // consults a view's `==` only through `EquatableView`), and this view is rebuilt on every

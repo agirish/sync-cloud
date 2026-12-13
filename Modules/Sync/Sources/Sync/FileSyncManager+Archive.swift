@@ -32,9 +32,13 @@ extension FileSyncManager {
     /// hidden staging folder and zipped from there, since `ditto -c` takes one source. The zip is
     /// written under a hidden name and renamed into place, so a cancelled or failed one never
     /// appears. Items must share one folder. One ⌘Z trashes the zip unless it changed since.
+    /// Each item goes into Sync History as a `.compress` record naming the zip, the run's id on
+    /// `receipt`; `receipt.showedWarning` says the zip left something out and the warning saying
+    /// so is up, which a success message must not replace.
     /// - Returns: The zip's path, or nil when none was made.
     @discardableResult
-    public func compressItems(_ nodes: [FileNode], fileManager fm: FileManaging = FileManager.default) async -> String? {
+    public func compressItems(_ nodes: [FileNode], fileManager fm: FileManaging = FileManager.default,
+                              receipt: SyncRunReceipt? = nil) async -> String? {
         let items = nodes.pruneNestedNodes()
         guard let parent = Self.newFolderWithSelectionParent(items) else { return nil }
         if refusedDuringVerifyAll("Wait for Verify All to finish before compressing items") { return nil }
@@ -50,14 +54,17 @@ extension FileSyncManager {
                                     progress: progress, fileManager: fm)
         }
         if activeProgress === progress { activeProgress = nil }
-        return finishArchive(outcome, actionName: title, failureTitle: "Couldn’t Compress", parent: parent, fileManager: fm)
+        return finishArchive(outcome, action: .compress, sources: items.map(\.id), actionName: title,
+                             failureTitle: "Couldn’t Compress", parent: parent, receipt: receipt, fileManager: fm)
     }
 
     /// Expand (SD, not Finder's): unzips a .zip into a folder of its name beside it, written under
     /// a hidden name and renamed into place. One ⌘Z trashes the folder unless it changed since.
+    /// Recorded in Sync History as an `.expand` record, the run's id on `receipt`.
     /// - Returns: The folder's path, or nil when none was made.
     @discardableResult
-    public func expandArchive(_ node: FileNode, fileManager fm: FileManaging = FileManager.default) async -> String? {
+    public func expandArchive(_ node: FileNode, fileManager fm: FileManaging = FileManager.default,
+                              receipt: SyncRunReceipt? = nil) async -> String? {
         guard Self.isExpandableArchive(node) else { return nil }
         if refusedDuringVerifyAll("Wait for Verify All to finish before expanding an archive") { return nil }
         let parent = (node.id as NSString).deletingLastPathComponent
@@ -69,7 +76,8 @@ extension FileSyncManager {
                                   progress: progress, fileManager: fm)
         }
         if activeProgress === progress { activeProgress = nil }
-        return finishArchive(outcome, actionName: "Expand “\(node.name)”", failureTitle: "Couldn’t Expand", parent: parent, fileManager: fm)
+        return finishArchive(outcome, action: .expand, sources: [node.id], actionName: "Expand “\(node.name)”",
+                             failureTitle: "Couldn’t Expand", parent: parent, receipt: receipt, fileManager: fm)
     }
 
     /// What Compress or Expand made, with its identity read where it was made, off the main actor.
@@ -81,16 +89,26 @@ extension FileSyncManager {
         var skipped: String? = nil
     }
 
-    private func finishArchive(_ outcome: Result<Made, Error>, actionName: String, failureTitle: String,
-                               parent: String, fileManager fm: FileManaging) -> String? {
+    private func finishArchive(_ outcome: Result<Made, Error>, action: SyncAction, sources: [String],
+                               actionName: String, failureTitle: String, parent: String,
+                               receipt: SyncRunReceipt?, fileManager fm: FileManaging) -> String? {
         switch outcome {
         case .success(let made):
             Logger.shared.info("\(actionName): made \(made.url.path)")
             noteOwnWrite(atPath: made.url.path)
             registerTrashCreatedItemUndo(made.url, identity: made.identity, actionName: actionName, fileManager: fm)
+            // Unpaired: the item's own ⌘Z (above) reverses it, not Undo Last Run, which has no
+            // way to reverse a zip or an expanded folder.
+            let runId = UUID()
+            let run = recordSyncHistory(sources.map {
+                SyncHistoryRecord(runId: runId, action: action, sourcePath: $0, destPath: made.url.path)
+            }, pairedWithUndo: false)
+            receipt?.runId = run
             if let skipped = made.skipped {
                 // After the undo's registration, which clears the banner.
-                banner = .warning("“\(made.url.lastPathComponent)” leaves out what couldn’t be read: \(skipped)", log: .warn)
+                banner = .warning("“\(made.url.lastPathComponent)” leaves out what couldn’t be read: \(skipped)",
+                                  undoable: true, log: .warn).reporting(run: run)
+                receipt?.showedWarning = true
             }
             return made.url.path
         case .failure(let error) where CopyObserver.isCancellation(error):

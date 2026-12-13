@@ -40,7 +40,8 @@ import EventsTestSupport
         let node = FileNode(id: "/src/f.txt", name: "f.txt", isDirectory: false)
         await manager.copyItems(nodes: [node], toPath: "/dst", fileManager: mockFM)
         #expect(mockFM.virtualDisk["/dst/f.txt"]?.attributes?[FileAttributeKey.size] as? Int == 100)
-        let backupPath = try #require(mockFM.trashedPaths.first)
+        // In the Trash under its own name with " (replaced)" (FR61 U3), beside where the Trash put it.
+        let backupPath = (try #require(mockFM.trashedPaths.first) as NSString).deletingLastPathComponent + "/f (replaced).txt"
         #expect(mockFM.virtualDisk[backupPath] != nil)
 
         // A different item (size 777) takes the copy's place before the undo.

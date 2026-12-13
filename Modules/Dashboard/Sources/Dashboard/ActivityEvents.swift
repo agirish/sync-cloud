@@ -66,7 +66,7 @@ struct ActivityEventRun {
 
     static func headline(_ records: [SyncHistoryRecord]) -> String {
         if records.count == 1, let record = records.first { return sentence(record) }
-        let order: [SyncAction] = [.copy, .move, .delete, .matchDates, .newFolder]
+        let order: [SyncAction] = [.copy, .move, .delete, .matchDates, .newFolder, .compress, .expand]
         // A delete with no way back is "deleted", not "to the Trash", as its own sentence says.
         let counts = Dictionary(grouping: records.filter { !$0.isPermanentDelete }, by: \.action).mapValues(\.count)
         var parts = order.compactMap { action -> String? in
@@ -94,6 +94,10 @@ struct ActivityEventRun {
             return "Matched the date of \(name)"
         case .newFolder:
             return "Made the folder \(name)"
+        case .compress:
+            return "Compressed \(name)" + (record.destPath.map { " into “\(lastComponent($0))”" } ?? "")
+        case .expand:
+            return "Expanded \(name)" + (record.destPath.map { " into “\(lastComponent($0))”" } ?? "")
         }
     }
 
@@ -105,6 +109,8 @@ struct ActivityEventRun {
         case .delete: return "\(n) to the Trash"
         case .matchDates: return count == 1 ? "1 date match" : "\(n) date matches"
         case .newFolder: return count == 1 ? "1 new folder" : "\(n) new folders"
+        case .compress: return count == 1 ? "1 item compressed" : "\(n) items compressed"
+        case .expand: return count == 1 ? "1 archive expanded" : "\(n) archives expanded"
         }
     }
 

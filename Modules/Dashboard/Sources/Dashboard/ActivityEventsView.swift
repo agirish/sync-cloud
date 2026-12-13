@@ -141,6 +141,8 @@ public struct ActivityEventsView: View {
         ("Moves to Trash & Deletes", .action(.delete)),
         ("Date Matches", .action(.matchDates)),
         ("New Folders", .action(.newFolder)),
+        ("Compressions", .action(.compress)),
+        ("Expansions", .action(.expand)),
     ]
     static let otherOptions: [(label: String, action: ActivityEventsChoice)] = [
         ("Messages", .messages),
@@ -747,6 +749,8 @@ struct SyncHistoryRow: View {
         case .matchDates: return SemanticColor.info
         // Nothing moved or removed: a folder made.
         case .newFolder: return SemanticColor.info
+        // Something made beside the originals, which stay as they were.
+        case .compress, .expand: return SemanticColor.info
         }
     }
 

@@ -4848,20 +4848,25 @@ public struct LensWorkspaceView: View {
                     ?? ((providerName?.isEmpty == false) ? providerName! : "this provider"),
                 openAt: groupFolder(group)
             ),
-            onCommit: { destination in fileGroup(group, into: destination) },
+            onCommit: { destination, landed in fileGroup(group, into: destination, landed: landed) },
             onOther: { Self.runSystemFolderPanel(for: first.fileName, startingAt: groupFolder(group)) },
             // The picker's New Folder is made by the filing, not by the card first: one ⌘Z takes
             // back the files and the folder, and a refused filing leaves no empty folder behind.
-            onCommitIntoNewFolder: { name, parent in
-                fileGroup(group, into: (parent as NSString).appendingPathComponent(name), makesFolder: true)
+            onCommitIntoNewFolder: { name, parent, landed in
+                fileGroup(group, into: (parent as NSString).appendingPathComponent(name), makesFolder: true, landed: landed)
             }
         ))
     }
 
-    private func fileGroup(_ group: FilingCardGroup, into destination: String, makesFolder: Bool = false) {
+    private func fileGroup(_ group: FilingCardGroup, into destination: String, makesFolder: Bool = false,
+                           landed: PendingDestination.Landed? = nil) {
         filedThisSession = true
         let teach = offersRemember(group) && (rememberAccountChoice[group.id] ?? true)
-        Task { await syncManager.applyFilingGroup(group, into: destination, makesFolder: makesFolder, teach: teach) }
+        Task {
+            if await syncManager.applyFilingGroup(group, into: destination, makesFolder: makesFolder, teach: teach) > 0 {
+                landed?()
+            }
+        }
     }
 
     private func filingSectionHeader(_ section: FilingCardSection) -> some View {
@@ -5176,7 +5181,7 @@ public struct LensWorkspaceView: View {
         // Nothing to browse without a provider root: `subfolders` refuses an empty root, so the
         // picker's first column would be permanently empty. Fall back to the system panel.
         guard !root.isEmpty else {
-            if let chosen = panel() { file(suggestion, into: chosen) }
+            if let chosen = panel() { file(suggestion, into: chosen, landed: nil) }
             return
         }
         onRequestDestination(PendingDestination(
@@ -5195,11 +5200,11 @@ public struct LensWorkspaceView: View {
                     PathBoundary.relativize($0, under: root) != nil ? $0 : nil
                 } ?? root
             ),
-            onCommit: { destination in file(suggestion, into: destination) },
+            onCommit: { destination, landed in file(suggestion, into: destination, landed: landed) },
             onOther: panel,
             // As for a group: the filing makes the picker's new folder, undoably.
-            onCommitIntoNewFolder: { name, parent in
-                file(suggestion, into: (parent as NSString).appendingPathComponent(name), newSegments: [name])
+            onCommitIntoNewFolder: { name, parent, landed in
+                file(suggestion, into: (parent as NSString).appendingPathComponent(name), newSegments: [name], landed: landed)
             }
         ))
     }
@@ -5210,7 +5215,10 @@ public struct LensWorkspaceView: View {
     ///
     /// `newSegments`: the folders below an existing one that the filing makes (the picker's New
     /// Folder); empty, `destination` must already exist.
-    private func file(_ suggestion: FilingSuggestion, into destination: String, newSegments: [String] = []) {
+    ///
+    /// `landed`: told once the file moved, so the picker's recents hold only folders filed into.
+    private func file(_ suggestion: FilingSuggestion, into destination: String, newSegments: [String] = [],
+                      landed: PendingDestination.Landed?) {
         var dest = FilingDestination(path: destination, confidence: .high,
                                      reasons: ["You chose this folder"], newSegments: newSegments)
         // The copies into the other accounts it names stay, except one into where it now goes.
@@ -5224,7 +5232,9 @@ public struct LensWorkspaceView: View {
             // Only prompt to remember an override when the file actually moved: a rule from filing
             // into the folder it already sits in (`.notNeeded`) is pointless.
             let teachAccount = rememberAccountChoice[suggestion.id] ?? false
-            if await syncManager.applyFilingSuggestion(suggestion, to: dest, teachAccount: teachAccount) == .moved, teachable {
+            let outcome = await syncManager.applyFilingSuggestion(suggestion, to: dest, teachAccount: teachAccount)
+            if outcome == .moved { landed?() }
+            if outcome == .moved, teachable {
                 pendingRuleOffer = nil   // a stale offer would otherwise hide the fresh teach prompt
                 pendingRememberPrompt = PendingRememberPrompt(fileName: suggestion.fileName,
                                                               destinationPath: destination,

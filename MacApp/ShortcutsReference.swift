@@ -107,8 +107,10 @@ enum ShortcutsReference {
             // window's two side columns.
             Item(keys: "⌃⌘ S / ⌃⌘ T", action: "Show or hide sidebar / file list"),
             Item(keys: "⇧⌘ .", action: "Show or hide hidden files"),
-            // ⌘D shares the Trash's row because a row of its own overflows the window.
-            Item(keys: "⌘ D / ⌘ ⌫", action: "Duplicate the selected items / move them to the Trash"),
+            // ⌘D shares the Trash's row because a row of its own overflows the window. Each half
+            // names where it works: ⌘D is offered outside Compare (`DuplicateOffer`), ⌘⌫ only in
+            // Compare (`shortcutDeleteSelection`), so an unscoped pair read as both everywhere.
+            Item(keys: "⌘ D / ⌘ ⌫", action: "Duplicate (not in Compare) / move to the Trash (in Compare)"),
             Item(keys: "Space", action: "Quick Look the selected item"),
             Item(keys: "⌘-click / ⇧-click", action: "Select multiple items"),
             // Under ⌘-click, which is how the two files it needs get selected.

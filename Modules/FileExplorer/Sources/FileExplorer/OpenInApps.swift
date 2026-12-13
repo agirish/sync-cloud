@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Events
 import Sync
 import UniformTypeIdentifiers
 
@@ -140,9 +141,14 @@ public struct FileOpener {
     /// This running copy, where Open With ▸ sends files picked for this app: the listed copy may
     /// be another one (the one in /Applications, while a worktree build runs).
     var ownBundleURL: URL = Bundle.main.bundleURL
-    var openInDefaultApp: (URL) -> Void = { NSWorkspace.shared.open($0) }
-    var openWithApp: ([URL], URL) -> Void = { urls, app in
-        NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    /// False when Launch Services refused: no app for it, or the file is gone.
+    var openInDefaultApp: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+    /// Calls back on the main actor with the system's reason when the app couldn't open them.
+    var openWithApp: ([URL], URL, @escaping @MainActor (String?) -> Void) -> Void = { urls, app, done in
+        NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            let reason = error?.localizedDescription
+            Task { @MainActor in done(reason) }
+        }
     }
     var opensInEdit: (String) -> Bool = { EditableText.opensInEdit(path: $0) }
 
@@ -154,23 +160,51 @@ public struct FileOpener {
     ///
     /// `app` set: every file in that app, once; the default never changes. This app is its running
     /// copy, and one text file in it is Edit, as Open does.
-    public func open(_ paths: [String], with app: URL?, openInEditor: (String) -> Void) {
+    ///
+    /// `onFailure` gets the sentence to show when the system couldn't open something (no app for
+    /// it, the file gone, the app refused); the reason is in the log at WARN.
+    public func open(_ paths: [String], with app: URL?, openInEditor: (String) -> Void,
+                     onFailure: @escaping @MainActor (String) -> Void = { _ in }) {
         let urls = paths.map { URL(fileURLWithPath: $0) }
         if let app {
-            guard isSelf(app) else { openWithApp(urls, app); return }
+            guard isSelf(app) else { open(urls, inApp: app, onFailure: onFailure); return }
             if paths.count == 1, opensInEdit(paths[0]) { openInEditor(paths[0]); return }
-            openWithApp(urls, ownBundleURL)
+            open(urls, inApp: ownBundleURL, onFailure: onFailure)
             return
         }
         if paths.count == 1, let url = urls.first, let app = defaultApp(url), isSelf(app), opensInEdit(paths[0]) {
             openInEditor(paths[0])
             return
         }
-        urls.forEach(openInDefaultApp)
+        Logger.shared.info("User opened \(urls.count) item(s) in their default apps")
+        let refused = urls.filter { !openInDefaultApp($0) }
+        guard !refused.isEmpty else { return }
+        for url in refused {
+            Logger.shared.warning("Open: the system couldn’t open \(url.path) in its default app")
+        }
+        onFailure(Self.openFailure(refused.map(\.lastPathComponent), of: urls.count, app: nil))
+    }
+
+    private func open(_ urls: [URL], inApp app: URL, onFailure: @escaping @MainActor (String) -> Void) {
+        let appName = app.deletingPathExtension().lastPathComponent
+        Logger.shared.info("User opened \(urls.count) item(s) with \(appName)")
+        openWithApp(urls, app) { reason in
+            guard let reason else { return }
+            Logger.shared.warning("Open With: \(appName) couldn’t open \(urls.map(\.path).joined(separator: ", ")): \(reason)")
+            onFailure(Self.openFailure(urls.map(\.lastPathComponent), of: urls.count, app: appName))
+        }
+    }
+
+    /// What the banner says when the system couldn't open `names` of `total` items, in `app` or,
+    /// nil, each in its default app.
+    static func openFailure(_ names: [String], of total: Int, app: String?) -> String {
+        let what = names.count == 1 ? "“\(names[0])”"
+            : names.count == total ? "\(total) items" : "\(names.count) of \(total) items"
+        return "Couldn’t open \(what)" + (app.map { " in \($0)" } ?? "") + ". The reason is in ~/sync-cloud.log."
     }
 
     /// Other…: any app, picked from /Applications.
-    public func chooseApplication(for paths: [String]) {
+    public func chooseApplication(for paths: [String], onFailure: @escaping @MainActor (String) -> Void = { _ in }) {
         let panel = NSOpenPanel()
         panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
         panel.allowedContentTypes = [.applicationBundle]
@@ -181,7 +215,7 @@ public struct FileOpener {
             ? "Choose an app to open “\((paths[0] as NSString).lastPathComponent)”."
             : "Choose an app to open \(paths.count) items."
         guard panel.runModal() == .OK, let app = panel.url else { return }
-        openWithApp(paths.map { URL(fileURLWithPath: $0) }, app)
+        open(paths.map { URL(fileURLWithPath: $0) }, inApp: app, onFailure: onFailure)
     }
 
     private func isSelf(_ app: URL) -> Bool {

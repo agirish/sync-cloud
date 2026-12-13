@@ -245,6 +245,7 @@ extension FileSyncManager {
         await ContentHashCache.shared.save()
 
         let (verifiedIdentical, stamps, differed, skipped) = await collector.get()
+        var supersededOffer = false
         // Its own finish line, whatever the outcome: the banner is a separate record of what was
         // shown, and a cancel's counts are only here.
         Logger.shared.info(VerifyAllLog.finish(identical: verifiedIdentical.count, differed: differed,
@@ -274,6 +275,12 @@ extension FileSyncManager {
             // The offer is a standing permission for a bulk overwrite with no per-file prompt, so
             // log that it was extended, not only whether it was taken.
             Logger.shared.info("Verify All: \(verifiedIdentical.count) pair(s) verified identical — offering copy left→right")
+        } else {
+            // A rescan or a file operation changed the folders while it hashed: no offer, and
+            // say why, or "N identical" reads as a missing button (FR61 U9).
+            verifiedIdenticalForCopy = nil
+            supersededOffer = true
+            Logger.shared.info("Verify All: \(verifiedIdentical.count) pair(s) verified identical, but the folders changed while it ran — no copy offered")
         }
         var parts: [String] = []
         if !verifiedIdentical.isEmpty { parts.append("\(verifiedIdentical.count) identical") }
@@ -285,8 +292,10 @@ extension FileSyncManager {
             banner = nil
         } else {
             let message = "Verify All: " + parts.joined(separator: "; ")
+                + (supersededOffer ? ". No copy offered: the folders changed while it ran" : "")
             // Anything that differed or couldn't be verified needs the user's attention.
-            banner = (differed > 0 || skipped > 0) ? .warning(message, log: .warn) : .success(message)
+            banner = (differed > 0 || skipped > 0) ? .warning(message, log: .warn)
+                : supersededOffer ? .warning(message, log: .info) : .success(message)
         }
     }
 

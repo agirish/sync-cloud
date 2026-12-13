@@ -76,6 +76,19 @@ extension SyncError {
         )
     }
 
+    /// A filing batch left several files where they were: named, up to five, then "and N more",
+    /// so the alert isn't only the last one's (FR61 U7).
+    public static func filingBatchFailed(names: [String], firstPath: String?, firstReason: String) -> SyncError {
+        let shown = names.prefix(5).map { "“\($0)”" }.joined(separator: ", ")
+        let more = names.count > 5 ? " and \(names.count - 5) more" : ""
+        return SyncError(
+            title: "Filing Failed",
+            message: "Couldn’t file \(names.count) files: \(shown)\(more). They were left in place.",
+            path: firstPath,
+            reason: firstReason
+        )
+    }
+
     /// A bulk run finished with several failures. Presenting one `SyncError` per failure would
     /// overwrite `currentError` each time (last one wins, the rest become log-only), so callers
     /// log every failure individually and present this single summary. `verb` is the lowercase
@@ -179,8 +192,24 @@ extension SyncError {
     ///
     /// The refusal has been seen to clear on its own after about an hour, so "try again later" is
     /// real advice; an immediate retry is not, so `isRetryable` stays false and no Retry is offered.
-    public static func trashNotPermitted(path: String, reason: String) -> SyncError {
-        SyncError(
+    ///
+    /// `midTransfer`: the item was refused while its provider was still transferring it, and the
+    /// third attempt was not made (renaming it mid-sync invites a delete-and-create), so the "every
+    /// way" sentence would be false. Then it says so, and a retry once the transfer ends is real
+    /// advice (FR61 U12).
+    public static func trashNotPermitted(path: String, reason: String, midTransfer: Bool = false) -> SyncError {
+        if midTransfer {
+            return SyncError(
+                title: "Not Allowed to Move to the Trash",
+                message: "macOS refused to move this item to the Trash while it is still being transferred "
+                    + "by its provider. Nothing was removed and the file is untouched; try again once the "
+                    + "transfer finishes. The exact refusal is in ~/sync-cloud.log.",
+                path: path,
+                reason: reason,
+                isRetryable: true
+            )
+        }
+        return SyncError(
             title: "Not Allowed to Move to the Trash",
             message: "macOS refused to move this item to the Trash every way SyncCloud can ask "
                 + "— directly, through the system’s own Trash service, and again after moving the "

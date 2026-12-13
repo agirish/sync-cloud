@@ -38,21 +38,27 @@ public struct DestinationRequest: Equatable, Sendable {
 ///
 /// Held by the window, not by the single-source rail or Organize that raise it: they are
 /// siblings, and two cards bound to two states would be two pickers to keep in step.
+///
+/// Each commit is handed `landed`, which the action calls once something actually arrived in the
+/// destination (not on a refusal, a cancelled confirmation or a transfer that moved nothing). The
+/// host records the folder in the picker's recents there, so a folder only offered, or one whose
+/// transfer failed, never becomes a recent.
 public struct PendingDestination: Identifiable {
+    public typealias Landed = @MainActor () -> Void
     public let id = UUID()
     public let request: DestinationRequest
-    public let onCommit: (String) -> Void
+    public let onCommit: (_ destination: String, _ landed: @escaping Landed) -> Void
     public let onOther: () -> String?
     /// Makes the folder `name` in `parent` and files into it, for the picker's New Folder and its
     /// suggested folder not made yet, so the folder is the transfer's own: undoable and in
     /// History, and for a move (`moveIntoNewFolder`) made only once the move's checks pass and
     /// taken back with it by one ⌘Z. Without it the card makes the folder itself, then commits.
-    public let onCommitIntoNewFolder: ((_ name: String, _ parent: String) -> Void)?
+    public let onCommitIntoNewFolder: ((_ name: String, _ parent: String, _ landed: @escaping Landed) -> Void)?
 
     public init(request: DestinationRequest,
-                onCommit: @escaping (String) -> Void,
+                onCommit: @escaping (_ destination: String, _ landed: @escaping Landed) -> Void,
                 onOther: @escaping () -> String?,
-                onCommitIntoNewFolder: ((_ name: String, _ parent: String) -> Void)? = nil) {
+                onCommitIntoNewFolder: ((_ name: String, _ parent: String, _ landed: @escaping Landed) -> Void)? = nil) {
         self.request = request
         self.onCommit = onCommit
         self.onOther = onOther

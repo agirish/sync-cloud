@@ -436,3 +436,31 @@ import EventsTestSupport
         #expect(leftovers.isEmpty)
     }
 }
+
+/// A replaced item is findable in the Trash under its own name (FR61 U3): Finder hides the
+/// `.rollback_` dot name, so the old version was there and nobody could see it.
+@Suite struct ReplacedItemInTrashTests {
+    @Test func theReplacedVersionIsNamedInTheTrash() throws {
+        let root = try makeCanonicalTempRoot(prefix: "replaced-name")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let trash = ScratchTrash(in: root)
+        let src = root.appendingPathComponent("src"), dst = root.appendingPathComponent("dst")
+        try FileManager.default.createDirectory(at: src, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dst, withIntermediateDirectories: true)
+        try writeText("new", src.appendingPathComponent("Report.pdf"))
+        try writeText("old", dst.appendingPathComponent("Report.pdf"))
+
+        let previous = try #require(try FileSyncManager.safeMoveItem(
+            at: src.appendingPathComponent("Report.pdf"), to: dst.appendingPathComponent("Report.pdf"), fileManager: trash))
+        #expect(previous.lastPathComponent == "Report (replaced).pdf")
+        #expect(readText(previous) == "old")
+        #expect(trash.names == ["Report (replaced).pdf"])
+        #expect(readText(dst.appendingPathComponent("Report.pdf")) == "new")
+    }
+
+    @Test func theNameKeepsTheExtension() {
+        #expect(FileSyncManager.replacedItemName(for: "Report.pdf") == "Report (replaced).pdf")
+        #expect(FileSyncManager.replacedItemName(for: "Taxes") == "Taxes (replaced)")
+        #expect(FileSyncManager.replacedItemName(for: ".zshrc") == ".zshrc (replaced)")
+    }
+}

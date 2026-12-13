@@ -23,7 +23,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: root) }
         let src = root.appendingPathComponent("src.txt")
         let dst = root.appendingPathComponent("dst.txt")
-        // The overwrite below trashes the old destination as a `.rollback_<UUID>` backup. This
+        // The overwrite below trashes the old destination as "dst (replaced).txt". This
         // Trash is inside `root`, so no run leaves a stray file in the real one.
         let trash = ScratchTrash(in: root)
         try Data("new contents".utf8).write(to: src)
@@ -42,7 +42,7 @@ import Testing
         try Data("old contents".utf8).write(to: dst)
         let replaced = try env.performFileSync(src, dst, trash)
         #expect(replaced, "an overwrite of an existing destination reported no replacement")
-        #expect(trash.names.count == 1 && trash.names.allSatisfy { $0.hasPrefix(".rollback_") },
+        #expect(trash.names == ["\(dst.deletingPathExtension().lastPathComponent) (replaced).\(dst.pathExtension)"],  // FR61 U3
                 "the replaced file's backup never reached the test's own Trash: \(trash.names)")
         #expect(try String(contentsOf: dst, encoding: .utf8) == "new contents",
                 "the destination does not hold the source's contents after the sync")

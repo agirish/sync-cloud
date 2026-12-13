@@ -400,9 +400,16 @@ struct PaneActionDelegate: FileActionDelegate {
     /// The one app state they touch is Edit, for a text file whose default app is this one.
     var canOpenInApps: Bool { true }
     func handleOpenInApps(_ nodes: [FileNode], with app: URL?) {
-        FileOpener().open(nodes.map(\.id), with: app, openInEditor: onOpenInEditor)
+        FileOpener().open(nodes.map(\.id), with: app, openInEditor: onOpenInEditor, onFailure: showOpenFailure)
     }
-    func handleOpenWithOtherApp(_ nodes: [FileNode]) { FileOpener().chooseApplication(for: nodes.map(\.id)) }
+    func handleOpenWithOtherApp(_ nodes: [FileNode]) {
+        FileOpener().chooseApplication(for: nodes.map(\.id), onFailure: showOpenFailure)
+    }
+    /// An Open the system refused says so where it was asked. `FileOpener` logged why at WARN, so
+    /// the banner's own copy goes to the log at INFO.
+    private var showOpenFailure: @MainActor (String) -> Void {
+        { [syncManager] message in syncManager.banner = .warning(message, log: .info) }
+    }
 
     var canDuplicate: Bool { handler != nil }
     func handleDuplicate(_ nodes: [FileNode]) { handler?.duplicate(nodes) }

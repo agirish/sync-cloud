@@ -97,6 +97,37 @@ import Testing
         #expect(Self.leftovers(in: root).isEmpty, "the staging folder goes")
     }
 
+    /// Compress and Expand write Sync History (FR61 U16): a `.compress` record per item naming
+    /// the zip, an `.expand` record naming the folder, each under the run the receipt hands back.
+    /// Unpaired with Undo Last Run, which cannot reverse either.
+    @Test func compressAndExpandAreRecordedInSyncHistory() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "archive-history")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = root.appendingPathComponent("a.txt"), b = root.appendingPathComponent("b.txt")
+        try writeText("a", a)
+        try writeText("b", b)
+        let m = manager()
+        defer { removeHistoryStoreFiles(m.syncHistoryStore) }
+        let trash = ScratchTrash(in: root)
+
+        let zipped = SyncRunReceipt()
+        let zip = try #require(await m.compressItems([Self.node(a), Self.node(b)], fileManager: trash, receipt: zipped))
+        let zipRun = try #require(zipped.runId, "the receipt names the run")
+        let zipRecords = m.syncHistoryStore.recordsForRun(zipRun)
+        #expect(zipRecords.map(\.action) == [.compress, .compress])
+        #expect(Set(zipRecords.map(\.sourcePath)) == [a.path, b.path])
+        #expect(zipRecords.allSatisfy { $0.destPath == zip })
+        #expect(!zipped.showedWarning)
+        #expect(m.lastSyncRunUndoPreview == nil, "Undo Last Run is not offered for a zip")
+
+        let expanded = SyncRunReceipt()
+        let folder = try #require(await m.expandArchive(Self.node(URL(fileURLWithPath: zip)), fileManager: trash,
+                                                        receipt: expanded))
+        let expandRecords = m.syncHistoryStore.recordsForRun(try #require(expanded.runId))
+        #expect(expandRecords.map(\.action) == [.expand])
+        #expect(expandRecords.first?.sourcePath == zip && expandRecords.first?.destPath == folder)
+    }
+
     @Test func undoTrashesTheZipAndRedoBringsItBack() async throws {
         let root = try makeCanonicalTempRoot(prefix: "archive-undo")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -315,7 +346,9 @@ import Testing
         let m = manager()
         defer { removeHistoryStoreFiles(m.syncHistoryStore) }
 
-        guard let zip = await m.compressItems([Self.node(taxes, folder: true)], fileManager: ScratchTrash(in: root)) else {
+        let receipt = SyncRunReceipt()
+        guard let zip = await m.compressItems([Self.node(taxes, folder: true)], fileManager: ScratchTrash(in: root),
+                                              receipt: receipt) else {
             // This ditto refused rather than skipped: no zip, an alert, nothing left. What it says
             // is ditto's own words, which this machine can't show, so it is printed, not checked.
             #expect(m.currentError != nil, "no zip and no alert")
@@ -326,6 +359,8 @@ import Testing
         #expect(try !Self.entries(URL(fileURLWithPath: zip)).contains("Taxes/Locked/secret.txt"), "ditto skips it")
         let message = m.banner?.message ?? ""
         #expect(message.contains("leaves out what couldn’t be read") && message.contains("Locked"), "banner: \(message)")
+        #expect(m.banner?.severity == .warning)
+        #expect(receipt.showedWarning, "the caller is told not to cover the warning with its success line (U1)")
     }
 
     @Test func dittoFailureMessageKeepsTheFirstLine() {

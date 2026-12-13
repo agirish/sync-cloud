@@ -24,6 +24,7 @@ import Testing
         let manager = FileSyncManager()
         manager.undoManager = UndoManager()
         manager.collisionResolver = { _ in .replace }
+        manager.bulkCollisionResolver = { _ in (.replace, false) }  // several items ask as a batch (FR61 U6)
         manager.permanentDeleteConfirmer = { _ in false }
         let disk = ScratchTrash(in: base)
         let nodes = [a, b].map { FileNode(id: $0.path, name: "f.txt", isDirectory: false) }
@@ -60,6 +61,7 @@ import Testing
         let manager = FileSyncManager()
         manager.undoManager = UndoManager()
         manager.collisionResolver = { _ in .replace }
+        manager.bulkCollisionResolver = { _ in (.replace, false) }  // several items ask as a batch (FR61 U6)
         manager.permanentDeleteConfirmer = { _ in false }
         let disk = ScratchTrash(in: base)
         let nodes = [(a, "F.txt"), (b, "f.txt")].map { FileNode(id: $0.0.path, name: $0.1, isDirectory: false) }

@@ -124,6 +124,9 @@ public struct OperationBanner: Equatable, Sendable {
 public final class SyncRunReceipt {
     /// The run's id, once recorded; nil while nothing was.
     public internal(set) var runId: UUID?
+    /// Whether the operation already showed its own warning about a partial result (a zip that
+    /// left out what couldn't be read), which the caller's success message must not replace.
+    public internal(set) var showedWarning = false
 
     public init() {}
 }

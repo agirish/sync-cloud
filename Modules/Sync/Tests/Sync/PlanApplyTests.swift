@@ -309,6 +309,26 @@ import Events
         }
     }
 
+    /// One emptied folder the Trash refuses doesn't make the row read as all failed (FR61 U13): it
+    /// says how many went and names the one that didn't. Before, the row said only the error.
+    @Test func aPartlyRefusedTrashOfEmptiedFoldersSaysWhatWent() async throws {
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir + "/Locked")
+            cleanUp()
+        }
+        try FileManager.default.createDirectory(atPath: dir + "/Downloads/Empty", withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(atPath: dir + "/Locked/Stuck", withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir + "/Locked")
+        let out = await apply([.trashIfEmptied(folders: [dir + "/Downloads/Empty", dir + "/Locked/Stuck"])])
+        guard case .failed(let said) = out.rows[0] else {
+            Issue.record("expected a partial row, got \(String(describing: out.rows[0]))")
+            return
+        }
+        #expect(said.hasPrefix("Moved 1 of 2 to the Trash; 1 couldn’t be: “Stuck” ("), "said: \(said)")
+        #expect(!FileManager.default.fileExists(atPath: dir + "/Downloads/Empty"), "the first folder went")
+        #expect(FileManager.default.fileExists(atPath: dir + "/Locked/Stuck"))
+    }
+
     /// Only an emptied folder goes: one that still holds a file stays, and says so.
     @Test func aFolderStillHoldingFilesIsNotTrashed() async throws {
         defer { cleanUp() }

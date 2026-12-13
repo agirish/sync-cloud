@@ -241,11 +241,42 @@ public final class OneWaySyncController: ObservableObject {
     public var syncNowRefusal: String? {
         if refusal != nil { return "Only SyncCloud in Applications syncs" }
         if record == nil { return "Set up one-way sync first" }
-        if isPaused { return "Paused — resume to sync" }
+        if isPaused { return Self.pausedRefusal }
         if isRunning { return "A sync is running" }
         if isAnswering { return "Wait for the change you asked for to finish" }
         if otherMac != nil { return "Another Mac syncs this — Sync From This Mac Instead to take it over" }
         return nil
+    }
+
+    /// Whether a row's answer that is recorded by the pass after it may be given now. Not while
+    /// paused: the answer would write, the pass after it is refused, and the row would stay up
+    /// saying nothing.
+    public var answersAllowed: Bool { !isPaused }
+
+    /// The row buttons whose answer only a pass after it records and takes off the row: their own
+    /// write, or a sheet that writes, then Sync Now. Answers that take their row off themselves
+    /// (Stop Syncing a folder, Rename Dropbox’s Too, Move to SyncCloud Removed, Create in Dropbox &
+    /// Sync) and those that only look or open something are left out.
+    nonisolated static let answersAPassRecords: Set<OneWaySyncNoticeButton> = [
+        .matchICloud, .chooseAVersion, .renameIClouds, .stopSyncingThisFile, .downloadFolderList, .review,
+    ]
+
+    /// Why `button`'s answer can't be given now, or nil: the help on the disabled button.
+    public func answerRefusal(for button: OneWaySyncNoticeButton) -> String? {
+        guard Self.answersAPassRecords.contains(button), !answersAllowed else { return nil }
+        return Self.pausedRefusal
+    }
+
+    nonisolated static let pausedRefusal = "Paused — resume to sync"
+
+    /// Says a failure that has no row line to carry it (a file's row, Turn Off): an alert in the
+    /// app, a capture in a test.
+    public var onProblem: @MainActor (_ message: String, _ detail: String) -> Void = { message, detail in
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.informativeText = detail
+        alert.alertStyle = .warning
+        alert.runModal()
     }
 
     /// Takes a record and its state as if read from the store: a test's way in.
@@ -932,8 +963,16 @@ public final class OneWaySyncController: ObservableObject {
     /// *Turn Off One-Way Sync*: the record, the state, the marker and what is in SyncCloud's
     /// staging folder go, and Now's rows. Dropbox's copies and SyncCloud Removed stay, and so does
     /// a file a swap of names parked in Dropbox and couldn't put back (`.SyncCloud-swap-…`).
-    public func turnOff() {
-        guard let store, refusal == nil, !isRunning, !isAnswering else { return }
+    ///
+    /// Returns why it didn't turn off, said too through `onProblem`, or nil.
+    @discardableResult
+    public func turnOff() -> String? {
+        if let why = turnOffRefusal {
+            Logger.shared.warning("One-way sync: not turned off: \(why)")
+            onProblem(Self.notTurnedOff, why)
+            return why
+        }
+        guard let store else { return nil }
         cancel()
         if let record {
             // Only this Mac's own marker: on a Mac another one took the sync over from, it is
@@ -950,7 +989,9 @@ public final class OneWaySyncController: ObservableObject {
         } catch {
             // Left in place, the record would turn the sync back on at the next launch.
             Logger.shared.error("One-way sync: couldn’t turn off: \(error.localizedDescription)")
-            return
+            let why = "SyncCloud couldn’t remove its record of what it synced: \(error.localizedDescription)"
+            onProblem(Self.notTurnedOff, why)
+            return why
         }
         center.clearOneWaySync(center.oneWaySync.rows.map(\.id).filter { $0.hasPrefix(OneWaySyncRows.prefix) })
         answerFailures = [:]
@@ -967,6 +1008,18 @@ public final class OneWaySyncController: ObservableObject {
         changes.reset(after: FolderWatcher.currentEventId())
         refreshChangeTally()
         Logger.shared.info("One-way sync: turned off")
+        return nil
+    }
+
+    static let notTurnedOff = "One-way sync wasn’t turned off"
+
+    /// Why *Turn Off* can't run now, or nil.
+    public var turnOffRefusal: String? {
+        if refusal != nil { return "Only SyncCloud in Applications can turn one-way sync off" }
+        if store == nil { return "SyncCloud couldn’t find where one-way sync keeps its settings" }
+        if isRunning { return OneWaySyncRows.busyAnswerRefusal }
+        if isAnswering { return "Wait for the change you asked for to finish" }
+        return nil
     }
 
     /// *Sync From This Mac Instead…*: this Mac takes the marker, and a new first run follows.

@@ -89,7 +89,7 @@ import Foundation
         #expect(readText(dst.appendingPathComponent("sub/deep/d.txt")) == "new d")  // a missing folder lands whole
         #expect(files(src).count == 5)                                          // a copy leaves the source alone
         #expect(m.currentError == nil)
-        #expect(trash.names.contains { $0.hasPrefix(".rollback_") },
+        #expect(trash.names.contains("a (replaced).txt"),
                 "the replaced a.txt's backup never reached the test's own Trash: \(trash.names)")
 
         // One ⌘Z takes the merge back: what it added goes, what it replaced returns, and what was

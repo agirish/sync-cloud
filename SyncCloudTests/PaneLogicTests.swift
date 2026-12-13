@@ -606,4 +606,12 @@ import Sync
                                        hasActionBarSelection: false, paneHasSelection: false)
                     == .ignore)
     }
+
+    /// "Go to Enclosing Folder" beside a folder the pane couldn't list (FR61 U2): one level up,
+    /// the source's top from a first-level folder, and nothing offered at the top itself.
+    @Test func theEnclosingFocusIsOneLevelUp() {
+        #expect(PaneLogic.enclosingFocus(of: "Taxes/2024") == "Taxes")
+        #expect(PaneLogic.enclosingFocus(of: "Taxes") == "")
+        #expect(PaneLogic.enclosingFocus(of: "") == nil)
+    }
 }

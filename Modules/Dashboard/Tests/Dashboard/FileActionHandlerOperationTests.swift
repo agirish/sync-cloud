@@ -121,7 +121,7 @@ import Settings
         #expect(FileManager.default.fileExists(atPath: copied.path))
     }
 
-    /// An empty clipboard pastes nothing, through either entry point.
+    /// An empty clipboard pastes nothing, through either entry point, and says so (FR61 U15).
     @MainActor
     @Test(arguments: [true, false])
     func testPasteClipboardWithEmptyClipboardDoesNothing(ontoANode: Bool) async throws {
@@ -137,7 +137,8 @@ import Settings
         }
         await waitForOperationsToFinish(manager)
 
-        #expect(manager.banner == nil)
+        #expect(manager.banner?.message == "Nothing to paste")
+        #expect(manager.banner?.isRefusal == true)
         #expect(manager.currentError == nil)
         #expect(try FileManager.default.contentsOfDirectory(atPath: dst.path).isEmpty)
     }

@@ -49,6 +49,8 @@ public struct SyncRunUndoPreview: Sendable {
             case .delete: (singular, plural) = ("move to the Trash", "moves to the Trash")
             case .matchDates: (singular, plural) = ("date match", "date matches")
             case .newFolder: (singular, plural) = ("new folder", "new folders")
+            case .compress: (singular, plural) = ("item compressed", "items compressed")
+            case .expand: (singular, plural) = ("archive expanded", "archives expanded")
             }
             return "\(n) \(n == 1 ? singular : plural)"        // "2 copies", "3 moves to the Trash", "1 date match"
         }.joined(separator: ", ")
@@ -70,6 +72,11 @@ public struct SyncRunUndoPreview: Sendable {
                 lines.append("  •  Put back the date of “\(dest)”")
             case .newFolder:
                 lines.append("  •  Remove the folder “\(src)” if it’s empty")
+            case .compress, .expand:
+                // Never paired with a run's undo (`finishArchive`), so never listed here; named
+                // for the switch.
+                let made = rec.destPath.map { ($0 as NSString).lastPathComponent } ?? src
+                lines.append("  •  \(rec.action.label) “\(made)”")
             case .copy, .move:
                 let destDir = rec.destPath.map { ((($0 as NSString).deletingLastPathComponent) as NSString).lastPathComponent } ?? ""
                 let where_ = destDir.isEmpty ? "" : " → \(destDir)"

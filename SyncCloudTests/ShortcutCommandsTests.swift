@@ -436,6 +436,13 @@ import Foundation
                 "a toolbar control that cannot act during a pick still looks like it can")
     }
 
+    /// ⌘D works outside Compare and ⌘⌫ only in Compare, so their shared row says where each half
+    /// works (FR61 U10); unscoped, it read as both keys everywhere.
+    @Test func theDuplicateAndTrashRowSaysWhereEachWorks() throws {
+        let row = try #require(ShortcutsReference.groups.flatMap(\.items).first { $0.keys == "⌘ D / ⌘ ⌫" })
+        #expect(row.action == "Duplicate (not in Compare) / move to the Trash (in Compare)")
+    }
+
     /// The three-column deal keeps the reading order and minimises the tallest column: the real
     /// groups come out as three non-empty runs in order, and a synthetic list a greedy deal would
     /// make lopsided comes out balanced. The fits-the-window test below measures the result.

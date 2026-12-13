@@ -33,7 +33,9 @@ private let _syncCloudTestsAppIntentsDependency: Any.Type = (any AppIntent).self
         let source = sourceCodeOnly(try macAppFile("SyncCloudApp.swift"))
         #expect(source.contains("func applicationShouldTerminate("),
                 "the quit guard moved — this scan reads nothing")
-        #expect(source.contains("let activeOperations = manager?.operationsAQuitWouldInterrupt ?? 0"))
+        // The manager's count, with one-way sync's pass or answer added on (FR61 U18).
+        #expect(source.contains("let fileOperations = manager?.operationsAQuitWouldInterrupt ?? 0"))
+        #expect(source.contains("Self.operationsAQuitWouldInterrupt(fileOperations: fileOperations, oneWaySyncBusy: oneWaySyncBusy)"))
         #expect(!source.contains("manager?.activeFileOperationsCount"),
                 "the quit guard counts only queued file operations, and a landing queues none")
     }

@@ -58,6 +58,7 @@ import Events
         let manager = FileSyncManager(fileManager: trash)
         manager.undoManager = UndoManager()
         manager.collisionResolver = { _ in .replace }
+        manager.bulkCollisionResolver = { _ in (.replace, false) }  // several items ask as a batch (FR61 U6)
         manager.permanentDeleteConfirmer = { _ in false }
 
         let transferred = await manager.copyItems(

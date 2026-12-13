@@ -98,4 +98,33 @@ import Sync
     @Test func testRootPathDefaultsToCurrentPathWhenNotPlumbed() {
         #expect(treeView(rootPath: nil).rootPath == "/root/focused")
     }
+
+    /// A folder the walk couldn't list is never "Folder is empty" (FR61 U2): unreadable and gone
+    /// each say so, ranked after the Settings problems and before the type filter.
+    @Test func aFolderThatCouldntBeListedSaysWhy() {
+        #expect(PaneEmptyState.classify(treeIsEmpty: true, isLoading: false, providerIsEnabled: true, rootIsValid: true,
+                                        hasOnlyHiddenEntries: false, focusProblem: .unreadable) == .focusUnreadable(missing: false))
+        #expect(PaneEmptyState.classify(treeIsEmpty: true, isLoading: false, providerIsEnabled: true, rootIsValid: true,
+                                        hasOnlyHiddenEntries: false, typeFilterEmptied: PaneTypeFilter(families: [.pdfs]),
+                                        focusProblem: .missing) == .focusUnreadable(missing: true))
+        #expect(PaneEmptyState.classify(treeIsEmpty: true, isLoading: false, providerIsEnabled: true, rootIsValid: false,
+                                        hasOnlyHiddenEntries: false, focusProblem: .missing) == .invalidRoot)
+        #expect(PaneEmptyState.classify(treeIsEmpty: true, isLoading: true, providerIsEnabled: true, rootIsValid: true,
+                                        hasOnlyHiddenEntries: false, focusProblem: .unreadable) == .loading)
+        #expect(PaneEmptyState.classify(treeIsEmpty: false, isLoading: false, providerIsEnabled: true, rootIsValid: true,
+                                        hasOnlyHiddenEntries: false, focusProblem: .unreadable) == PaneEmptyState.none)
+        #expect(PaneEmptyState.focusUnreadableTitle(missing: false) == "Can’t read this folder")
+        #expect(PaneEmptyState.focusUnreadableTitle(missing: true) == "This folder is no longer there")
+    }
+
+    /// The call site: the view hands its `focusProblem` to the classifier.
+    @Test func theViewReadsItsFocusProblem() {
+        let view = FileTreeView(
+            tree: PaneTree(side: .left, version: 0, nodes: []),
+            otherTree: PaneTree(side: .right, version: 0, nodes: []),
+            isLoading: false, currentPath: "/root/focused",
+            selection: .constant([]), otherSelection: [],
+            isLeft: true, delegate: NoOpFileActionDelegate(), focusProblem: .missing)
+        #expect(view.emptyState == .focusUnreadable(missing: true))
+    }
 }

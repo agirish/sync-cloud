@@ -490,6 +490,8 @@ import Testing
                 contents: nil), at: deepCopyPath)
             return .replace
         }
+        // Two items: the file's collision is asked through the batch prompt (FR61 U6).
+        manager.bulkCollisionResolver = { [resolve = manager.collisionResolver] collision in (resolve(collision), false) }
 
         let nodes = [FileNode(id: "/promptwin-src/project", name: "project", isDirectory: true),
                      FileNode(id: "/promptwin-src/zz-collide.txt", name: "zz-collide.txt", isDirectory: false)]

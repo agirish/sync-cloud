@@ -2143,6 +2143,14 @@ public class FileSyncManager: ObservableObject {
     /// Right-pane counterpart of `leftTreeReadAt`.
     @Published public internal(set) var rightTreeReadAt: Date?
 
+    /// Why the left pane's folder shows no rows when its walk couldn't list it: unreadable, or no
+    /// longer there. Nil for a folder that was listed, even an empty one. Written by
+    /// `adoptRawTree`, which unwraps the unreadable-root marker into an empty tree, so without
+    /// this the pane would call the folder empty (FR61 U2).
+    @Published public internal(set) var leftFocusProblem: PaneFocusProblem?
+    /// Right-pane counterpart of `leftFocusProblem`.
+    @Published public internal(set) var rightFocusProblem: PaneFocusProblem?
+
     /// Whether the folder watcher has seen the left pane's folder change since the walk behind its
     /// listing started: "changed since you looked". Always false while nothing watches
     /// (``enableFolderWatching(history:latency:quiet:maxDelay:)``). It only ever adds a warning:

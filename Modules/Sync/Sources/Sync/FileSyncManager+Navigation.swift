@@ -312,6 +312,7 @@ extension FileSyncManager {
             // Its links went with it: a pane holding no walk reaches nothing.
             leftTreeLinkTargets = []
             leftWatch.readMark = nil
+            if leftFocusProblem != nil { leftFocusProblem = nil }
         } else {
             rawRightTree = []
             if !rightTree.isEmpty { rightTree = [] }
@@ -321,6 +322,7 @@ extension FileSyncManager {
             rightTreeReadAt = nil
             rightTreeLinkTargets = []
             rightWatch.readMark = nil
+            if rightFocusProblem != nil { rightFocusProblem = nil }
         }
         publishDiskChanges()
     }
@@ -624,6 +626,8 @@ extension FileSyncManager {
         swap(&leftTypeFilterFacts, &rightTypeFilterFacts)
         swap(&leftTreeBeforeTypeFilter, &rightTreeBeforeTypeFilter)
         swap(&lastLoadedLeftFocusPath, &lastLoadedRightFocusPath)
+        // Why a tree is empty travels with the tree.
+        swap(&leftFocusProblem, &rightFocusProblem)
         // The walk's provenance travels with the walk, so "which pane holds this file" names the
         // pane the tree is on now.
         swap(&leftTreeLinkTargets, &rightTreeLinkTargets)

@@ -260,6 +260,8 @@ import EventsTestSupport
             FileNode(id: "/src/\($0)", name: $0, isDirectory: false)
         }
         manager.collisionResolver = { _ in .skip }
+        // Several items ask through the batch prompt, with its "apply to all" (FR61 U6).
+        manager.bulkCollisionResolver = { _ in (.skip, false) }
 
         let copied = await manager.copyItems(nodes: nodes, fromLeft: true, leftRoot: "/src", rightRoot: "/dst", fileManager: mockFM)
 
@@ -289,6 +291,8 @@ import EventsTestSupport
             FileNode(id: "/src/\($0)", name: $0, isDirectory: false)
         }
         manager.collisionResolver = { _ in .skip }
+        // Several items ask through the batch prompt, with its "apply to all" (FR61 U6).
+        manager.bulkCollisionResolver = { _ in (.skip, false) }
 
         let moved = await manager.moveItems(nodes: nodes, fromLeft: true, leftRoot: "/src", rightRoot: "/dst", fileManager: mockFM)
 
@@ -325,6 +329,8 @@ import EventsTestSupport
             FileNode(id: "/src/\($0)", name: $0, isDirectory: false)
         }
         manager.collisionResolver = { _ in .skip }
+        // Several items ask through the batch prompt, with its "apply to all" (FR61 U6).
+        manager.bulkCollisionResolver = { _ in (.skip, false) }
 
         let landed = isMove
             ? await manager.moveItems(nodes: nodes, toPath: "/dst", fileManager: mockFM)

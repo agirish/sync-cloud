@@ -267,6 +267,7 @@ import Foundation
         let manager = FileSyncManager()
         manager.undoManager = UndoManager()
         manager.collisionResolver = { _ in .replace }
+        manager.bulkCollisionResolver = { _ in (.replace, false) }  // several items ask as a batch (FR61 U6)
         manager.permanentDeleteConfirmer = { _ in false }
         let fm = TrashRefusingFileManager()
         let nodes = [a, b].map { FileNode(id: $0.path, name: "f.txt", isDirectory: false, fileSize: 6) }

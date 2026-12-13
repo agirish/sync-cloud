@@ -78,7 +78,9 @@ extension FileSyncManager {
         let folderName = ((typed?.path ?? folder ?? group.destination.path) as NSString).lastPathComponent
         guard !moves.isEmpty else {
             if failures > 0 {
-                banner = .warning("Couldn’t file \(failures) file\(failures == 1 ? "" : "s") into \(folderName).", log: .warn)
+                banner = .warning("Couldn’t file \(failures) file\(failures == 1 ? "" : "s") into \(folderName)\(Self.filingStoppedPhrase(run.stoppedBefore)).", log: .warn)
+            } else if run.stoppedBefore > 0 {
+                banner = .warning("Filing stopped before anything moved", log: .info)
             } else if alreadyHome > 0 {
                 banner = .success("Already in \(folderName) — nothing to move.")
             }
@@ -113,8 +115,10 @@ extension FileSyncManager {
         let n = moves.count
         let home = alreadyHome == 0 ? "" : "; \(alreadyHome) \(alreadyHome == 1 ? "was" : "were") already there"
         let text = "Filed \(n) file\(n == 1 ? "" : "s") → \(folderName)" + home + Self.copiedPhrase(copied)
+        let stopped = Self.filingStoppedPhrase(run.stoppedBefore)
         banner = failures > 0
-            ? .warning("\(text); \(failures) couldn’t be filed and stay listed", undoable: true, log: .warn)
+            ? .warning("\(text); \(failures) couldn’t be filed and stay listed\(stopped)", undoable: true, log: .warn)
+            : run.stoppedBefore > 0 ? .warning(text + stopped, undoable: true, log: .info)
             : .success(text, undoable: true)
         return n
     }
@@ -135,6 +139,49 @@ extension FileSyncManager {
         var scored: [FilingScorecard.Record] = []
         var failures = 0
         var alreadyHome = 0
+        /// The files Stop left unfiled, the run ending between files (FR61 U7).
+        var stoppedBefore = 0
+    }
+
+    /// One file a batch couldn't file, and why: said once, with the rest, when the batch ends.
+    struct FilingFailure {
+        let name: String
+        let path: String
+        let reason: String
+    }
+
+    /// A filing batch's progress, with Stop: the run lock and the capsule every long write shows.
+    /// Stop is read between files. Published only when no other run holds the capsule: taking it
+    /// would leave that run with no Stop (the filing still runs, as it did before it had one).
+    func beginFilingProgress(_ count: Int) -> Progress {
+        let progress = Progress(totalUnitCount: Int64(count),
+                                title: "Filing \(CountedNoun.phrase(count, "file"))", waitingFor: "the filing")
+        if activeProgress == nil { activeProgress = progress }
+        return progress
+    }
+
+    func endFilingProgress(_ progress: Progress, stoppedBefore: Int) {
+        if stoppedBefore > 0 {
+            Logger.shared.info("Filing: stopped at Stop with \(CountedNoun.phrase(stoppedBefore, "file")) not yet filed")
+        }
+        if activeProgress === progress { activeProgress = nil }
+    }
+
+    /// "; stopped before 3 files", or "" when the batch ran to its end.
+    static func filingStoppedPhrase(_ stoppedBefore: Int) -> String {
+        stoppedBefore == 0 ? "" : "; stopped before \(CountedNoun.phrase(stoppedBefore, "file"))"
+    }
+
+    /// A batch's failures, said once: one file's own alert, or one alert naming them all (up to
+    /// five, then "and N more"). Each was logged as it failed.
+    func presentFilingFailures(_ failures: [FilingFailure]) {
+        guard let first = failures.first else { return }
+        if failures.count == 1 {
+            present(.filingFailed(item: first.name, path: first.path, reason: first.reason), logged: false)
+            return
+        }
+        present(SyncError.filingBatchFailed(names: failures.map(\.name), firstPath: first.path,
+                                            firstReason: first.reason), logged: false)
     }
 
     /// Moves each file to its home and makes its copies, registering nothing: the caller registers
@@ -147,8 +194,13 @@ extension FileSyncManager {
         var run = FilingHomesRun()
         var steps: [FilingStep] = []
         var filedHere: [(suggestion: FilingSuggestion, destination: FilingDestination, move: MoveItemState)] = []
-        for (s, dest) in homes {
-            switch await performFiling(s, to: dest) {
+        var failed: [FilingFailure] = []
+        let progress = beginFilingProgress(homes.count)
+        for (index, (s, dest)) in homes.enumerated() {
+            // Stop ends the run between files; what moved stays moved, under the caller's one ⌘Z.
+            if progress.isCancelled { run.stoppedBefore = homes.count - index; break }
+            defer { progress.completedUnitCount = Int64(index + 1) }
+            switch await performFiling(s, to: dest, presents: false) {
             case .moved(let move, let renumbered):
                 steps += renumbered.map(FilingStep.move) + [.move(move)]
                 filedHere.append((s, dest, move))
@@ -158,11 +210,14 @@ extension FileSyncManager {
                 }
                 filingScorecard.settle([s.filePath])
             case .noMoveNeeded: run.alreadyHome += 1
-            case .failed:
+            case .failed(let reason):
                 run.failures += 1
                 filingGroupFailures.insert(s.id)
+                failed.append(FilingFailure(name: s.fileName, path: s.filePath, reason: reason))
             }
         }
+        endFilingProgress(progress, stoppedBefore: run.stoppedBefore)
+        presentFilingFailures(failed)
         // Where each file is once the whole run is done: a later statement can renumber an
         // earlier one, or a copy of it, and the scorecard, the lesson and the log name the file
         // where it is.

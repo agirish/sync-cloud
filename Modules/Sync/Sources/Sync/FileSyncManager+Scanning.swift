@@ -420,10 +420,19 @@ extension FileSyncManager {
     func adoptRawTree(_ tree: [FileNode], isLeft: Bool, focusPath: String,
                       readAt: Date = Date(), readMark: UInt64? = nil, linkTargets: Set<String> = []) {
         // An unreadable root comes back as itself marked unexplored (`isUnreadableRootWalk`).
-        // The pane must not show the folder nested inside itself, so unwrap it and show it empty.
+        // The pane must not show the folder nested inside itself, so unwrap it and show it empty,
+        // saying why: a folder that couldn't be listed is not an empty one.
         var tree = tree
+        var problem: PaneFocusProblem?
         if Self.isUnreadableRootWalk(tree, at: focusPath) {
             tree = []
+            // One stat, only on this rare path.
+            problem = FileManager.default.fileExists(atPath: focusPath) ? .unreadable : .missing
+        }
+        if isLeft {
+            if leftFocusProblem != problem { leftFocusProblem = problem }
+        } else {
+            if rightFocusProblem != problem { rightFocusProblem = problem }
         }
         rawTreeGeneration += 1
         // A fresh walk is when an unreadable folder may have become readable: ask again.

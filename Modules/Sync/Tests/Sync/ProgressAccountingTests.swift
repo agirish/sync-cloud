@@ -197,11 +197,12 @@ import Combine
 
         let manager = FileSyncManager()
         var captured: Progress?
-        manager.collisionResolver = { [weak manager] _ in
+        // Two items: the collision is asked through the batch prompt (FR61 U6).
+        manager.collisionResolver = { _ in .skip }
+        manager.bulkCollisionResolver = { [weak manager] _ in
             captured = manager?.activeProgress
-            return .skip
+            return (.skip, true)
         }
-        manager.bulkCollisionResolver = { _ in (.skip, true) }
         manager.permanentDeleteConfirmer = { _ in false }
 
         await manager.copyItems(

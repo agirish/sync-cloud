@@ -450,16 +450,23 @@ import Testing
     /// create. The park would work on this fixture, and the control runs it with the probe false.
     @MainActor
     @Test func theDeletePathDeclinesToParkAnItemMidTransfer() async throws {
+        var said: SyncError?
         func attempt(midTransfer: Bool) async -> (DeleteOutcome, stillThere: Bool, MockFileManager) {
             let (manager, fm) = refusing(
                 "/docs/a.pdf", prompt: "a permission refusal reached the permanent-delete prompt")
             fm.trashRefusedUntilMovedIn = true
                 manager.isMidCloudTransfer = { _ in midTransfer }
             let outcome = await manager.deleteItems(at: ["/docs/a.pdf"], fileManager: fm)
+            said = manager.currentError
             return (outcome, fm.virtualDisk["/docs/a.pdf"] != nil, fm)
         }
 
         let (declined, stillThere, fm) = await attempt(midTransfer: true)
+        // The alert doesn't claim the skipped third way was tried, and offers a retry once the
+        // transfer ends (FR61 U12).
+        #expect(said?.message.contains("still being transferred by its provider") == true, "said: \(said?.message ?? "-")")
+        #expect(said?.message.contains("re-register") == false)
+        #expect(said?.isRetryable == true)
         #expect(declined.trashed == 0, "an item mid-transfer was parked and trashed anyway")
         #expect(stillThere, "an item mid-transfer left its own path")
         #expect(fm.movedInto.isEmpty, "the item was physically moved despite the refusal")

@@ -17011,3 +17011,31 @@ already did. Every line hides dot names only and is unchanged by direction.
 Settings or a sheet closes, a sheet holds a waiting question, an open waits out the Vault, a saved
 card says what it didn't keep, and Refresh never reads a document that only names an ID. No
 maintenance line has Ask Claude or the Vault.
+
+## File operations say what they did: FR61's user-experience fixes — main only, recorded, not owed
+
+2026-12-13 (FR61 U1–U19). A file replaced by Replace reached the Trash under a hidden `.rollback_`
+name, which Finder doesn't show there; it now goes as "Report (replaced).pdf". A copy or move with
+one failure in ten said "Couldn’t move the selected items"; it now names what failed and what
+landed. Several items with taken names asked once each, with no "apply to all". Stop during a
+delete still offered a permanent delete. A pane on a folder that couldn't be listed said "Folder
+is empty". ⌘V with nothing usable did nothing on screen. The rest fix v7.x-only surfaces: Compress
+and Expand (warning, Sync History), Open With, the filing batch, Verify All's offer, the picker's
+recents, Ask Claude's plan, and one-way sync's pause, quit guard and silent failures.
+
+```sh
+for l in main v6.x v5.x v4.x v3.x v2.x; do printf '%-5s rollbackTrash=%s selectedItems=%s\n' $l \
+  "$(git show origin/$l:Modules/Sync/Sources/Sync/FileOperations+Primitives.swift | grep -c 'nameReplacedItemInTrash')" \
+  "$(git show origin/$l:Modules/Sync/Sources/Sync/FileOperations.swift | grep -c 'failedItemsPhrase')"; done
+# measured 2026-12-13, before this landed: every line 0 0. By hand the same day: every line asks
+# each top-level collision alone; a stoppable delete (`stoppedShort`) only on v6.x; the
+# unreadable-root walk (`isUnreadableRootWalk`) on v6.x and v5.x; a silent empty paste on
+# v6.x / v5.x / v4.x.
+```
+
+| Line | Carries | Status |
+|---|---|---|
+| `v6.x` | The hidden Trash name, the whole-run failure alert, per-item collision prompts, the permanent-delete offer after Stop, "Folder is empty" for an unlistable folder, a silent empty paste | RECORDED — not owed |
+| `v5.x` | The same, less the delete's Stop | RECORDED — not owed |
+| `v4.x` | The hidden Trash name, the failure alert, per-item prompts, a silent empty paste | RECORDED — not owed |
+| `v3.x` / `v2.x` | The hidden Trash name, the failure alert, per-item prompts | RECORDED — not owed |

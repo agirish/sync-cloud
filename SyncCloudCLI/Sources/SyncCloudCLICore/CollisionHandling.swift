@@ -130,8 +130,8 @@ public func syncSummary(tally: SyncTally, strategy: CollisionStrategy) -> (
 ) {
     var out = ["Sync complete. Copied: \(tally.copied), Skipped: \(tally.skipped), Failed: \(tally.failed)."]
     if tally.replaced > 0 {
-        // The Trash backups carry hidden ".rollback_<UUID>" names (Finder won't show them),
-        // so the per-file recovery paths logged by the replace primitive are the real pointer.
+        // Each previous version is in the Trash as "<name> (replaced)", " 2" when taken; the
+        // per-file recovery paths logged by the replace primitive are the exact pointer.
         out.append("Replaced \(tally.replaced) existing file(s); previous versions are recoverable from the Trash (exact paths in ~/sync-cloud.log).")
     }
     // Report each skip cause separately: collision skips (from `--strategy skip`) and

@@ -102,6 +102,15 @@ enum PaneLogic {
         case right
     }
 
+    /// The scope one folder up from `focus` (a pane's root-relative path), for "Go to Enclosing
+    /// Folder" beside a folder the pane couldn't list: "Taxes/2024" → "Taxes", "Taxes" → "" (the
+    /// source's top). Nil at the top itself, which has nothing above it inside the pane.
+    static func enclosingFocus(of focus: String) -> String? {
+        guard !focus.isEmpty else { return nil }
+        let parent = (focus as NSString).deletingLastPathComponent
+        return parent == "/" ? "" : parent
+    }
+
     /// The provider the action bar's Copy/Move buttons target: the pane opposite the selection.
     /// `nil` when nothing is selected, so the buttons fall back to a neutral label.
     static func copyTargetName(activePane: ActivePane?, paneNames: PaneProviderNames) -> String? {

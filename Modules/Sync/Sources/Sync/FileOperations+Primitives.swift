@@ -295,6 +295,10 @@ extension FileSyncManager {
     /// the Trash. **With no Trash (network shares), the backup stays where it is**: deleting it
     /// would make Replace destroy the old file outright. The dot name hides it from the panes; undo
     /// restores it, and an unused one is left behind, recoverable by hand.
+    ///
+    /// In the Trash it takes its real name with " (replaced)" ("Report (replaced).pdf", " 2" when
+    /// taken), since Finder hides a dot name there and the old version could not be found (FR61
+    /// U3). A rename that fails leaves the dot name, and the log says where it is.
     private nonisolated static func finalizeBackup(
         _ backupURL: URL?,
         replacing destinationURL: URL,
@@ -305,18 +309,47 @@ extension FileSyncManager {
         let recovered: URL?
         let trashed = (try? fileManager.trashItem(at: backupURL, resultingItemURL: &trashedURL)) != nil
         if trashed {
-            recovered = trashedURL as URL?
+            recovered = (trashedURL as URL?).map {
+                nameReplacedItemInTrash($0, after: destinationURL.lastPathComponent, fileManager: fileManager)
+            }
         } else {
             recovered = backupURL
         }
         // The one line that lets a replaced file be found again. At .info so a normal trace keeps
         // it; the per-file collision line a Replace also writes is Debug, so this is the record.
-        if let recovered {
+        if !trashed {
+            Logger.shared.warning("Replaced \(destinationURL.path) — couldn’t move the previous version to the Trash; it is kept hidden beside it at \(backupURL.path)")
+        } else if let recovered {
             Logger.shared.info("Replaced \(destinationURL.path) — previous version recoverable at \(recovered.path)")
-        } else if trashed {
+        } else {
             Logger.shared.info("Replaced \(destinationURL.path) — previous version moved to the Trash")
         }
         return recovered
+    }
+
+    /// "Report (replaced).pdf" for a replaced "Report.pdf": the name a replaced item takes in
+    /// the Trash, where a dot name is hidden.
+    nonisolated static func replacedItemName(for name: String) -> String {
+        let ext = (name as NSString).pathExtension
+        let stem = (name as NSString).deletingPathExtension
+        guard !ext.isEmpty, !stem.isEmpty else { return "\(name) (replaced)" }
+        return "\(stem) (replaced).\(ext)"
+    }
+
+    /// Renames a backup the Trash took to ``replacedItemName(for:)`` beside it, or leaves it as it
+    /// is when that fails. Returns where it is.
+    private nonisolated static func nameReplacedItemInTrash(_ trashed: URL, after name: String,
+                                                            fileManager: FileManaging) -> URL {
+        let wanted = generateUniqueURL(
+            for: trashed.deletingLastPathComponent().appendingPathComponent(replacedItemName(for: name)),
+            fileManager: fileManager)
+        do {
+            try fileManager.moveItem(at: trashed, to: wanted)
+            return wanted
+        } catch {
+            Logger.shared.warning("Couldn’t name the replaced copy of “\(name)” in the Trash; it stays there as \(trashed.lastPathComponent): \(error.localizedDescription)")
+            return trashed
+        }
     }
 
     /// The name `url`'s item has on disk, byte for byte, or nil when nothing is there.

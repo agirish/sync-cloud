@@ -51,7 +51,9 @@ extension FileSyncManager {
             : "; \(run.alreadyHome) \(run.alreadyHome == 1 ? "was" : "were") already in place"
         guard !run.moves.isEmpty else {
             if run.failures > 0 {
-                banner = .warning("Couldn’t file \(CountedNoun.phrase(run.failures, "file"))\(home).", log: .warn)
+                banner = .warning("Couldn’t file \(CountedNoun.phrase(run.failures, "file"))\(home)\(Self.filingStoppedPhrase(run.stoppedBefore)).", log: .warn)
+            } else if run.stoppedBefore > 0 {
+                banner = .warning("Filing stopped before anything moved", log: .info)
             } else if run.alreadyHome > 0 {
                 banner = .success("\(CountedNoun.phrase(run.alreadyHome, "file")) already in place — nothing to move.")
             }
@@ -75,8 +77,10 @@ extension FileSyncManager {
         let text = "Filed \(CountedNoun.phrase(run.moves.count, "file")) into "
             + CountedNoun.phrase(places, accounts ? "account" : "folder")
             + home + Self.copiedPhrase(run.copied)
+        let stopped = Self.filingStoppedPhrase(run.stoppedBefore)
         banner = run.failures > 0
-            ? .warning("\(text); \(run.failures) couldn’t be filed and stay listed", undoable: true, log: .warn)
+            ? .warning("\(text); \(run.failures) couldn’t be filed and stay listed\(stopped)", undoable: true, log: .warn)
+            : run.stoppedBefore > 0 ? .warning(text + stopped, undoable: true, log: .info)
             : .success(text, undoable: true)
         return run.moves.count
     }

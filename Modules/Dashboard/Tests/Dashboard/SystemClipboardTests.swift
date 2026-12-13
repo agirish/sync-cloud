@@ -383,7 +383,9 @@ import Settings
         await settle(manager)
 
         #expect(try FileManager.default.contentsOfDirectory(atPath: destination.path).isEmpty)
-        #expect(manager.banner == nil, "a paste that wrote nothing still announced something")
+        // Said, not silent (FR61 U15): a refusal, never a success.
+        #expect(manager.banner?.message == "Nothing to paste")
+        #expect(manager.banner?.isRefusal == true)
     }
 }
 

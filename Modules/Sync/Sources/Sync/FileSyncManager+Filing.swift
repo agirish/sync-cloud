@@ -1841,7 +1841,8 @@ extension FileSyncManager {
 
     /// `renumbered`: files already in the folder renamed to make room (``StatementOrdinals``), in the
     /// order applied. Undo takes them through ``undoOrder(_:)`` with the move.
-    enum FilingOutcome { case moved(MoveItemState, renumbered: [MoveItemState]); case noMoveNeeded; case failed }
+    /// `failed` carries what the alert would say, for a batch that says its failures once.
+    enum FilingOutcome { case moved(MoveItemState, renumbered: [MoveItemState]); case noMoveNeeded; case failed(reason: String) }
 
     /// The outcome of a single `applyFilingSuggestion`. `moved` vs `notNeeded` lets a caller act
     /// only on a real move (offering a learned rule, the remember-override prompt) without
@@ -1991,17 +1992,28 @@ extension FileSyncManager {
         var scored: [FilingScorecard.Record] = []
         var applied: [MoveItemState] = []
         var filedHere: [(suggestion: FilingSuggestion, destination: FilingDestination, move: MoveItemState)] = []
-        for s in batch {
+        var failed: [FilingFailure] = []
+        let progress = beginFilingProgress(batch.count)
+        var stoppedBefore = 0
+        for (index, s) in batch.enumerated() {
+            // Stop ends the batch between files; what moved stays moved, under one ⌘Z.
+            if progress.isCancelled { stoppedBefore = batch.count - index; break }
+            defer { progress.completedUnitCount = Int64(index + 1) }
             guard let dest = s.best else { continue }
-            switch await performFiling(s, to: dest) {
+            switch await performFiling(s, to: dest, presents: false) {
             case .moved(let move, let renumbered):
                 applied += renumbered + [move]
                 filedHere.append((s, dest, move))
                 filingScorecard.settle([s.filePath])
             case .noMoveNeeded: alreadyHome += 1
-            case .failed: failures += 1
+            case .failed(let reason):
+                failures += 1
+                failed.append(FilingFailure(name: s.fileName, path: s.filePath, reason: reason))
             }
         }
+        endFilingProgress(progress, stoppedBefore: stoppedBefore)
+        presentFilingFailures(failed)
+        let stopped = Self.filingStoppedPhrase(stoppedBefore)
         // Named where each file is once the batch is done: a later statement can renumber an
         // earlier one (``fileHomes(_:fileOnce:exceptCopiesTo:)`` does the same).
         let undoMoves = Self.undoOrder(applied)
@@ -2023,7 +2035,9 @@ extension FileSyncManager {
                                                                      alreadyHome: alreadyHome))
             }
             if failures > 0 {
-                banner = .warning("Couldn’t file \(failures) file\(failures == 1 ? "" : "s")\(home.isEmpty ? "" : "; \(home)").", log: .warn)
+                banner = .warning("Couldn’t file \(failures) file\(failures == 1 ? "" : "s")\(home.isEmpty ? "" : "; \(home)")\(stopped).", log: .warn)
+            } else if stoppedBefore > 0 {
+                banner = .warning("Filing stopped before anything moved", log: .info)
             } else if alreadyHome > 0 {
                 banner = .success("\(alreadyHome) file\(alreadyHome == 1 ? " was" : "s were") already in "
                     + "\(alreadyHome == 1 ? "its folder" : "their folders") — nothing to move.")
@@ -2041,7 +2055,8 @@ extension FileSyncManager {
         }
         let filedText = "Filed \(n) file\(n == 1 ? "" : "s")" + (home.isEmpty ? "" : "; \(home)")
         banner = failures > 0
-            ? .warning("\(filedText); \(failures) couldn’t be filed", undoable: true, log: .warn)
+            ? .warning("\(filedText); \(failures) couldn’t be filed\(stopped)", undoable: true, log: .warn)
+            : stoppedBefore > 0 ? .warning(filedText + stopped, undoable: true, log: .info)
             : .success(filedText, undoable: true)
     }
 
@@ -2082,7 +2097,10 @@ extension FileSyncManager {
     }
 
     /// The move and list-drop. No undo registration: the caller registers, so a batch is one undo.
-    func performFiling(_ suggestion: FilingSuggestion, to destination: FilingDestination) async -> FilingOutcome {
+    /// `presents: false` is a batch's: it reports a failure in its outcome, logged, and says all
+    /// of them once (``presentFilingFailures(_:)``), rather than each replacing the last.
+    func performFiling(_ suggestion: FilingSuggestion, to destination: FilingDestination,
+                       presents: Bool = true) async -> FilingOutcome {
         let fm = fileManager
         let src = URL(fileURLWithPath: suggestion.filePath)
         let destFolder = URL(fileURLWithPath: destination.path)
@@ -2206,9 +2224,13 @@ extension FileSyncManager {
 
         switch outcome {
         case .failed(let reason):
-            present(.filingFailed(item: suggestion.fileName, path: suggestion.filePath,
-                                  reason: reason ?? "Couldn’t file this item; it was left in place."))
-            return .failed
+            let said = reason ?? "Couldn’t file this item; it was left in place."
+            if presents {
+                present(.filingFailed(item: suggestion.fileName, path: suggestion.filePath, reason: said))
+            } else {
+                logger.warning("Filing: couldn’t file “\(suggestion.fileName)”: \(said)")
+            }
+            return .failed(reason: said)
         case .moved(let dst, let overwritten, let renumbered):
             filingSuggestions.removeAll { $0.id == suggestion.id }
             learnFromFiling(fileName: suggestion.fileName, sourcePath: suggestion.filePath,

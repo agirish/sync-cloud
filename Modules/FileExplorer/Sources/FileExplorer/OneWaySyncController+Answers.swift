@@ -9,6 +9,12 @@ extension OneWaySyncController {
 
     /// Answers one of those buttons for `row`; any sheet it opens goes over `host`'s window.
     public func perform(_ button: OneWaySyncNoticeButton, row: OneWaySyncNoticeRow, from host: OneWaySyncSheetHost = .main) {
+        // The row's button is disabled then too; this holds for every other way in (the group
+        // sheet, a notification's click).
+        if let why = answerRefusal(for: button) {
+            Logger.shared.info("One-way sync: \(button.title) not answered: \(why)")
+            return
+        }
         sheetHost = host
         let notice = row.members.first
         switch button {
@@ -104,18 +110,23 @@ extension OneWaySyncController {
         }
     }
 
-    public func stopSyncingFile(_ versions: OneWaySyncVersions) {
-        guard let record else { return }
+    /// Returns why it didn't, said too through `onProblem` (a file's row has no line for it), or nil.
+    @discardableResult
+    public func stopSyncingFile(_ versions: OneWaySyncVersions) -> String? {
+        guard let record else { return nil }
         let (newRecord, newExclusions) = OneWaySyncAnswers.stopSyncingFile(versions, record: record, exclusions: exclusions, now: Date())
         do {
             try save(newExclusions)
             try save(newRecord)
         } catch {
             Logger.shared.error("One-way sync: couldn’t stop syncing \(versions.iCloudPath): \(error.localizedDescription)")
-            return
+            let why = OneWaySyncRun.describe(error)
+            onProblem("“\(OneWaySyncPath.name(versions.iCloudPath))” is still synced", "SyncCloud couldn’t stop syncing it: \(why)")
+            return why
         }
         Logger.shared.info("One-way sync: stopped syncing \(versions.iCloudPath)")
         syncNow()
+        return nil
     }
 
     /// *Sync Again…* for a file you stopped syncing.
@@ -127,20 +138,23 @@ extension OneWaySyncController {
 
     /// *Use iCloud’s* in *Choose a Version…*.
     public func useICloudsVersion(_ versions: OneWaySyncVersions) async -> String? {
-        await answer("used iCloud’s \(OneWaySyncPath.name(versions.iCloudPath))") { writer in
+        if let why = answerRefusal(for: .chooseAVersion) { return why }
+        return await answer("used iCloud’s \(OneWaySyncPath.name(versions.iCloudPath))") { writer in
             try OneWaySyncAnswers.useICloudsVersion(versions, writer: writer)
         }
     }
 
     /// *Copy Dropbox’s into iCloud* in *Choose a Version…*.
     public func copyDropboxsIntoICloud(_ versions: OneWaySyncVersions) async -> String? {
-        await answer("copied Dropbox’s \(OneWaySyncPath.name(versions.dropboxPath)) into iCloud") { writer in
+        if let why = answerRefusal(for: .chooseAVersion) { return why }
+        return await answer("copied Dropbox’s \(OneWaySyncPath.name(versions.dropboxPath)) into iCloud") { writer in
             try OneWaySyncAnswers.copyDropboxsIntoICloud(versions, writer: writer)
         }
     }
 
     /// *Rename iCloud’s…*.
     public func renameICloud(_ versions: OneWaySyncVersions, to name: String) async -> String? {
+        if let why = answerRefusal(for: .renameIClouds) { return why }
         guard let record else { return nil }
         let places = places(for: record)
         let path = versions.iCloudPath
@@ -164,7 +178,14 @@ extension OneWaySyncController {
     }
 
     func answerFolder(_ button: OneWaySyncNoticeButton, folder: String) async {
-        guard let record, !isRunning, !isAnswering else { return }
+        guard let record else { return }
+        // Said on the row: a button pressed while a pass or another answer writes did nothing.
+        // A busy refusal comes off with the pass (`OneWaySyncRows.keptAnswerFailures`).
+        guard !isRunning, !isAnswering else {
+            Logger.shared.warning("One-way sync: \(button.title) for \(folder) not answered: \(OneWaySyncRows.busyAnswerRefusal)")
+            noteAnswerFailure(folder, button, OneWaySyncRows.busyAnswerRefusal)
+            return
+        }
         switch button {
         case .stopSyncing:
             stopSyncingFolder(folder)
@@ -183,9 +204,20 @@ extension OneWaySyncController {
             noteAnswerFailure(folder, button, nil)
             let draft = await draft(iCloudParent: places.iCloudParent, dropboxParent: places.dropboxParent)
             // The record as it is now, not as it was before the awaits.
-            guard let current = self.record,
-                  let added = OneWaySyncSetup.adding(folder, to: current, iCloud: draft.iCloud, dropbox: draft.dropbox) else { return }
-            guard saving("start syncing \(folder)", { try save(added) }) else { return }
+            guard let current = self.record else { return }
+            guard let added = OneWaySyncSetup.adding(folder, to: current, iCloud: draft.iCloud, dropbox: draft.dropbox) else {
+                let why = "\(folder) was made in Dropbox, but SyncCloud couldn’t find it on both sides to start syncing it"
+                Logger.shared.warning("One-way sync: " + why)
+                noteAnswerFailure(folder, button, why)
+                return
+            }
+            do {
+                try save(added)
+            } catch {
+                Logger.shared.error("One-way sync: couldn’t start syncing \(folder): \(error.localizedDescription)")
+                noteAnswerFailure(folder, button, "\(folder) was made in Dropbox, but SyncCloud couldn’t start syncing it: \(OneWaySyncRun.describe(error))")
+                return
+            }
             Logger.shared.info("One-way sync: syncing \(folder) from now, with its own first run")
             center.clearOneWaySync(["ows:info:new-folder:\(folder)"])
             syncNow()
@@ -276,15 +308,26 @@ extension OneWaySyncController {
 
     /// *Apply* in *Review…*: the ticked go ahead (and don't count toward the limit); the unticked
     /// stay in Dropbox.
-    public func applyReview(go: [OneWaySyncPendingRemoval], keep: [OneWaySyncPendingRemoval], look: OneWaySyncLook) {
-        guard let record else { return }
+    ///
+    /// Returns why nothing was applied, for the sheet to say, or nil.
+    @discardableResult
+    public func applyReview(go: [OneWaySyncPendingRemoval], keep: [OneWaySyncPendingRemoval], look: OneWaySyncLook) -> String? {
+        if let why = answerRefusal(for: .review) { return why }
+        guard let record else { return "One-way sync isn’t set up" }
         if !keep.isEmpty {
             let (newRecord, newExclusions) = OneWaySyncAnswers.keepInDropbox(keep, look: look, record: record, exclusions: exclusions, now: Date())
-            guard saving("keep \(keep.count) in Dropbox", { try save(newExclusions); try save(newRecord) }) else { return }
+            do {
+                try save(newExclusions)
+                try save(newRecord)
+            } catch {
+                Logger.shared.error("One-way sync: couldn’t keep \(keep.count) in Dropbox: \(error.localizedDescription)")
+                return "SyncCloud couldn’t save which files stay in Dropbox: \(OneWaySyncRun.describe(error))"
+            }
         }
         if !go.isEmpty { saveState { $0.confirmed = Array(Set($0.confirmed).union(go.map(\.record))).sorted() } }
         Logger.shared.info("One-way sync: \(go.count) removals confirmed, \(keep.count) kept in Dropbox")
         syncNow()
+        return nil
     }
 
     // MARK: After a takeover
@@ -426,6 +469,11 @@ extension OneWaySyncController {
     }
 
     func confirmTurnOff() {
+        // Not asked when it can't: Turn Off says why instead.
+        if turnOffRefusal != nil {
+            turnOff()
+            return
+        }
         let alert = NSAlert()
         alert.messageText = "Turn off one-way sync?"
         alert.informativeText = "SyncCloud stops syncing and forgets which files it synced. Dropbox’s copies stay as they are, "

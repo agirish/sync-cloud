@@ -213,7 +213,10 @@ public class FileActionHandler {
     /// internal clipboard, and unlike the pane-to-pane move it targets an explicit directory.
     /// Confirmation lives in the sync layer's `transferConfirmer`, as for the pane-to-pane
     /// `moveItems` above: no prompt here.
-    public func moveItems(_ nodes: [FileNode], toPath destinationPath: String) {
+    ///
+    /// `onLanded` runs once at least one item arrived, for what only a landed transfer may do
+    /// (the destination picker's recents).
+    public func moveItems(_ nodes: [FileNode], toPath destinationPath: String, onLanded: (@MainActor () -> Void)? = nil) {
         guard !refusedWhileRunning() else { return }
         let destDisplayName = providerDisplayName(forPath: destinationPath)
         Logger.shared.info("User initiated move of \(nodes.count) item(s) to a dropped-on directory")
@@ -223,6 +226,7 @@ public class FileActionHandler {
             let movedNodes = await syncManager.moveItems(nodes: nodes, toPath: destinationPath,
                                                          fileManager: syncManager.fileManager, receipt: receipt)
             setTransferBanner(verb: "Moved", movedNodes, to: destDisplayName, hiddenByFilter: hidden, run: receipt.runId)
+            if !movedNodes.isEmpty { onLanded?() }
         }
     }
 
@@ -230,7 +234,8 @@ public class FileActionHandler {
     /// `name` in `parent` and moves the items in as one step (`moveIntoNewFolder`), so a move
     /// refused leaves no folder behind and one ⌘Z moves the items back and removes the folder.
     /// It asks "Confirm before copying or moving" as Move Here into an existing folder does.
-    public func moveItems(_ nodes: [FileNode], intoNewFolder name: String, in parent: String) {
+    public func moveItems(_ nodes: [FileNode], intoNewFolder name: String, in parent: String,
+                          onLanded: (@MainActor () -> Void)? = nil) {
         guard !refusedWhileRunning() else { return }
         Logger.shared.info("User initiated move of \(nodes.count) item(s) into a new folder '\(name)' from the destination picker")
         let hidden = syncManager.typeFilterHiddenCounts(inside: nodes)
@@ -243,6 +248,7 @@ public class FileActionHandler {
                                                                  undoActionName: "Create & Move Here", confirms: true)
             else { return }
             setNewFolderBanner(made.moved, folderName: name, hiddenByFilter: hidden, run: receipt.runId)
+            if !made.moved.isEmpty { onLanded?() }
         }
     }
 
@@ -250,7 +256,8 @@ public class FileActionHandler {
     /// in as one step (`copyIntoNewFolder`), so one ⌘Z removes the copies and the folder, and a
     /// copy that lands nothing leaves no folder behind. A name already taken there is refused,
     /// and nothing is copied into what was there.
-    public func copyItems(_ nodes: [FileNode], intoNewFolder name: String, in parent: String) {
+    public func copyItems(_ nodes: [FileNode], intoNewFolder name: String, in parent: String,
+                          onLanded: (@MainActor () -> Void)? = nil) {
         guard !refusedWhileRunning() else { return }
         Logger.shared.info("User initiated copy of \(nodes.count) item(s) into a new folder '\(name)' from the destination picker")
         let hidden = syncManager.typeFilterHiddenCounts(inside: nodes)
@@ -262,6 +269,7 @@ public class FileActionHandler {
                                                                  undoActionName: "Create & Copy Here")
             else { return }
             setNewFolderBanner(made.copied, folderName: name, hiddenByFilter: hidden, run: receipt.runId, verb: "Copied")
+            if !made.copied.isEmpty { onLanded?() }
         }
     }
 
@@ -296,7 +304,8 @@ public class FileActionHandler {
                                                                              to: pasteboard)
     }
     
-    public func pasteItems(_ nodes: [FileNode], toPath destinationPath: String, isCut: Bool) {
+    public func pasteItems(_ nodes: [FileNode], toPath destinationPath: String, isCut: Bool,
+                           onLanded: (@MainActor () -> Void)? = nil) {
         guard !refusedWhileRunning() else { return }
         let destDisplayName = providerDisplayName(forPath: destinationPath)
         Logger.shared.info("User pasted \(nodes.count) item(s) (\(isCut ? "move" : "copy"))")
@@ -321,10 +330,12 @@ public class FileActionHandler {
                     }
                 }
                 setTransferBanner(verb: "Moved", movedNodes, to: destDisplayName, hiddenByFilter: hidden, run: receipt.runId)
+                if !movedNodes.isEmpty { onLanded?() }
             } else {
                 let copiedNodes = await syncManager.copyItems(nodes: nodes, toPath: destinationPath,
                                                               fileManager: syncManager.fileManager, receipt: receipt)
                 setTransferBanner(verb: "Copied", copiedNodes, to: destDisplayName, hiddenByFilter: hidden, run: receipt.runId)
+                if !copiedNodes.isEmpty { onLanded?() }
             }
         }
     }
@@ -351,7 +362,9 @@ public class FileActionHandler {
             // gone, so this is the list that will actually be written.
             let nodes = SystemClipboard.nodes(from: pasteboard)
             guard !nodes.isEmpty else {
+                // Said on screen too, or ⌘V reads as ignored (FR61 U15).
                 Logger.shared.warning("Paste: the pasteboard's files are no longer on disk")
+                syncManager.banner = .refusal("The copied files are no longer there", log: .loggedAtSite)
                 return
             }
             Logger.shared.info("User pasted \(nodes.count) item(s) from another app")
@@ -359,7 +372,7 @@ public class FileActionHandler {
             // somebody else's copy is a copy.
             pasteItems(nodes, toPath: destinationPath, isCut: false)
         case .none:
-            Logger.shared.info("Paste: nothing on either clipboard to paste")
+            syncManager.banner = .refusal("Nothing to paste", log: .info)
         }
     }
 
@@ -431,10 +444,13 @@ public class FileActionHandler {
         guard !items.isEmpty else { return }
         Logger.shared.info("User initiated Compress of \(items.count) item(s)")
         Task {
-            guard let zip = await syncManager.compressItems(items, fileManager: syncManager.fileManager) else { return }
+            let receipt = SyncRunReceipt()
+            guard let zip = await syncManager.compressItems(items, fileManager: syncManager.fileManager, receipt: receipt) else { return }
+            // A zip that left something out keeps the warning saying so.
+            guard !receipt.showedWarning else { return }
             let what = items.count == 1 ? "“\(items[0].name)”" : "\(items.count) items"
             syncManager.banner = .success("Compressed \(what) into “\((zip as NSString).lastPathComponent)”" + Self.sizeClause(zip),
-                                          undoable: true)
+                                          undoable: true).reporting(run: receipt.runId)
         }
     }
 
@@ -443,8 +459,10 @@ public class FileActionHandler {
         guard !refusedWhileRunning() else { return }
         Logger.shared.info("User initiated Expand of “\(node.name)”")
         Task {
-            guard let made = await syncManager.expandArchive(node, fileManager: syncManager.fileManager) else { return }
+            let receipt = SyncRunReceipt()
+            guard let made = await syncManager.expandArchive(node, fileManager: syncManager.fileManager, receipt: receipt) else { return }
             syncManager.banner = .success("Expanded “\(node.name)” into “\((made as NSString).lastPathComponent)”", undoable: true)
+                .reporting(run: receipt.runId)
         }
     }
 
@@ -456,7 +474,12 @@ public class FileActionHandler {
 
     public func beginRename(_ node: FileNode) {
         guard !refusedWhileRunning() else { return }
-        if let newName = renamePrompter(node.name, FileSyncManager.validateItemName), newName != node.name {
+        // The prompt refuses a name already taken while it is still open, keeping what was typed;
+        // `renameItem` checks again when it runs (FR61 U5).
+        let check = Self.renameNameCheck(
+            for: node, fileManager: syncManager.fileManager,
+            caseSensitiveVolume: FileSyncManager.volumeSupportsCaseSensitiveNames(for: URL(fileURLWithPath: node.id)))
+        if let newName = renamePrompter(node.name, check), newName != node.name {
             Logger.shared.info("User initiated rename of '\(node.name)' to '\(newName)'")
             Task {
                 await syncManager.renameItem(at: node.id, to: newName, fileManager: syncManager.fileManager)
@@ -505,6 +528,21 @@ public class FileActionHandler {
     static func newFolderNameCheck(in parent: String, fileManager fm: FileManaging) -> (String) -> String? {
         { name in
             if let reason = FileSyncManager.validateItemName(name) { return reason }
+            return fm.fileExists(atPath: (parent as NSString).appendingPathComponent(name))
+                ? "An item named “\(name)” already exists in this folder." : nil
+        }
+    }
+
+    /// The rename prompt's check: the app's rule for a name, then a name already taken beside the
+    /// item. Its own name is fine (the prompt treats it as no change), and so is a change of case
+    /// alone where case doesn't count, which would otherwise find the item itself.
+    static func renameNameCheck(for node: FileNode, fileManager fm: FileManaging,
+                                caseSensitiveVolume: Bool) -> (String) -> String? {
+        let parent = (node.id as NSString).deletingLastPathComponent
+        return { name in
+            if let reason = FileSyncManager.validateItemName(name) { return reason }
+            if name == node.name { return nil }
+            if !caseSensitiveVolume, name.lowercased() == node.name.lowercased() { return nil }
             return fm.fileExists(atPath: (parent as NSString).appendingPathComponent(name))
                 ? "An item named “\(name)” already exists in this folder." : nil
         }

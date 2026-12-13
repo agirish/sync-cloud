@@ -16,8 +16,14 @@ public enum SyncAction: String, Codable, Sendable, CaseIterable {
     /// A folder made, by New Folder or by a card of changes in Ask Claude. `sourcePath` is the
     /// folder.
     case newFolder
+    /// A zip made by Compress. `sourcePath` is one item that went into it (a zip of three items
+    /// writes three records); `destPath` is the zip.
+    case compress
+    /// A folder made by Expand. `sourcePath` is the archive; `destPath` is the folder.
+    case expand
 
-    /// A short label for the UI ("Copy", "Move", "Move to Trash", "Match Dates", "New Folder").
+    /// A short label for the UI ("Copy", "Move", "Move to Trash", "Match Dates", "New Folder",
+    /// "Compress", "Expand").
     ///
     /// A `.delete` is a move to the Trash, so it says so, as the row menu, banner and Edit ▸ Undo
     /// do. A permanent delete on a disk with no Trash is told apart per record
@@ -29,6 +35,8 @@ public enum SyncAction: String, Codable, Sendable, CaseIterable {
         case .delete: return "Move to Trash"
         case .matchDates: return "Match Dates"
         case .newFolder: return "New Folder"
+        case .compress: return "Compress"
+        case .expand: return "Expand"
         }
     }
 
@@ -40,6 +48,8 @@ public enum SyncAction: String, Codable, Sendable, CaseIterable {
         case .delete: return "trash"
         case .matchDates: return "calendar"
         case .newFolder: return "folder.badge.plus"
+        case .compress: return "doc.zipper"
+        case .expand: return "arrow.up.bin"
         }
     }
 }

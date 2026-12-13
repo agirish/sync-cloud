@@ -280,20 +280,34 @@ extension FileSyncManager {
                         done.rows[id] = .done("Moved to Trash")
                     case .trashIfEmptied(let folders):
                         var went = 0
+                        // Each folder on its own, so one refusal doesn't turn the folders already
+                        // in the Trash into a "failed" row (FR61 U13).
+                        var failed: [(name: String, reason: String)] = []
                         for folder in folders {
                             let url = URL(fileURLWithPath: folder)
                             // After the moves: only a folder left with no file at any depth goes —
                             // its own empty subfolders and OS noise go with it. A folder not fully
                             // read counts as holding files.
                             guard fm.fileExists(atPath: url.path), Self.visibleFileCount(atPath: url.path, fm: fm) == 0 else { continue }
-                            var resulting: NSURL?
-                            try fm.trashItem(at: url, resultingItemURL: &resulting)
-                            done.trashed.append((original: url, trashed: resulting as URL?))
-                            went += 1
+                            do {
+                                var resulting: NSURL?
+                                try fm.trashItem(at: url, resultingItemURL: &resulting)
+                                done.trashed.append((original: url, trashed: resulting as URL?))
+                                went += 1
+                            } catch {
+                                failed.append((url.lastPathComponent, error.localizedDescription))
+                            }
                         }
-                        done.rows[id] = went == folders.count ? .done("Moved to Trash")
-                            : went == 0 ? .refused("Not empty, so left in place")
-                            : .done("Moved \(went) of \(folders.count) to Trash; the rest still hold files")
+                        if let first = failed.first {
+                            let names = failed.map { "“\($0.name)”" }.joined(separator: ", ")
+                            done.rows[id] = went == 0
+                                ? .failed(failed.count == 1 ? first.reason : "\(names): \(first.reason)")
+                                : .failed("Moved \(went) of \(folders.count) to the Trash; \(failed.count) couldn’t be: \(names) (\(first.reason))")
+                        } else {
+                            done.rows[id] = went == folders.count ? .done("Moved to Trash")
+                                : went == 0 ? .refused("Not empty, so left in place")
+                                : .done("Moved \(went) of \(folders.count) to Trash; the rest still hold files")
+                        }
                     }
                 } catch {
                     done.rows[id] = .failed(error.localizedDescription)

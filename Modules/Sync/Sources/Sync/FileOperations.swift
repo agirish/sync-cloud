@@ -316,7 +316,8 @@ extension FileSyncManager {
     ) async -> [FileNode] {
         let resolveCollision = collisionResolver
         // A merge's children are a batch of their own (several collisions, one gesture), so they
-        // use the bulk resolver and its "apply to all", scoped to that merge.
+        // use the bulk resolver and its "apply to all", scoped to that merge. So do the run's own
+        // file collisions when it has several items, with an "apply to all" of their own.
         let resolveMergeChildCollision = bulkCollisionResolver
         // The name check runs on the main actor (its resolver shows UI); the loop below hops here
         // per item. Weak: with the manager gone the operation is a no-op, so "clean" is safe.
@@ -439,6 +440,11 @@ extension FileSyncManager {
             var mergeSkipped = 0
             // Set when Cancel abandons a copy mid-item, inside a merge or not: ends the batch.
             var abandonedAtCancel = false
+            // A file collision's "Apply to all" for this run's own items (FR61 U6), as a merge's
+            // children and Sync All have: several items are a batch, asked once. A folder, as the
+            // item or what it would replace, still asks each time.
+            var topApplyToAll: CollisionResolution?
+            let asksAsABatch = prunedNodes.count > 1
 
             /// Records one item that has landed at `targetURL`: the transfer, and for a copy the
             /// identity walk its undo will compare against.
@@ -687,7 +693,18 @@ extension FileSyncManager {
                             mergePreview: offersMerge ? Self.folderMergePreview(source: sourceURL, destination: targetURL, fileManager: fm) : nil,
                             mergeOnly: mergeOnly
                         )
-                        var resolution = await MainActor.run { resolveCollision(collision) }
+                        var resolution: CollisionResolution
+                        // File over file only: a folder on either side asks on its own.
+                        let fileOverFile = !targetIsDir.boolValue && !node.isDirectory
+                        if let cached = topApplyToAll, fileOverFile {
+                            resolution = cached
+                        } else if asksAsABatch, fileOverFile {
+                            let answer = await MainActor.run { resolveMergeChildCollision(collision) }
+                            if answer.applyToAll { topApplyToAll = answer.resolution }
+                            resolution = answer.resolution
+                        } else {
+                            resolution = await MainActor.run { resolveCollision(collision) }
+                        }
                         if mergeOnly, resolution == .replace || resolution == .keepBoth {
                             taskErrors.append(ItemError(sourceURL, FileOperationError.landingFolderMergesOnly(name: node.name)))
                             resolution = .skip
@@ -836,10 +853,22 @@ extension FileSyncManager {
             transferredNodes = prunedNodes.filter { landedIDs.contains($0.id) && seen.insert($0.id).inserted }
         }
 
+        let verb = isMove ? "Moved" : "Copied"
+        // .info, not .debug: a copy or move changes data and belongs in the normal audit trail.
+        // Before the failure branch, so a run that partly failed still says what landed and when.
+        if !nodes.isEmpty {
+            if transferredNodes.count == prunedNodes.count {
+                Logger.shared.info("\(verb) \(transferredNodes.count) item(s) \(destinationDescription) (\(elapsed.text))")
+            } else {
+                Logger.shared.info("\(verb) \(transferredNodes.count) of \(prunedNodes.count) item(s) \(destinationDescription) (\(elapsed.text))")
+            }
+        }
         if let firstError = result.errors.first?.error {
             let reason = firstError.localizedDescription
-            // The alert speaks for the whole run: the count in its message, the first reason.
-            let items = result.errors.count == 1 ? "the selected items" : "\(result.errors.count) items"
+            // The alert speaks for the whole run: what failed, named when it is one, and what
+            // landed beside it, so 1 failure in 10 doesn't read as all 10 (FR61 U4).
+            let items = Self.failedItemsPhrase(failed: result.errors.map(\.name), selected: prunedNodes.map(\.id),
+                                               landed: transferredNodes.count, isMove: isMove)
             // Every failure, grouped by kind and named, once: one ERROR line per kind, then every
             // item in it. The alert's own line would repeat the first, so it isn't written.
             for line in GroupedFailureLog.lines(isMove ? "Move" : "Copy", result.errors) {
@@ -857,13 +886,6 @@ extension FileSyncManager {
                 present(failure, logged: false)
             }
         } else if !nodes.isEmpty {
-            let verb = isMove ? "Moved" : "Copied"
-            // .info, not .debug: a copy or move changes data and belongs in the normal audit trail.
-            if transferredNodes.count == prunedNodes.count {
-                Logger.shared.info("\(verb) \(transferredNodes.count) item(s) \(destinationDescription) (\(elapsed.text))")
-            } else {
-                Logger.shared.info("\(verb) \(transferredNodes.count) of \(prunedNodes.count) item(s) \(destinationDescription) (\(elapsed.text))")
-            }
             // Every item was skipped for already being at its target (both panes on one provider
             // at the same path, say). Say so, or it looks like a dropped click. Only for this
             // cause: a collision Skip or a Cancel was the user's own choice a moment ago.
@@ -1524,8 +1546,8 @@ extension FileSyncManager {
                        waitingFor: "the move to the Trash")
             : nil
 
-        let result = await enqueueFileOperation { [weak self, progress, prunedPaths, swallowedByAncestor] () -> (errors: [ItemError], items: [(original: URL, trashed: URL?, reachedTrash: Bool)], declined: Int, refused: Int, stoppedShort: Bool) in
-            guard self != nil else { return ([], [], 0, 0, false) }
+        let result = await enqueueFileOperation { [weak self, progress, prunedPaths, swallowedByAncestor] () -> (errors: [ItemError], items: [(original: URL, trashed: URL?, reachedTrash: Bool)], declined: Int, refused: Int, stoppedShort: Bool, leftAtStop: Int) in
+            guard self != nil else { return ([], [], 0, 0, false, 0) }
             // Publish progress only once this operation starts (see transferItems above).
             if let progress {
                 await MainActor.run { [weak self] in self?.activeProgress = progress }
@@ -1602,6 +1624,9 @@ extension FileSyncManager {
                         // confirmation below. Attempts go in increasing order of disturbance; a
                         // flag, because the last has three outcomes, two of them resolutions.
                         var resolved = false
+                        // The third attempt skipped for an item its provider is transferring, so
+                        // the refusal mustn't claim every way was tried.
+                        var skippedForTransfer = false
                         if Self.isPermissionRefusal(error) {
                             if let moved = await Self.recycledSingle(url, using: recycle) {
                                 Logger.shared.info(
@@ -1610,6 +1635,7 @@ extension FileSyncManager {
                                 trashedItems.append((original: url, trashed: moved, reachedTrash: true))
                                 resolved = true
                             } else if midTransfer(url) {
+                                skippedForTransfer = true
                                 // No third attempt while the provider is moving this item's
                                 // bytes. A mid-write item throws the same
                                 // `NSFileWriteNoPermissionError`, so only its transfer state tells
@@ -1651,7 +1677,8 @@ extension FileSyncManager {
                             // `SyncError` doesn't keep, ride along as the cause and key its group.
                             if Self.isPermissionRefusal(error) {
                                 taskErrors.append(ItemError(url, SyncError.trashNotPermitted(
-                                    path: path, reason: error.localizedDescription), cause: error))
+                                    path: path, reason: error.localizedDescription,
+                                    midTransfer: skippedForTransfer), cause: error))
                             } else {
                                 taskErrors.append(ItemError(url, error))
                             }
@@ -1666,7 +1693,13 @@ extension FileSyncManager {
             }
             
             var declined = 0
-            if !trashFailures.isEmpty {
+            // Items with no Trash, left where they are because Stop came first: a stopped delete
+            // asks nothing more, least of all whether to destroy what it found (FR61 U11).
+            var leftAtStop = 0
+            if !trashFailures.isEmpty, stoppedShort {
+                leftAtStop = trashFailures.count
+                Logger.shared.info("Delete: stopped — \(trashFailures.count) item(s) that can’t be moved to the Trash were left where they are, not offered for a permanent delete")
+            } else if !trashFailures.isEmpty {
                 let confirmed = await MainActor.run {
                     confirmPermanentDelete(trashFailures.map { $0.path })
                 }
@@ -1698,7 +1731,7 @@ extension FileSyncManager {
                     declined = trashFailures.count
                 }
             }
-            return (taskErrors, trashedItems, declined, refused, stoppedShort)
+            return (taskErrors, trashedItems, declined, refused, stoppedShort, leftAtStop)
         }
         
         let items = result.items
@@ -1752,11 +1785,15 @@ extension FileSyncManager {
             // Name the items the user declined to destroy, or they'd think those went too.
             let kept = result.declined == 0 ? "" :
                 " — kept \(result.declined.formatted()) that can’t be moved to the Trash"
+            let left = result.leftAtStop == 0 ? "" :
+                " — stopped; left \(result.leftAtStop.formatted()) that can’t be moved to the Trash"
             // Not with a handback: the caller registers the undo after this returns, so an Undo
             // offered now would pin to whatever step tops the stack before it.
-            self.banner = .success(deleted + kept,
-                                   undoable: restoreUndoHandback == nil && successfullyTrashed.count == items.count)
-                .reporting(run: deleteRunId)
+            let undoable = restoreUndoHandback == nil && successfullyTrashed.count == items.count
+            let shown: OperationBanner = result.leftAtStop > 0
+                ? .warning(deleted + kept + left, undoable: undoable, log: .info)
+                : .success(deleted + kept, undoable: undoable)
+            self.banner = shown.reporting(run: deleteRunId)
         }
         // One line here for anything the gate kept. A caller-supplied gate needn't log, and a
         // wholly refused batch would otherwise leave no record at all, so a delete that removed
@@ -1781,6 +1818,10 @@ extension FileSyncManager {
             banner = .warning(result.declined == 1
                 ? "Kept that item — it can’t be moved to the Trash, and you chose not to delete it permanently"
                 : "Kept those \(result.declined) items — they can’t be moved to the Trash, and you chose not to delete them permanently", log: .warn)
+        } else if items.isEmpty, result.leftAtStop > 0 {
+            banner = .warning(result.leftAtStop == 1
+                ? "Stopped. One item that can’t be moved to the Trash was left where it is"
+                : "Stopped. \(result.leftAtStop.formatted()) items that can’t be moved to the Trash were left where they are", log: .info)
         } else if reportsNothingToDo, items.isEmpty, result.refused == 0, !prunedPaths.isEmpty, progress?.isCancelled != true {
             // Everything selected had already left the disk since the tree was walked. Say so, or
             // the delete looks ignored. Not when the gate refused (`result.refused == 0`): those
@@ -1868,5 +1909,31 @@ extension FileSyncManager {
             return count == 1 ? "Deleted “\(firstName)”" : "Deleted \(count.formatted()) items"
         }
         return count == 1 ? "Moved “\(firstName)” to the Trash" : "Moved \(count.formatted()) items to the Trash"
+    }
+}
+
+extension FileSyncManager {
+    /// What a copy or move failure alert says couldn't be done, for "Couldn’t move …" (FR61 U4).
+    ///
+    /// When every failure is a selected item: its name when one failed, "3 items" when nothing
+    /// landed, "3 of 10 items (the other 7 were moved)" when the rest did, and "“x” (6 of 10 were
+    /// moved)" when some were also skipped. A failure that is no selected item (a file inside a
+    /// merged folder, the destination folder gone) is never named as one, nor counted against the
+    /// selection: "the selected items" or "N items", as before. `failed` are the failures' paths (`ItemError.name`),
+    /// `selected` the selection's ids, `landed` how many of them arrived.
+    nonisolated static func failedItemsPhrase(failed: [String], selected: [String], landed: Int, isMove: Bool) -> String {
+        let n = failed.count
+        let total = selected.count
+        let verb = isMove ? "moved" : "copied"
+        let landedOf = "\(landed.formatted()) of \(total.formatted()) \(landed == 1 ? "was" : "were") \(verb)"
+        let selectedSet = Set(selected)
+        guard failed.allSatisfy(selectedSet.contains) else {
+            return n == 1 ? "the selected items" : "\(n.formatted()) items"
+        }
+        let failedPart = n == 1 ? "“\((failed[0] as NSString).lastPathComponent)”" : "\(n.formatted()) items"
+        guard landed > 0 else { return failedPart }
+        guard n + landed == total else { return "\(failedPart) (\(landedOf))" }
+        let others = "the other \(landed == 1 ? "1 was" : "\(landed.formatted()) were") \(verb)"
+        return n > 1 ? "\(n.formatted()) of \(total.formatted()) items (\(others))" : "\(failedPart) (\(others))"
     }
 }

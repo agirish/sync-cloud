@@ -1,3 +1,4 @@
+import Combine
 import Testing
 import Foundation
 @testable import Sync
@@ -163,5 +164,73 @@ import Foundation
         await m.applyRecommendedFiling(suggestions)
         #expect(filed(root, "Toyota Policy.pdf"))
         #expect(filed(root, "Toyota Registration.pdf"))
+    }
+
+    // MARK: FR61 U7 — one alert for the batch's failures, and Stop between files
+
+    /// Each failure used to replace the last alert, so only the last file was named.
+    @Test func aBatchsFailuresAreSaidOnceAndAllNamed() async throws {
+        let (root, suggestions) = try fixture("failures")
+        defer { try? FileManager.default.removeItem(at: root) }
+        for s in suggestions { try FileManager.default.removeItem(atPath: s.filePath) }
+        let m = FileSyncManager()
+        m.filingSuggestions = suggestions
+        // Every alert the batch raised, in order: one, not one per file each replacing the last.
+        var shown: [String] = []
+        let watch = m.$currentError.sink { if let e = $0 { shown.append(e.message) } }
+        defer { watch.cancel() }
+        await m.applyRecommendedFiling(suggestions)
+        let error = try #require(m.currentError)
+        #expect(error.message == "Couldn’t file 2 files: “Toyota Policy.pdf”, “Toyota Registration.pdf”. They were left in place.")
+        #expect(shown == [error.message], "alerts raised: \(shown)")
+        #expect(m.banner?.message.hasPrefix("Couldn’t file 2 files") == true)
+        #expect(m.activeProgress == nil, "the batch's progress outlived it")
+    }
+
+    @Test func theFailureAlertCapsItsList() {
+        let error = SyncError.filingBatchFailed(names: (1...7).map { "\($0).pdf" }, firstPath: nil, firstReason: "gone")
+        #expect(error.message == "Couldn’t file 7 files: “1.pdf”, “2.pdf”, “3.pdf”, “4.pdf”, “5.pdf” and 2 more. They were left in place.")
+    }
+
+    /// The batch shows progress with Stop, and Stop ends it between files: the first file, already
+    /// on its way, lands; the second is never touched, and the banner says so.
+    @Test func stopEndsTheBatchBetweenFiles() async throws {
+        let (root, suggestions) = try fixture("stop")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let m = FileSyncManager()
+        m.filingSuggestions = suggestions
+        let gate = Flag(), gateTimedOut = Flag()
+        let park = Task { @MainActor in
+            await m.enqueueFileOperation { await parkUntilReleased(gate, timedOut: gateTimedOut) }
+        }
+        await waitUntil("the park claimed the queue") { m.activeFileOperationsCount > 0 }
+        let batch = Task { @MainActor in await m.applyRecommendedFiling(suggestions) }
+        await waitUntil("the first file queued behind the park") { m.activeFileOperationsCount >= 2 }
+        let progress = try #require(m.activeProgress, "the batch shows no progress, so nothing offers Stop")
+        #expect(progress.isCancellable)
+        progress.cancel()
+        gate.value = true
+        await batch.value
+        _ = await park.value
+        #expect(!gateTimedOut.value)
+        #expect(filed(root, "Toyota Policy.pdf"), "the file under way lands")
+        #expect(!filed(root, "Toyota Registration.pdf"), "Stop didn't end the batch")
+        #expect(m.banner?.message.hasSuffix("; stopped before 1 file") == true, "banner: \(m.banner?.message ?? "-")")
+        #expect(m.activeProgress == nil)
+    }
+
+    /// A run already holding the capsule keeps it, and its Stop: the batch files beside it rather
+    /// than taking the Stop that belongs to the run.
+    @Test func aBatchLeavesAnotherRunsStopAlone() async throws {
+        let (root, suggestions) = try fixture("other-run")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let m = FileSyncManager()
+        m.filingSuggestions = suggestions
+        let running = Progress(totalUnitCount: 10)
+        m.activeProgress = running
+        await m.applyRecommendedFiling(suggestions)
+        #expect(m.activeProgress === running, "the batch took the running copy's Stop")
+        #expect(filed(root, "Toyota Policy.pdf") && filed(root, "Toyota Registration.pdf"))
+        m.activeProgress = nil
     }
 }
