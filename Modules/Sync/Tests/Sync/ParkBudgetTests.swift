@@ -303,6 +303,9 @@ import Testing
             // The MAIN thread, on purpose: holding the main actor is what that test measures. Not a
             // pool thread, so no reservation; bounded, and running out is the failure it records.
             "ColdScanStartsOffTheMainActorTests.swift": ["semaphore.wait(timeout: .now() + timeout)"],
+            // The MAIN thread again: `dittoRunsHoldNoPoolThread` checks that a detached job still
+            // runs while every ditto is held, and a poll would itself need the pool. Bounded at 30 s.
+            "ArchiveItemsTests.swift": ["semaphore.wait(timeout: .now() + seconds) == .success"],
             // A volume that never answers, for `RestructureRootMap.whyGone`'s bound: production runs
             // the probe on a serial queue of its own, not the cooperative pool; released by the
             // test's `defer`, bounded at 10 s.

@@ -33,6 +33,11 @@ import Testing
         return text.split(separator: "\n").map(String.init).filter { !$0.hasPrefix("__MACOSX") }.sorted()
     }
 
+    /// A blocking wait, out of the async test so the compiler allows it.
+    private static func signalled(_ semaphore: DispatchSemaphore, within seconds: Double) -> Bool {
+        semaphore.wait(timeout: .now() + seconds) == .success
+    }
+
     private static func leftovers(in folder: URL) -> [String] {
         ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasPrefix(".tmp_") }
     }
@@ -171,6 +176,47 @@ import Testing
                 "one line and a count, not 700 lines: \(message.prefix(300))")
         #expect(message.count < 1_000)
         #expect(Self.leftovers(in: root).isEmpty)
+    }
+
+    /// ditto runs with no thread of the shared pool held: more of them at once than the pool has
+    /// threads, each held open reading a named pipe, and other work still runs. Waiting for ditto
+    /// on a pool thread once stalled the whole run on a three-core machine.
+    @Test func dittoRunsHoldNoPoolThread() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "archive-pool")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("a.txt")
+        try writeText("a", file)
+        let zip = root.appendingPathComponent("a.zip")
+        try await FileSyncManager.runDitto(["-c", "-k", file.path, zip.path], progress: Progress(totalUnitCount: 1))
+        let bytes = try Data(contentsOf: zip)
+
+        let count = ProcessInfo.processInfo.activeProcessorCount + 1
+        let pipes = (0..<count).map { root.appendingPathComponent("held-\($0).zip") }
+        for pipe in pipes { #expect(mkfifo(pipe.path, 0o600) == 0) }
+        let runs = pipes.enumerated().map { index, pipe in
+            Task.detached {
+                try await FileSyncManager.runDitto(["-x", "-k", pipe.path, root.appendingPathComponent("out-\(index)").path],
+                                                   progress: Progress(totalUnitCount: 1))
+            }
+        }
+        // Each ditto waits for the pipe's writer, which comes only after the check below. The
+        // check blocks the main thread rather than polling: a poll's own sleep needs the pool, so
+        // with every pool thread held it would hang instead of failing.
+        let ran = DispatchSemaphore(value: 0)
+        Task.detached { ran.signal() }
+        #expect(Self.signalled(ran, within: 30), "work on the pool runs while every ditto is held")
+
+        for pipe in pipes {
+            DispatchQueue.global().async {
+                guard let writer = FileHandle(forWritingAtPath: pipe.path) else { return }
+                writer.write(bytes)
+                try? writer.close()
+            }
+        }
+        for (index, run) in runs.enumerated() {
+            _ = try await run.value
+            #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("out-\(index)/a.txt").path))
+        }
     }
 
     /// Compress twice before the first is done: the second waits in the queue, then takes Finder's

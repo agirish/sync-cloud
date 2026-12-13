@@ -46,7 +46,7 @@ extension FileSyncManager {
         let sources = items.map { URL(fileURLWithPath: $0.id) }
         let outcome: Result<Made, Error> = await enqueueFileOperation { [weak self] in
             await MainActor.run { self?.activeProgress = progress }
-            return Self.runCompress(sources, into: URL(fileURLWithPath: parent), named: baseName,
+            return await Self.runCompress(sources, into: URL(fileURLWithPath: parent), named: baseName,
                                     progress: progress, fileManager: fm)
         }
         if activeProgress === progress { activeProgress = nil }
@@ -65,7 +65,7 @@ extension FileSyncManager {
         let source = URL(fileURLWithPath: node.id)
         let outcome: Result<Made, Error> = await enqueueFileOperation { [weak self] in
             await MainActor.run { self?.activeProgress = progress }
-            return Self.runExpand(source, into: URL(fileURLWithPath: parent), orNamed: Self.expandBaseName(for: node.name),
+            return await Self.runExpand(source, into: URL(fileURLWithPath: parent), orNamed: Self.expandBaseName(for: node.name),
                                   progress: progress, fileManager: fm)
         }
         if activeProgress === progress { activeProgress = nil }
@@ -107,7 +107,7 @@ extension FileSyncManager {
     /// `name` is the zip's base name; Finder's " 2" is added here, in the queue, just before the
     /// move, so a Compress queued behind another of the same items takes the next free name.
     nonisolated static func runCompress(_ sources: [URL], into parent: URL, named name: String,
-                                        progress: Progress, fileManager fm: FileManaging) -> Result<Made, Error> {
+                                        progress: Progress, fileManager fm: FileManaging) async -> Result<Made, Error> {
         let staged = stagingURL(in: parent)
         var stagingFolder: URL?
         defer {
@@ -132,7 +132,7 @@ extension FileSyncManager {
                 }
                 arguments = ["-c", "-k", "--sequesterRsrc", folder.path, staged.path]
             }
-            let said = try runDitto(arguments, progress: progress)
+            let said = try await runDitto(arguments, progress: progress)
             let target = generateUniqueURL(for: parent.appendingPathComponent(name), fileManager: fm)
             guard !fm.fileExists(atPath: target.path) else { throw archiveNameTaken(target.lastPathComponent) }
             try fm.moveItem(at: staged, to: target)
@@ -148,11 +148,11 @@ extension FileSyncManager {
     /// "Taxes/Taxes"; one holding several gives a folder named for the archive (`fallbackName`).
     /// A name already taken gets Finder's " 2", read here, in the queue, just before the move.
     nonisolated static func runExpand(_ archive: URL, into parent: URL, orNamed fallbackName: String,
-                                      progress: Progress, fileManager fm: FileManaging) -> Result<Made, Error> {
+                                      progress: Progress, fileManager fm: FileManaging) async -> Result<Made, Error> {
         let staged = stagingURL(in: parent)
         defer { try? fm.removeItem(at: staged) }
         do {
-            try runDitto(["-x", "-k", archive.path, staged.path], progress: progress)
+            try await runDitto(["-x", "-k", archive.path, staged.path], progress: progress)
             let top = (try? FileManager.default.contentsOfDirectory(atPath: staged.path))?.filter { $0 != "__MACOSX" } ?? []
             let source = top.count == 1 ? staged.appendingPathComponent(top[0]) : staged
             let name = top.count == 1 ? top[0] : fallbackName
@@ -179,40 +179,54 @@ extension FileSyncManager {
 
     /// Runs `/usr/bin/ditto`, ended by the progress capsule's Cancel.
     ///
-    /// Its stderr is read while it runs, not after: a pipe holds 64 KB, and ditto writes a line per
-    /// file it can't read, so a folder of a few hundred unreadable files would leave ditto waiting
-    /// to write and this waiting for it to exit, holding the file-operation queue until Cancel.
+    /// Its stderr goes to a file, read once ditto has exited, never to a pipe: ditto writes a line
+    /// per file it can't read, and a pipe holds 64 KB, so a folder of a few hundred unreadable
+    /// files would leave ditto waiting to write. A pipe's end-of-file also waits on every process
+    /// that inherited its write end, and another part of the app may spawn one meanwhile. The exit
+    /// is awaited through `terminationHandler`, so no thread of the shared pool is held while ditto
+    /// runs; holding them is what stalled a three-core machine.
     /// - Returns: What ditto wrote to stderr, empty when nothing: it exits 0 after skipping a
     ///   folder it couldn't read, so a caller that cares reads this too.
     @discardableResult
-    nonisolated static func runDitto(_ arguments: [String], progress: Progress) throws -> String {
+    nonisolated static func runDitto(_ arguments: [String], progress: Progress) async throws -> String {
+        let errorsURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SyncCloud-ditto-\(UUID().uuidString).txt")
+        guard FileManager.default.createFile(atPath: errorsURL.path, contents: nil) else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: errorsURL.path])
+        }
+        defer { try? FileManager.default.removeItem(at: errorsURL) }
+        let errors = try FileHandle(forWritingTo: errorsURL)
+        defer { try? errors.close() }
+
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
         process.arguments = arguments
-        let errors = Pipe()
         process.standardError = errors
         process.standardOutput = FileHandle.nullDevice
-        progress.cancellationHandler = { [weak process] in process?.terminate() }
-        try process.run()
-        let said = DittoErrorSink()
-        let drained = DispatchGroup()
-        drained.enter()
-        DispatchQueue.global(qos: .utility).async {
-            said.data = errors.fileHandleForReading.readDataToEndOfFile()
-            drained.leave()
+        let launch = DittoLaunch()
+        await withCheckedContinuation { (exited: CheckedContinuation<Void, Never>) in
+            process.terminationHandler = { _ in exited.resume() }
+            do {
+                try process.run()
+            } catch {
+                process.terminationHandler = nil
+                launch.error = error
+                exited.resume()
+                return
+            }
+            progress.cancellationHandler = { [weak process] in process?.terminate() }
+            if progress.isCancelled { process.terminate() }
         }
-        if progress.isCancelled { process.terminate() }
-        process.waitUntilExit()
-        drained.wait()
         progress.cancellationHandler = nil
+        if let error = launch.error { throw error }
         if progress.isCancelled { throw CocoaError(.userCancelled) }
+        let said = String(decoding: (try? Data(contentsOf: errorsURL)) ?? Data(), as: UTF8.self)
         guard process.terminationStatus == 0 else {
             throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError,
-                          userInfo: [NSLocalizedDescriptionKey: dittoFailureMessage(String(decoding: said.data, as: UTF8.self),
-                                                                                    status: process.terminationStatus)])
+                          userInfo: [NSLocalizedDescriptionKey: dittoFailureMessage(said, status: process.terminationStatus)])
         }
         progress.completedUnitCount = progress.totalUnitCount
-        return String(decoding: said.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return said.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// What the failure alert says: ditto's first line, and how many more it wrote, never all of
@@ -224,9 +238,9 @@ extension FileSyncManager {
         return lines.count == 1 ? first : "\(first) (and \(lines.count - 1) more like it)"
     }
 
-    /// ditto's stderr, filled by the reader thread and read only after it is done.
-    private final class DittoErrorSink: @unchecked Sendable {
-        var data = Data()
+    /// Why ditto never started, set inside the launch and read after it.
+    private final class DittoLaunch: @unchecked Sendable {
+        var error: Error?
     }
 
     // MARK: Undo: the made item goes to the Trash, and Redo brings it back
