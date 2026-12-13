@@ -322,12 +322,10 @@ public enum ArchiveOffer {
         delegate.canArchive && !isComparing && nodes.count == 1 && FileSyncManager.isExpandableArchive(nodes[0])
     }
 
-    /// Finder's words: Compress “Report.pdf”, Compress 3 Items.
-    public static func compressTitle(_ nodes: [FileNode]) -> String {
-        FileSyncManager.compressTitle(for: nodes.pruneNestedNodes())
-    }
-
-    public static func expandTitle(_ node: FileNode) -> String { "Expand “\(node.name)”" }
+    /// Bare verbs, as Duplicate is: the row right-clicked or the selection already says what. Finder
+    /// names the item ("Compress “Report.pdf”"), which ran the row menu wider than the window.
+    public static let compressTitle = "Compress"
+    public static let expandTitle = "Expand"
 
     /// Whether a selected file is one its row badges as cloud-only, which greys the item: a zip of
     /// a placeholder would hold nothing. Reads the badge memo only, never the disk; a folder's

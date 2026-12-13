@@ -49,7 +49,7 @@ import Testing
             "Open", "Open With", "",
             "Quick Look", "Get Info", "Reveal in Finder", "",
             "Claude", "",
-            "Rename", "Duplicate", "Compress “never-on-disk-notes.txt”", "New Folder with Selection (1 Item)", "",
+            "Rename", "Duplicate", "Compress", "New Folder with Selection (1 Item)", "",
             "Cut", "Copy", "Copy Path", "Paste Here", "",
             "Copy to…", "Move to…", "Share…", "",
             "Compare with…", "Find Duplicates of This", "",
@@ -110,7 +110,7 @@ import Testing
         #expect(head == [
             "Open in New Tab", "Quick Look", "Get Info", "Reveal in Finder", "",
             "Claude", "",
-            "Rename", "Duplicate", "Compress “Taxes”", "New Folder with Selection (1 Item)", "",
+            "Rename", "Duplicate", "Compress", "New Folder with Selection (1 Item)", "",
             "Organize This Folder…", "Check This Folder’s Shape", "",
             "Add to Favorites", "",
             "New Folder", "",

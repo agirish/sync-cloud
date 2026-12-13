@@ -1508,7 +1508,7 @@ struct FileContextMenu: View {
             if offersCompress {
                 let waits = ArchiveOffer.waitsForDownload(selectedNodes)
                 Button(action: { delegate.handleCompress(selectedNodes) }) {
-                    Label(ArchiveOffer.compressTitle(selectedNodes), systemImage: ArchiveOffer.compressGlyph)
+                    Label(ArchiveOffer.compressTitle, systemImage: ArchiveOffer.compressGlyph)
                 }
                 .disabled(waits)
                 .help(waits ? ArchiveOffer.downloadFirst : ArchiveOffer.compressHelp(count: count))
@@ -1517,7 +1517,7 @@ struct FileContextMenu: View {
             if offersExpand {
                 let waits = ArchiveOffer.waitsForDownload(selectedNodes)
                 Button(action: { delegate.handleExpand(selectedNodes[0]) }) {
-                    Label(ArchiveOffer.expandTitle(selectedNodes[0]), systemImage: ArchiveOffer.expandGlyph)
+                    Label(ArchiveOffer.expandTitle, systemImage: ArchiveOffer.expandGlyph)
                 }
                 .disabled(waits)
                 .help(waits ? ArchiveOffer.downloadFirst : ArchiveOffer.expandHelp)

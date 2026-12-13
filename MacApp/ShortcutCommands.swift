@@ -1808,11 +1808,11 @@ extension ContentView {
                 ? { delegate.handleDuplicate(activeSelectionNodes) } : nil,
             // The row menu's own gates and titles (`ArchiveOffer`); fire-time selection, as above.
             compress: ArchiveOffer.offersCompress(selection, delegate: delegate, isComparing: layoutMode == .compare)
-                ? PaneRowVerbs.TitledVerb(title: ArchiveOffer.compressTitle(selection),
+                ? PaneRowVerbs.TitledVerb(title: ArchiveOffer.compressTitle,
                                           enabled: !ArchiveOffer.waitsForDownload(selection),
                                           action: { delegate.handleCompress(activeSelectionNodes) }) : nil,
             expand: ArchiveOffer.offersExpand(selection, delegate: delegate, isComparing: layoutMode == .compare)
-                ? PaneRowVerbs.TitledVerb(title: ArchiveOffer.expandTitle(selection[0]),
+                ? PaneRowVerbs.TitledVerb(title: ArchiveOffer.expandTitle,
                                           enabled: !ArchiveOffer.waitsForDownload(selection),
                                           action: {
                                               let now = activeSelectionNodes

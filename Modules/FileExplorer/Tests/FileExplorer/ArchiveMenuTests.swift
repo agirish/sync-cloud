@@ -36,10 +36,12 @@ import Testing
     private static let y = FileNode(id: "/a/y.txt", name: "y.txt", isDirectory: false)
     private static let zip = FileNode(id: "/a/Taxes.zip", name: "Taxes.zip", isDirectory: false)
 
-    @Test func compressFollowsDuplicateInFindersWords() throws {
-        for (nodes, title) in [([Self.x], "Compress “x.txt”"), ([Self.x, Self.y], "Compress 2 Items")] {
+    /// A bare verb, as Duplicate is, for one item or several: a file's name ran the menu wide.
+    @Test func compressFollowsDuplicateAsABareVerb() throws {
+        for nodes in [[Self.x], [Self.x, Self.y]] {
             let titles = Self.titles(Self.menu(selecting: nodes, delegate: Host()))
-            let item = try #require(titles.firstIndex(of: title), "the menu reads \(titles)")
+            let item = try #require(titles.firstIndex(of: "Compress"), "the menu reads \(titles)")
+            #expect(!titles.contains { $0.contains("x.txt") }, "no title names the file: \(titles)")
             #expect(titles[item - 1] == "Duplicate", "the menu reads \(titles)")
             #expect(!titles.contains { $0.hasPrefix("Expand") }, "only a .zip is offered Expand: \(titles)")
         }
@@ -47,8 +49,8 @@ import Testing
 
     @Test func aZipIsOfferedExpandAfterCompress() throws {
         let titles = Self.titles(Self.menu(selecting: [Self.zip], delegate: Host()))
-        let item = try #require(titles.firstIndex(of: "Expand “Taxes.zip”"), "the menu reads \(titles)")
-        #expect(titles[item - 1] == "Compress “Taxes.zip”", "the menu reads \(titles)")
+        let item = try #require(titles.firstIndex(of: "Expand"), "the menu reads \(titles)")
+        #expect(titles[item - 1] == "Compress", "the menu reads \(titles)")
     }
 
     @Test func rowsInTwoFoldersAreNotOfferedCompress() {
