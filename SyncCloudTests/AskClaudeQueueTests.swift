@@ -80,7 +80,7 @@ import Testing
 
     /// The Vault (or Settings, Help, a pick) opened while Claude answered: the waiting question
     /// holds behind it, where every tool it needed would be refused, and goes once the window
-    /// lets it (the window calls `sendQueuedNow` as the column unpauses).
+    /// lets it (the dock calls `sendQueuedIfDue` as the column takes input again).
     @Test func aQuestionWaitsWhileTheWindowHoldsIt() async {
         let gate = Gate()
         let (chat, sent) = chat(ScratchDefaults("AskClaudeQueueTests"), gate: gate)
@@ -96,9 +96,29 @@ import Testing
         chat.sendQueuedNow()
         #expect(sent.value.isEmpty, "a Send while held went anyway")
         held.value = false
-        chat.sendQueuedNow()
+        chat.sendQueuedIfDue()
         #expect(sent.value.map(\.text) == ["show me Taxes/2024"])
         #expect(chat.queued == nil)
+        chat.stop()
+    }
+
+    /// Stopped, then Settings (or the Vault, a sheet) opened and closed: the column taking input
+    /// again doesn't send what the Stop kept. Their Send does.
+    @Test func theWindowLettingGoDoesNotSendWhatAStopKept() async {
+        let (chat, sent) = chat(ScratchDefaults("AskClaudeQueueTests"), gate: Gate())
+        let held = Box(true)
+        chat.holdsQueued = { held.value }
+        chat.ask("one", screen: screen, tools: NoTools())
+        chat.queue("two", spoken: false)
+        chat.stop()
+        await waitUntilIdle(chat)
+        held.value = false
+        chat.sendQueuedIfDue()
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(sent.value.isEmpty, "the Stop's question went when Settings closed")
+        #expect(chat.queued?.text == "two")
+        chat.sendQueuedNow()
+        #expect(sent.value.map(\.text) == ["two"])
         chat.stop()
     }
 

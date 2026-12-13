@@ -151,6 +151,26 @@ private func makeChat(_ transport: @autoclosure @escaping () -> any AskClaudeTra
                        loginItemIsOn: { false }, people: { people })
     }
 
+    /// A folder tool's log line names a folder, not a handle: the outcome says which, read
+    /// against every source (a `source` argument may pick another), with the folder on screen,
+    /// so the engine can mask the line when one is in a folder the Vault reads.
+    @Test func aToolsLogPathsNameTheFolderItWasGiven() async {
+        let other = "/Volumes/Backup"
+        let tools = browseTools(browseContext(root: Self.root, folder: "Documents") { ctx in
+            ctx.sources = [.init(id: "icloud", name: "iCloud", root: Self.root), .init(id: "backup", name: "Backup", root: other)]
+        })
+        var handles = AskClaudeHandles()
+        let outcome = await tools.run(AskClaudeToolCall(id: "t", name: "list_folder", input: .object(["folder": .string("IDs/Visa")])),
+                                      handles: &handles)
+        #expect(outcome.logPaths.contains(Self.root + "/IDs/Visa"), "\(outcome.logPaths)")
+        #expect(outcome.logPaths.contains(other + "/IDs/Visa"), "\(outcome.logPaths)")
+        #expect(outcome.logPaths.contains(Self.root + "/Documents"), "the folder on screen: \(outcome.logPaths)")
+        let handle = handles.handle(for: Self.root + "/IDs/Visa/scan.pdf")
+        let named = AskClaudeBrowseTools.logPaths(AskClaudeToolCall(id: "t", name: "reveal", input: .object(["handle": .string(handle)])),
+                                                  browseContext(root: Self.root)(), handles)
+        #expect(named.contains(Self.root + "/IDs/Visa/scan.pdf"), "\(named)")
+    }
+
     /// The settings tool answers find, get and changed through the runner.
     @Test func theSettingsToolFindsReadsAndListsWhatChanged() async {
         let defaults = ScratchDefaults("AskClaudeSettingsTool")
@@ -612,6 +632,27 @@ private func makeChat(_ transport: @autoclosure @escaping () -> any AskClaudeTra
         #expect(!out.isError)
         #expect(edited == [path])
         #expect(out.movedView == "Moved you to Edit")
+    }
+
+    /// The Vault opened while an open waited for the pane to reach the file's folder: the reveal
+    /// fails, and the file doesn't open over the Vault in its own app either.
+    @Test func anOpenThatWaitedIntoABusyWindowOpensNothing() async {
+        var handles = AskClaudeHandles()
+        let path = Self.root + "/Documents/Taxes/Receipt REI 2025.pdf"
+        let map = Self.indexed()
+        var busy: String?
+        var folder = "Documents"
+        var opened: [URL] = []
+        let runner = AskClaudeBrowseTools(context: browseContext(
+            root: Self.root, folder: folder,
+            items: { map[$0]?.children },
+            node: { map[$0] }, busy: busy,
+            goTo: { _ in busy = "the Vault is open"; folder = "Documents/Taxes" }),
+            listDisk: { _ in nil }, searchNames: { _, _ in nil }, statDisk: { _ in nil },
+            openFile: { opened.append($0); return true })
+        let out = await runner.run(call("open", ["handle": .string(handles.handle(for: path))]), handles: &handles)
+        #expect(out.isError && out.step.contains("the Vault is open"), "\(out.step)")
+        #expect(opened.isEmpty, "opened over the Vault")
     }
 
     @Test func outsideBrowseLookToolsRunAndPaneToolsGoToBrowseFirst() async {

@@ -20,6 +20,10 @@ import Testing
         // Case and a folder's own name count too: masking more than asked is the safe side.
         #expect(!AskClaudeLogMask.name("/users/me/documents/ids/sub/I-94 Z12345678.pdf", in: d).contains("5678"))
         #expect(!AskClaudeLogMask.path("/Users/me/Documents/IDs/Visa 99887766/scan.pdf", in: d).contains("7766"))
+        // A folder's label, as a step shows it, by where the folder is.
+        #expect(!AskClaudeLogMask.path("IDs/Visa 99887766", under: "/Users/me/Documents/IDs/Visa 99887766", in: d).contains("7766"))
+        #expect(AskClaudeLogMask.path("Invoices/2024 12345678", under: "/Users/me/Documents/Invoices/2024 12345678", in: d)
+                == "Invoices/2024 12345678")
     }
 
     @Test func anyOtherNameIsLeftAsItIs() {

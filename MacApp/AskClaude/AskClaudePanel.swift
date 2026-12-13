@@ -1106,7 +1106,15 @@ private struct AskClaudeThreadRow: View, Equatable {
         case .reads(let group):
             readsCard(item.id, group)
         case .offer(let passage, let sent):
-            if passage.answer != nil || passage.whole != nil {
+            if passage.notKept == true, !sent, passage.answer == nil, passage.whole == nil {
+                // Saved with nothing of the file in it: nothing went to Claude, so nothing was kept.
+                Text("Read \(passage.fileName) on this Mac. Nothing from it was shared, so the saved chat doesn’t keep it; ask again to read it.")
+                    .scaledFont(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: Radius.well))
+            } else if passage.answer != nil || passage.whole != nil {
                 heldAnswerCard(item.id, passage, passageSent: sent)
             } else {
                 VStack(alignment: .leading, spacing: 6) {

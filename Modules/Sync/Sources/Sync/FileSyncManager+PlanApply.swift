@@ -366,7 +366,9 @@ extension FileSyncManager {
     public func undoPlan(_ token: UUID, named name: String,
                          applied: [(id: Int, change: AskClaudePlan.Change)]) -> Task<[Int], Never>? {
         guard let undoManager, undoManager.canUndo, planUndoToken == token, undoManager.undoActionName == name else { return nil }
-        Logger.shared.info("Ask Claude card: Undo “\(name)”")
+        // Not its name, as Apply's line leaves out the title: Claude writes it, and it can name a
+        // file in a folder the Vault reads.
+        Logger.shared.info("Ask Claude card: Undo of \(applied.count) change\(applied.count == 1 ? "" : "s")")
         undoManager.undo()
         planUndoToken = nil
         return Task { @MainActor in

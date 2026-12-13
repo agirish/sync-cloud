@@ -79,12 +79,16 @@ private struct ColumnProbeView: View {
         window.contentView?.addSubview(column)
         let probe = ColumnProbe()
         let dock = AskClaudeDock()
+        var resumed = 0
+        dock.onResumed = { resumed += 1 }
         column.controller = dock
         dock.columnView = column
         dock.show(AnyView(ColumnProbeView(probe: probe)))
         await settle()
         #expect(hosts(in: column) == 1)
         dock.isSuspended = true
+        await settle()
+        #expect(resumed == 0, "pausing isn't resuming")
         #expect(column.isPaused && column.alphaValue == 0.5)
         #expect(column.hitTest(NSPoint(x: 10, y: 10)) == nil)
         // VoiceOver stops at it too: no card's Apply is pressed behind the Vault.
@@ -93,6 +97,9 @@ private struct ColumnProbeView: View {
         dock.isSuspended = false
         #expect(!column.isPaused && column.alphaValue == 1)
         #expect(column.accessibilityChildren()?.isEmpty == false, "unpaused, VoiceOver reaches it again")
+        // A question that waited behind the overlay or sheet is told it may go.
+        await settle()
+        #expect(resumed == 1)
         #expect(probe.states.count == 1 && probe.appeared == probe.disappeared + 1)
         dock.hide()
     }

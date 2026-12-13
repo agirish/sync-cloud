@@ -365,6 +365,9 @@ public struct AskClaudePassage: Codable, Equatable, Sendable {
     public var wholeSent: Bool?
     /// What went without a card, and why: nil when everything waited for a click.
     public let autoShared: AutoShared?
+    /// Set on a passage as a saved chat keeps it, when something read was left out because it
+    /// never went to Claude (``keptForDisk(textSent:answerSent:wholeSent:)``): the card says so.
+    public var notKept: Bool?
 
     public enum AutoShared: String, Codable, Sendable {
         /// The answer and the passage went: the file is in a folder shared without asking.
@@ -483,6 +486,12 @@ public enum AskClaudeLogMask {
         isVaultRead([path], folders: VaultReadFolders.folders(in: defaults)) ? VaultMask.folder(path, keep: 0) : path
     }
 
+    /// A folder's label (its path below the source, as a step shows it) for a log line, each
+    /// folder's name masked as `name` masks one when `absolute` is in a folder the Vault reads.
+    public static func path(_ label: String, under absolute: String, in defaults: UserDefaults = .standard) -> String {
+        isVaultRead([absolute], folders: VaultReadFolders.folders(in: defaults)) ? VaultMask.folder(label, keep: 0) : label
+    }
+
     /// A line that may name any of `paths` (a tool's step, which names its file but not where it
     /// is): every number in it masked when one of them is in a folder the Vault reads.
     public static func line(_ line: String, naming paths: [String], in defaults: UserDefaults = .standard) -> String {
@@ -520,8 +529,9 @@ extension AskClaudePassage {
                                     answer: dropsAnswer ? nil : answer, asked: asked,
                                     whole: dropsWhole ? nil : whole, wholeWhere: wholeWhere, wholeIsAll: wholeIsAll,
                                     autoShared: autoShared)
-        kept.answerSent = answerSent
-        kept.wholeSent = wholeSent
+        kept.answerSent = self.answerSent
+        kept.wholeSent = self.wholeSent
+        kept.notKept = true
         return kept
     }
 }

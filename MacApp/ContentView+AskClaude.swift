@@ -152,10 +152,12 @@ extension ContentView {
         if askClaudeChat.draftStarted == nil {
             askClaudeChat.draftStarted = { askClaudePrewarmOnDevice() }
         }
-        // A waiting question holds while the column is paused, and goes when it unpauses
-        // (`AskClaudeHost.onUnpaused`): sent behind the Vault, every tool it needed is refused.
+        // A waiting question holds while the column is paused, and goes when it takes input
+        // again (`AskClaudeDock.onResumed`): sent behind the Vault or a sheet, every tool it
+        // needed is refused. Not after a Stop: that one waits for its Send.
         if askClaudeChat.holdsQueued == nil {
-            askClaudeChat.holdsQueued = { askClaudeStateBusy != nil }
+            askClaudeChat.holdsQueued = { askClaudeBusyReason != nil }
+            askClaudeHolder.dock.onResumed = { askClaudeChat.sendQueuedIfDue() }
         }
         if askClaudeChat.sendQueued == nil {
             askClaudeChat.sendQueued = { waiting in askClaudeSend(waiting.text, attached: waiting.attachments, spoken: waiting.spoken, onDevice: true) }
@@ -239,7 +241,6 @@ extension ContentView {
                       panel: { AnyView(askClaudePanel()) }, toggle: askClaudeChordBinding,
                       onOpenChange: { open in askClaudeOpen = open; if open { askClaudePrewarmOnDevice() }; UserDefaults.standard.set(open ? "open" : "closed", forKey: AskClaudePanelSettings.openKey) },
                       onFirstUse: { askClaudeOpenOnFirstUse() },
-                      onUnpaused: { askClaudeChat.sendQueuedNow() },
                       onPrivacyChange: { askClaudePrivacyChanges += 1 })
     }
 
@@ -750,7 +751,8 @@ extension ContentView {
         case .goTo(let folder):
             Task { @MainActor in
                 let outcome = await askClaudeTools().goToFolder(folder)
-                Logger.shared.info("Ask Claude filing card: Go to Folder — \(outcome.step)" + (outcome.isError ? " (refused)" : ""))
+                Logger.shared.info("Ask Claude filing card: Go to Folder — " + AskClaudeLogMask.line(outcome.step, naming: outcome.logPaths + [folder])
+                                   + (outcome.isError ? " (refused)" : ""))
                 if outcome.isError { askClaudeChat.addNote("Couldn’t go there: \(outcome.step).") }
             }
         case .refine(let file):
@@ -915,7 +917,8 @@ extension ContentView {
         case .open:
             Task { @MainActor in
                 let outcome = await askClaudeTools().openDownloaded(download)
-                Logger.shared.info("Ask Claude opened a downloaded file: \(outcome.step)" + (outcome.isError ? " (refused)" : ""))
+                Logger.shared.info("Ask Claude opened a downloaded file: " + AskClaudeLogMask.line(outcome.step, naming: outcome.logPaths + [download.path])
+                                   + (outcome.isError ? " (refused)" : ""))
                 chat.addNote(outcome.isError ? "Downloaded \(download.fileName), but: \(outcome.step)." : "\(outcome.step).")
             }
         }
@@ -2139,8 +2142,6 @@ struct AskClaudeHost: ViewModifier {
     let onOpenChange: (Bool) -> Void
     /// A moment the column may open itself for the first time (launch, a key saved, an overlay gone).
     let onFirstUse: () -> Void
-    /// The column unpaused: a question that waited behind the overlay goes now.
-    var onUnpaused: () -> Void = {}
     /// The Never show Claude list changed; the row menus' labels follow it.
     var onPrivacyChange: () -> Void = {}
 
@@ -2160,7 +2161,7 @@ struct AskClaudeHost: ViewModifier {
             // else is up.
             .onAppear { onFirstUse() }
             .onReceive(NotificationCenter.default.publisher(for: AnthropicKeychain.didChange)) { _ in onFirstUse() }
-            .onChange(of: isBusy) { _, busy in if !busy { onFirstUse(); onUnpaused() } }
+            .onChange(of: isBusy) { _, busy in if !busy { onFirstUse() } }
             // The View menu's tick reads this, so it follows the panel without the window redrawing.
             .focusedSceneObject(visibility)
     }

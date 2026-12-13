@@ -82,6 +82,10 @@ public struct AskClaudeToolOutcome: Equatable, Sendable {
     /// happened, not a reason to try again. A command run on this Mac stops there and shows it,
     /// rather than handing the question to Claude to ask them a second time.
     public let settled: Bool
+    /// The files and folders the step can name, as paths, for its log line: a folder argument the
+    /// call named, the folder on screen. Every number in the line is masked when one of them is in
+    /// a folder the Vault reads (``AskClaudeLogMask``). The app's tools fill it in.
+    public var logPaths: [String] = []
 
     public init(result: String, isError: Bool = false, step: String, logStep: String? = nil, movedView: String? = nil,
                 passage: AskClaudePassage? = nil, download: AskClaudeDownload? = nil,
@@ -676,7 +680,7 @@ public final class AskClaudeEngine {
                 Logger.shared.info("Ask Claude tool \(call.name): "
                     + AskClaudeLogMask.line((outcome.logStep ?? outcome.step) + (outcome.isError ? " (refused)" : "")
                                             + (outcome.movedView.map { " · \($0)" } ?? ""),
-                                            naming: call.namedPaths(handles), in: defaults))
+                                            naming: call.namedPaths(handles) + outcome.logPaths, in: defaults))
                 emit(.step(outcome.step, isError: outcome.isError))
                 if let moved = outcome.movedView { emit(.movedView(moved)) }
                 if let passage = outcome.passage { emit(.offer(passage)) }

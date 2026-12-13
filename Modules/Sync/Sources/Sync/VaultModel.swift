@@ -1807,12 +1807,16 @@ public final class VaultModel: ObservableObject {
         // A document moved or renamed (by Browse, Finder or Ask Claude) and found again by
         // Discover More: the row reads it from where it is now, and so does Refresh. The path
         // it was saved from, or a copy chosen there, would only be "not found" at every Refresh.
-        let shown = missingDocuments.isEmpty ? [:]
-            : Dictionary(rows.map { ($0.id, $0.facts?.primary?.path) }, uniquingKeysWith: { first, _ in first })
+        // Never a document that only names the ID: Refresh doesn't read the number from one.
+        // The rows are built only when one is missing.
+        let anyMissing = !missingDocuments.isEmpty
+            && entries.contains { Self.ownDocument(of: $0).map(missingDocuments.contains) == true }
+        let shown = anyMissing ? Dictionary(rows.map { ($0.id, $0.facts?.primary) }, uniquingKeysWith: { first, _ in first }) : [:]
         for entry in entries {
             if let path = Self.ownDocument(of: entry) {
-                if missingDocuments.contains(path), let found = shown[entry.id] ?? nil, !missingDocuments.contains(found) {
-                    own.insert(found)
+                if missingDocuments.contains(path), let found = shown[entry.id] ?? nil, !missingDocuments.contains(found.path),
+                   !(mentions[VaultReading.normalized(entry.value)] ?? []).contains(where: { $0.path == found.path }) {
+                    own.insert(found.path)
                 } else {
                     own.insert(path)
                 }

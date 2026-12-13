@@ -107,14 +107,14 @@ Requires **macOS 26**, unchanged from v7.2.
 
 ### Ask Claude and the Vault
 
-- **The log hides the numbers in your ID scans' names.** Ask Claude's lines name a file from a
-  folder the Vault reads with any number in its name hidden, as the Vault's own lines do.
-- **A card you don't share leaves nothing on disk.** A saved chat keeps no answer, page or text
-  from a file that you didn't share; after a quit, or in Past Chats, that card shows its buttons
-  off.
-- **Nothing happens behind the Vault.** A question waiting as Next holds while the Vault, Settings
-  or Help is open, and goes when it closes. Apply on a card waits too, a Quick Look Claude asked for
-  no longer opens over the Vault, and VoiceOver no longer reaches the dimmed Ask Claude column.
+- **The log hides the numbers in your ID scans' names.** Ask Claude's lines name a file or folder
+  from a folder the Vault reads with any number in its name hidden, as the Vault's own lines do.
+- **A card you don't share keeps none of the file's text.** A saved chat keeps no answer, page or
+  text from a file that you didn't share; after a quit, or in Past Chats, that card says so.
+- **Nothing happens behind the Vault.** A question waiting as Next holds while the Vault, Settings,
+  Help or a sheet is open, and goes when it closes, unless you stopped the answer before it. Apply
+  on a card waits too, a file Claude asked to open or Quick Look no longer opens over the Vault, and
+  VoiceOver no longer reaches the dimmed Ask Claude column.
 - **Refresh follows a renamed scan.** Once Discover More finds a document again after a rename or
   a move, by Ask Claude or anything else, Refresh reads it where it is now, instead of reporting it
   missing every time.

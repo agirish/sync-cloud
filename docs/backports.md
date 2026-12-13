@@ -17004,3 +17004,10 @@ found again. No maintenance line has Ask Claude or the Vault.
 (`bin`, `usr`, `private` at the top of the startup disk, `~/Library`, Office's `~$` lock files)
 leave the panes, Compare's differences, the Edit rail and the folder-jump menu, as a leading dot
 already did. Every line hides dot names only and is unchanged by direction.
+
+## Ask Claude and the Vault, review fixes — main only, not owed
+
+2026-12-13. Follow-ups to the row above: folder names masked too, a Stop's question not sent when
+Settings or a sheet closes, a sheet holds a waiting question, an open waits out the Vault, a saved
+card says what it didn't keep, and Refresh never reads a document that only names an ID. No
+maintenance line has Ask Claude or the Vault.

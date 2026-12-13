@@ -322,12 +322,26 @@ final class AskClaudeBrowseTools: AskClaudeToolRunning {
             ctx = context()
             movedToBrowse = "Moved you to Browse"
         }
-        let outcome = await dispatch(call, ctx, &handles)
-        guard let movedToBrowse, outcome.movedView == nil else { return outcome }
-        return AskClaudeToolOutcome(result: outcome.result, isError: outcome.isError, step: outcome.step,
-                                    movedView: movedToBrowse, passage: outcome.passage, download: outcome.download,
-                                    filing: outcome.filing, plan: outcome.plan, choices: outcome.choices,
-                                    rule: outcome.rule, settings: outcome.settings)
+        var outcome = await dispatch(call, ctx, &handles)
+        if let movedToBrowse, outcome.movedView == nil {
+            outcome = AskClaudeToolOutcome(result: outcome.result, isError: outcome.isError, step: outcome.step,
+                                           movedView: movedToBrowse, passage: outcome.passage, download: outcome.download,
+                                           filing: outcome.filing, plan: outcome.plan, choices: outcome.choices,
+                                           rule: outcome.rule, settings: outcome.settings)
+        }
+        outcome.logPaths = Self.logPaths(call, ctx, handles)
+        return outcome
+    }
+
+    /// What a call's step can name, for its log line (``AskClaudeToolOutcome/logPaths``): its
+    /// handles, a folder it named, read against every source's root since a `source` argument may
+    /// pick another, and the folder on screen. Masking a line that named none of them is the safe
+    /// side.
+    static func logPaths(_ call: AskClaudeToolCall, _ ctx: Context, _ handles: AskClaudeHandles) -> [String] {
+        let roots = [ctx.root] + ctx.sources.map(\.root)
+        let named = ["folder", "into", "destination"].compactMap { call.string($0)?.trimmingCharacters(in: .whitespaces).nonEmpty }
+        let folders = named.flatMap { folder in roots.compactMap { resolve(folder, root: $0)?.absolute } }
+        return call.namedPaths(handles) + folders + [absolute(ctx.folder, root: ctx.root)]
     }
 
     /// What a Browse-pane call would refuse anyway (an unknown or hidden handle, a folder that isn't
@@ -1082,10 +1096,15 @@ final class AskClaudeBrowseTools: AskClaudeToolRunning {
                                         isError: true, step: "Didn’t open \(node.name): it would run something")
         }
         // Shown where it lives first, always: a file opening from somewhere the person can't see
-        // leaves them not knowing where it is. A failed reveal doesn't stop the open.
+        // leaves them not knowing where it is. A failed reveal doesn't stop the open, unless the
+        // window went busy while it waited: nothing opens over the Vault or a sheet.
         var moved: String?
         var shown = false
         if case .success(let note) = await show(path, ctx) { moved = note; shown = true }
+        if !shown, let busy = context().busyReason {
+            return AskClaudeToolOutcome(result: "Can’t open it right now: \(busy).", isError: true,
+                                        step: "Didn’t open: \(busy)", movedView: moved)
+        }
         guard openFile(URL(fileURLWithPath: path)) else {
             return AskClaudeToolOutcome(result: "macOS couldn’t open \(node.name).", isError: true, step: "Couldn’t open \(node.name)",
                                         movedView: moved)
@@ -1153,8 +1172,9 @@ final class AskClaudeBrowseTools: AskClaudeToolRunning {
         } catch {
             // Not fatal: the read below still asks the provider. But if the file never comes, this
             // is the reason, and the "didn't deliver it" line later has none of its own.
-            Logger.shared.info("Ask Claude: the system wouldn't start a download of \(download.path) "
-                               + "(\(error.localizedDescription)) — asking the provider by reading it instead")
+            Logger.shared.info(AskClaudeLogMask.line("Ask Claude: the system wouldn't start a download of \(download.path) "
+                                                     + "(\(error.localizedDescription)) — asking the provider by reading it instead",
+                                                     naming: [download.path]))
         }
         let started = ContinuousClock.now
         if await ExternalOpen.fetch(download.path, timeout: timeout) { return .landed }
@@ -2198,7 +2218,8 @@ final class AskClaudeBrowseTools: AskClaudeToolRunning {
             plan.nextLabel = "Next \(next)"
         }
         let lookedSure = ahead.values.filter { $0 == .sure }.count
-        Logger.shared.info("Ask Claude filing card: \(rows.count) rows from \(page.count) of \(total) loose files in \(folder.label), \(noHome) with no home"
+        Logger.shared.info("Ask Claude filing card: \(rows.count) rows from \(page.count) of \(total) loose files in "
+                           + AskClaudeLogMask.path(folder.label, under: folder.absolute) + ", \(noHome) with no home"
                            + (ahead.isEmpty ? "" : "; read \(ahead.count) ahead, \(lookedSure) sure"))
         let sure = plan.rows.filter { row in
             if case .newFolder = row.change { return false }

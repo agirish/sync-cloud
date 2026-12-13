@@ -655,7 +655,7 @@ struct AskClaudePDFCards {
             } catch {
                 // The card says "couldn't go to the Trash"; the log keeps which file and why.
                 Logger.shared.warning("Ask Claude card: Undo “\(card.title)” couldn't move \(AskClaudeLogMask.path(file.path)) to the Trash — "
-                                      + error.localizedDescription)
+                                      + AskClaudeLogMask.line(error.localizedDescription, naming: [file.path]))
                 leave("it couldn’t go to the Trash")
             }
         }

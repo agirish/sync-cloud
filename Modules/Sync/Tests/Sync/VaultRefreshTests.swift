@@ -526,6 +526,23 @@ import Testing
         #expect(Self.row(model, "XZB123456789")?.documentMissing == false)
     }
 
+    /// The passport's scan deleted, and only a letter that names its number left: Refresh doesn't
+    /// take the letter for the passport's own document, and opens nothing in its place.
+    @Test func aDocumentThatOnlyNamesTheIDIsNeverReadInPlaceOfAMissingOne() async throws {
+        let (rig, model, shelf) = try await Self.rig(); defer { rig.cleanUp() }
+        let find = try #require(model.finds.first { $0.facts.category == .passport })
+        _ = try #require(model.confirm(find.id, as: VaultModel.Draft(find)))
+        shelf.write(Self.letter, ["Petition for Anna", "Passport Number: \(find.value)"])
+        shelf.remove(Self.passport)
+        await model.readDocuments(with: shelf)
+        let row = try #require(Self.row(model, find.value))
+        #expect(row.facts?.sources.contains { $0.path == Self.letter } == true, "the letter names it")
+        #expect(!model.refreshSources.contains(Self.letter), "\(model.refreshSources)")
+        shelf.forgetOpened()
+        await model.readDocuments(with: shelf, scope: .refresh())
+        #expect(!shelf.opened.contains(Self.letter), "\(shelf.opened)")
+    }
+
     // MARK: After a change of rules
 
     @Test func afterAChangeOfRulesRefreshReadsEverySourceThenOffersDiscoverOnce() async throws {

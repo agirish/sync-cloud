@@ -336,7 +336,8 @@ final class AskClaudeChat: ObservableObject {
     /// Sends a queued question as the box's Send would, with its own chips; the window installs it.
     var sendQueued: ((Queued) -> Void)?
     /// True while the window holds the waiting question: the column is paused under the Vault,
-    /// Settings or another overlay. The window installs it, and sends the question when that ends.
+    /// Settings, a sheet or another overlay. The window installs it, and sends the question when
+    /// that ends (`sendQueuedIfDue`).
     var holdsQueued: (() -> Bool)?
     /// How the question running ended, for whether the queued one follows it: not after a Stop or
     /// a problem.
@@ -367,6 +368,13 @@ final class AskClaudeChat: ObservableObject {
 
     /// Cancel on the waiting question: it and its chips go.
     func cancelQueued() { queued = nil }
+
+    /// Sends the waiting question when nothing holds it: not after a Stop or a problem, which
+    /// leave it for them to send. For an answer ending and the window letting the column go.
+    func sendQueuedIfDue() {
+        guard !stoppedThisRun, !problemThisRun else { return }
+        sendQueuedNow()
+    }
 
     /// Sends the waiting question, unless a question is running: then it waits for that one. It
     /// waits too while the window holds it (`holdsQueued`), and the window sends it after.
@@ -2041,7 +2049,7 @@ final class AskClaudeChat: ObservableObject {
             }
             guard !outcome.isError || outcome.settled else {
                 Logger.shared.info("Ask Claude’s on-device command was refused ("
-                                   + AskClaudeLogMask.line(outcome.logStep ?? outcome.step, naming: call.namedPaths(handles)) + "); asking Claude")
+                                   + AskClaudeLogMask.line(outcome.logStep ?? outcome.step, naming: call.namedPaths(handles) + outcome.logPaths) + "); asking Claude")
                 self.items.removeAll { $0.id == questionItem.id }
                 end()
                 otherwise()
@@ -2049,7 +2057,7 @@ final class AskClaudeChat: ObservableObject {
             }
             self.engine.handles = handles
             Logger.shared.info("Ask Claude ran \(call.name) on this Mac: "
-                               + AskClaudeLogMask.line(outcome.logStep ?? outcome.step, naming: call.namedPaths(handles)))
+                               + AskClaudeLogMask.line(outcome.logStep ?? outcome.step, naming: call.namedPaths(handles) + outcome.logPaths))
             self.items.append(Item(kind: outcome.movedView.map { .moved($0) } ?? .step(outcome.step, isError: outcome.isError)))
             self.sinceLastAnswer.append(AskClaudeQuickCommand.toldClaude(question: question, result: outcome.result))
             self.lastActivity = self.now()
@@ -2487,8 +2495,8 @@ final class AskClaudeChat: ObservableObject {
         save()
         // The waiting question goes next, a turn later, so the panel sees this answer end first.
         // After a Stop or a problem it waits for them: the same problem would likely meet it.
-        if queued != nil, !stoppedThisRun, !problemThisRun {
-            Task { @MainActor [weak self] in self?.sendQueuedNow() }
+        if queued != nil {
+            Task { @MainActor [weak self] in self?.sendQueuedIfDue() }
         }
     }
 }

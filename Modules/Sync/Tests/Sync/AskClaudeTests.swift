@@ -81,6 +81,19 @@ private final class StubTools: AskClaudeToolRunning {
     }
 }
 
+/// A folder tool that says where its folder is, as the app's tools do.
+private final class FolderTools: AskClaudeToolRunning {
+    let folder: String
+    let label: String
+    init(folder: String, label: String) { self.folder = folder; self.label = label }
+
+    func run(_ call: AskClaudeToolCall, handles: inout AskClaudeHandles) async -> AskClaudeToolOutcome {
+        var outcome = AskClaudeToolOutcome(result: "2 items", step: "Listed \(label) · 2 items")
+        outcome.logPaths = [folder]
+        return outcome
+    }
+}
+
 /// One scratch domain per call, named for the test. The UUID keeps it to this process: cfprefsd
 /// serves a domain by name to every process on the Mac, so a fixed name would share its spend with
 /// the same test in another worktree's run, or the CI runner's.
@@ -547,6 +560,28 @@ private let day = Date(timeIntervalSince1970: 1_792_000_000)   // a fixed instan
         #expect(entries.contains { $0.message.hasPrefix("Ask Claude question done:") }, "the question was not logged at all")
         let leaked = entries.filter { entry in [question, answer, key].contains { entry.message.contains($0) } }
         #expect(leaked.isEmpty, "Ask Claude's question, answer or key reached the log: \(leaked.map(\.message))")
+    }
+
+    /// A folder tool's step names a folder, not a handle: the app's `logPaths` say where it is, and
+    /// a folder the Vault reads has every number in the line masked. Made-up number, unique to
+    /// the case.
+    @Test func aFolderToolsLogLineIsMaskedByTheFolderItNamed() async throws {
+        let log = LogCapture()
+        let number = String(UInt64.random(in: 10_000_000...99_999_999))
+        let defaults = freshDefaults()
+        VaultReadFolders.add("/root/Documents/IDs", in: defaults)
+        let tools = FolderTools(folder: "/root/Documents/IDs/Visa \(number)", label: "IDs/Visa \(number)")
+        let transport = ScriptedTransport([
+            .init(status: 200, lines: toolResponse(id: "toolu_1", name: "list_folder", inputJSON: #"{"folder":"IDs"}"#)),
+            .init(status: 200, lines: textResponse("Done.")),
+        ])
+        let engine = AskClaudeEngine(transport: transport, defaults: defaults, now: { day })
+        await engine.ask("what's in there", card: "<screen/>", key: "k", model: AskClaudeModels.sonnet, tools: tools) { _ in }
+        let entries = await log.entries
+        let lines = entries.filter { $0.message.hasPrefix("Ask Claude tool list_folder:") && $0.message.contains("IDs/Visa ") }
+        try #require(!lines.isEmpty, "the tool's line was not logged")
+        #expect(!lines.contains { $0.message.contains(number) || $0.message.contains(String(number.suffix(4))) },
+                "\(lines.map(\.message))")
     }
 
     /// A rejected key: one HTTP line with Anthropic's own type and message, at WARN, a problem line

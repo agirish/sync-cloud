@@ -52,8 +52,13 @@ final class AskClaudeDock {
         didSet {
             guard isSuspended != oldValue else { return }
             columnView?.isPaused = isSuspended
+            // A turn later: this is set while SwiftUI updates the window, or as a sheet ends.
+            if !isSuspended { Task { @MainActor [weak self] in self?.onResumed() } }
         }
     }
+    /// The column took input again, the panel open or not: a sheet ended, or the window's busy
+    /// state did. A question waiting through it goes now.
+    var onResumed: @MainActor () -> Void = {}
 
     /// What closes the panel, for ⌘W with the keyboard in the column.
     private var closePanel: () -> Void = {}

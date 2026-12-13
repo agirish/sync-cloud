@@ -17,12 +17,18 @@ import Testing
         #expect(!saved.contains("38291647"), "\(saved)")
         #expect(kept.fileName == "Passport.pdf" && kept.whereInFile == "page 1" && kept.asked == "What is the number?",
                 "what the card says about the file stays")
+        #expect(kept.notKept == true)
+        #expect(passage.notKept == nil, "a card in the chat on screen is whole")
     }
 
     @Test func whatWentStays() throws {
-        let kept = try #require(passage.keptForDisk(textSent: false, answerSent: true, wholeSent: false))
+        var answered = passage
+        answered.answerSent = true
+        let kept = try #require(answered.keptForDisk(textSent: false, answerSent: true, wholeSent: false))
         #expect(kept.answer == passage.answer && kept.answerSent == true)
         #expect(kept.text.isEmpty && kept.whole == nil)
+        #expect(kept.wholeSent == nil, "a flag the card never set stays unset")
+        #expect(kept.notKept == true, "the card says what wasn't kept")
         #expect(passage.keptForDisk(textSent: true, answerSent: true, wholeSent: true) == nil, "all of it went: kept as it is")
     }
 
@@ -35,6 +41,7 @@ import Testing
         let kept = try #require(group.keptForDisk())
         #expect(kept.files[0] == passage, "the ticked file went whole")
         #expect(kept.files[1].text.isEmpty && kept.files[1].answer == nil && kept.files[1].whole == nil)
-        #expect(AskClaudeReadGroup(files: [passage]).keptForDisk()?.files.first?.answer == nil)
+        let untouched = try #require(AskClaudeReadGroup(files: [passage]).keptForDisk(), "nothing went: something is stripped")
+        #expect(untouched.files.first?.answer == nil && untouched.files.first?.notKept == true)
     }
 }
