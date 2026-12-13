@@ -45,6 +45,27 @@ public struct FileNode: Identifiable, Hashable, Codable, Sendable {
     /// `~/Documents` as a copy of itself. Consumers that display or navigate must not skip them.
     /// Optional so older JSON still decodes (nil = not a re-reach).
     public var isCoveredElsewhere: Bool?
+    /// True when the item carries macOS's hidden flag (`chflags hidden`, `UF_HIDDEN`): the Unix
+    /// folders at the top of the startup disk (`bin`, `usr`, `private`…), `~/Library`, Office's
+    /// `~$` lock files. Finder hides them as it hides a leading dot, so ``isHidden`` does too.
+    /// Read off the item itself, not a link's target: `/etc` and `/tmp` are flagged links.
+    /// Optional so older JSON still decodes (nil = not flagged).
+    public var hasHiddenFlag: Bool?
+
+    /// Hidden as Finder hides it: a leading dot, or the hidden flag. The Hidden Files switch
+    /// (⇧⌘.) shows both, as Finder's does.
+    public var isHidden: Bool { name.hasPrefix(".") || hasHiddenFlag == true }
+
+    /// Whether a directory entry is hidden as ``isHidden`` defines it, for lists that read the
+    /// disk themselves rather than a pane's tree. `linked` names the folders macOS links into the
+    /// entry's parent from outside (`PathBoundary.linkedFolders(atRoot:)`): iCloud Drive's
+    /// `Desktop` and `Documents` are flagged links, yet Finder and the panes list them.
+    public static func isHiddenEntry(_ url: URL, linked: [String: String] = [:]) -> Bool {
+        let name = url.lastPathComponent
+        if name.hasPrefix(".") { return true }
+        guard linked[name] == nil else { return false }
+        return (try? url.resourceValues(forKeys: [.isHiddenKey]))?.isHidden == true
+    }
 
     /// Initializes a new FileNode with optional metadata.
     public init(
@@ -58,7 +79,8 @@ public struct FileNode: Identifiable, Hashable, Codable, Sendable {
         kind: String? = nil,
         isUnexplored: Bool? = nil,
         isSymbolicLink: Bool? = nil,
-        isCoveredElsewhere: Bool? = nil
+        isCoveredElsewhere: Bool? = nil,
+        hasHiddenFlag: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -71,6 +93,7 @@ public struct FileNode: Identifiable, Hashable, Codable, Sendable {
         self.isUnexplored = isUnexplored
         self.isSymbolicLink = isSymbolicLink
         self.isCoveredElsewhere = isCoveredElsewhere
+        self.hasHiddenFlag = hasHiddenFlag
     }
 
     /// True when this directory is a package: a `.pages`, `.key`, `.app` or `.photoslibrary` that

@@ -3342,7 +3342,12 @@ public class FileSyncManager: ObservableObject {
 
         var filteredDifferences = rawDifferences
         if !showHidden {
-            filteredDifferences = filteredDifferences.filter { !isHiddenPath($0.relativePath) }
+            // A difference carries paths, not flags, so a flagged folder is found in the trees the
+            // panes list: otherwise `/usr` would leave the pane yet stay in the differences.
+            let flagged = flaggedHiddenPaths(in: rawLeftTree).union(flaggedHiddenPaths(in: rawRightTree))
+            filteredDifferences = filteredDifferences.filter {
+                !isHiddenPath($0.relativePath) && !isUnderFlaggedPath($0.relativePath, flagged: flagged)
+            }
         }
         if !ignoredPaths.isEmpty {
             filteredDifferences = filteredDifferences.filter { diff in
@@ -3452,12 +3457,13 @@ public class FileSyncManager: ObservableObject {
                               + "ordered by the previous sort until its next reload")
     }
 
-    /// Recursively filters a tree removing nodes whose names start with a period if `showHidden` is false.
+    /// Recursively filters a tree, removing hidden nodes (``FileNode/isHidden``: a leading dot or
+    /// the hidden flag) when `showHidden` is false.
     nonisolated static func filterTree(_ nodes: [FileNode], showHidden: Bool) -> [FileNode] {
         if showHidden { return nodes }
         var filtered: [FileNode] = []
         for node in nodes {
-            if node.name.hasPrefix(".") { continue }
+            if node.isHidden { continue }
             
             var newNode = node
             if let children = node.children {
@@ -3468,6 +3474,34 @@ public class FileSyncManager: ObservableObject {
         return filtered
     }
     
+    /// The pane-relative paths (`FileDifference.relativePath`'s form, `a/b`) of the nodes carrying
+    /// the hidden flag. A flagged folder's subtree isn't walked: everything below it is hidden
+    /// with it. Empty for nearly every tree, which keeps the difference filter's check free.
+    nonisolated static func flaggedHiddenPaths(in nodes: [FileNode], under prefix: String = "") -> Set<String> {
+        var paths: Set<String> = []
+        for node in nodes {
+            // The path is built only for a flagged node or a folder to descend: one String per
+            // folder, never one per file, since this runs on every filter pass.
+            if node.hasHiddenFlag == true {
+                paths.insert(prefix.isEmpty ? node.name : prefix + "/" + node.name)
+            } else if let children = node.children, !children.isEmpty {
+                paths.formUnion(flaggedHiddenPaths(in: children, under: prefix.isEmpty ? node.name : prefix + "/" + node.name))
+            }
+        }
+        return paths
+    }
+
+    /// Whether `relativePath`, or a folder above it, is in `flagged` (``flaggedHiddenPaths(in:under:)``).
+    nonisolated static func isUnderFlaggedPath(_ relativePath: String, flagged: Set<String>) -> Bool {
+        guard !flagged.isEmpty else { return false }
+        var prefix = ""
+        for component in relativePath.split(separator: "/", omittingEmptySubsequences: true) {
+            prefix = prefix.isEmpty ? String(component) : prefix + "/" + component
+            if flagged.contains(prefix) { return true }
+        }
+        return false
+    }
+
     /// Stats one destination off the main actor: on network/cloud volumes a synchronous
     /// fileExists can block the UI for seconds. Used by the collision flows, whose prompts
     /// stay on the MainActor.

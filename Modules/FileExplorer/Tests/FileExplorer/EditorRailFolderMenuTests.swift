@@ -63,6 +63,28 @@ import Sync
                                   isCloudOnly: nothingIsCloudOnly).folders == [".git", "Visible"])
     }
 
+    /// The hidden flag hides as a leading dot does, for the folder menu and the rows alike: Office's
+    /// `~$` lock file and a flagged folder, as Finder hides them. Mutation: going back to the dot
+    /// rule alone lists both.
+    @Test func flaggedEntriesFollowTheHiddenPreferenceToo() throws {
+        let root = try scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try folder("Visible", in: root)
+        try folder("Library", in: root)
+        try file("notes.md", in: root)
+        try file("~$notes.md", in: root)
+        for name in ["Library", "~$notes.md"] {
+            try #require(lchflags(root.appendingPathComponent(name).path, UInt32(UF_HIDDEN)) == 0)
+        }
+
+        let hidden = EditorRail.survey(in: root.path, showsHidden: false, isCloudOnly: nothingIsCloudOnly)
+        #expect(hidden.rows.map(\.name) == ["notes.md"])
+        #expect(hidden.folders == ["Visible"])
+        let shown = EditorRail.survey(in: root.path, showsHidden: true, isCloudOnly: nothingIsCloudOnly)
+        #expect(Set(shown.rows.map(\.name)) == ["notes.md", "~$notes.md"])
+        #expect(shown.folders == ["Library", "Visible"])
+    }
+
     /// A link that leads to a folder is a folder, as the pane lists it, following the link: out of
     /// the folder (iCloud Drive's `Documents` is a link to `~/Documents`) and to a sibling. A link to
     /// a file, a dangling link and a hidden link to a folder are not offered. Asked of both exits.

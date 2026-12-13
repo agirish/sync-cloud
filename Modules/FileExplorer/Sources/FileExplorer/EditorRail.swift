@@ -134,14 +134,18 @@ public enum EditorRail {
         // there are no other files.
         guard !folder.isEmpty else { return Survey(rows: [], otherFileCount: nil) }
         let listing = fileManager.listing(of: URL(fileURLWithPath: folder),
-                                          includingPropertiesForKeys: [.isSymbolicLinkKey])
+                                          includingPropertiesForKeys: [.isSymbolicLinkKey, .isHiddenKey])
         guard listing.outcome != .unreadable else { return Survey(rows: [], otherFileCount: nil) }
-        let names = listing.urls.map(\.lastPathComponent)
+        // The pane's rule for hidden (`FileNode.isHidden`: a leading dot or the hidden flag), so the
+        // rail and its menu offer what the pane lists. iCloud Drive's linked `Desktop` and
+        // `Documents` are flagged links the pane lists all the same.
+        let linked = PathBoundary.linkedFolders(atRoot: folder)
+        let visible = listing.urls.filter { showsHidden || !FileNode.isHiddenEntry($0, linked: linked) }
+        let names = visible.map(\.lastPathComponent)
         let symbolicLinks = listing.symbolicLinkPaths ?? []
-        // The pane's own rule for hidden (a leading dot), so the menu offers what the pane lists.
-        // Asked first, so a hidden link is never followed for a menu that won't show it.
-        let folders = listing.urls
-            .filter { showsHidden || !$0.lastPathComponent.hasPrefix(".") }
+        // Hidden entries are already gone, so a hidden link is never followed for a menu that
+        // won't show it.
+        let folders = visible
             .filter { url in
                 if url.hasDirectoryPath { return true }
                 // The walk's rule for a link (`stat(at:)` in the pane's scan): followed, a folder
@@ -155,7 +159,6 @@ public enum EditorRail {
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         var rows: [EditorRailEntry] = []
         for name in names {
-            guard showsHidden || !name.hasPrefix(".") else { continue }
             let kind: EditorRailEntry.Kind
             switch PairContentKind.classify(path: name) {
             case .text: kind = .text
@@ -185,7 +188,6 @@ public enum EditorRail {
 
         var others = 0
         for name in names {
-            guard showsHidden || !name.hasPrefix(".") else { continue }
             // Any text or PDF file would have been a row and this pass wouldn't run, so the
             // directory check is the only question left.
             let path = (folder as NSString).appendingPathComponent(name)

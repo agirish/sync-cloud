@@ -96,6 +96,11 @@ Requires **macOS 26**, unchanged from v7.2.
 
 ### Around the app
 
+- **Macintosh HD looks as it does in Finder.** With Hidden Files off, items macOS marks hidden
+  leave the panes as names starting with a dot already did: `bin`, `usr`, `private` and the other
+  Unix folders at the top of the disk, `~/Library`, and Word's `~$` lock files. Hidden Files (⇧⌘.)
+  shows them all again. Compare's differences, the folder list in Edit and the folder menu on the
+  path follow the same switch.
 - **Cloud-only folders under load.** On a busy Mac, a scan could give up on a cloud-only folder
   that answered at once, and enough folders whose provider never answers could stall every later
   read for good. Each folder's listing now has a thread of its own.

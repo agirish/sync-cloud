@@ -860,9 +860,9 @@ enum FolderJump {
     /// read error. Sorted in the file panes' localized-standard order. `nonisolated` and pure so it
     /// runs off the main thread; a large cloud directory would otherwise stall the menu.
     ///
-    /// Hidden folders follow the pane's own rule, a leading dot, not `.skipsHiddenFiles`: that flag
-    /// also drops `UF_HIDDEN` folders, which the pane lists, and iCloud Drive's `Desktop` and
-    /// `Documents` are exactly that (hidden links, `PathBoundary.LinkedFolders`).
+    /// Hidden folders follow the pane's own rule (`FileNode.isHidden`: a leading dot or the
+    /// `UF_HIDDEN` flag), not `.skipsHiddenFiles`: that would also drop iCloud Drive's `Desktop`
+    /// and `Documents`, flagged links the pane lists (`PathBoundary.LinkedFolders`).
     ///
     /// The parent is composed through `PathBoundary.join`, which expands a tilde root and resolves a
     /// first component naming a linked folder: `contentsOfDirectory(at:)` returns nothing for a
@@ -878,7 +878,7 @@ enum FolderJump {
         do {
             entries = try fileManager.contentsOfDirectory(
                 at: URL(fileURLWithPath: parentAbsolute),
-                includingPropertiesForKeys: [.isDirectoryKey],
+                includingPropertiesForKeys: [.isDirectoryKey, .isHiddenKey],
                 options: [])
         } catch {
             // A permission or IO failure shouldn't read silently as "no other folders".
@@ -903,7 +903,7 @@ enum FolderJump {
             let name = url.lastPathComponent
             guard linked[name] != nil
                     || (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else { return nil }
-            guard name != currentName, showHidden || !name.hasPrefix(".") else { return nil }
+            guard name != currentName, showHidden || !FileNode.isHiddenEntry(url, linked: linked) else { return nil }
             let relative = parentRelative.isEmpty ? name : parentRelative + "/" + name
             return JumpLocation(relativePath: relative, name: name)
         }

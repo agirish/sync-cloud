@@ -16997,3 +16997,10 @@ has Open With, Duplicate, Compress or Share, so there is nothing to carry.
 the Vault's folders, a saved chat keeps nothing a card didn't share, a waiting question, Apply, a
 preview and VoiceOver hold while the Vault is open, and Refresh follows a document Discover More
 found again. No maintenance line has Ask Claude or the Vault.
+
+## Hidden Files covers the hidden flag, as Finder does — main only, not owed
+
+2026-12-13. A new behaviour, not a fix: with Hidden Files off, items carrying macOS's hidden flag
+(`bin`, `usr`, `private` at the top of the startup disk, `~/Library`, Office's `~$` lock files)
+leave the panes, Compare's differences, the Edit rail and the folder-jump menu, as a leading dot
+already did. Every line hides dot names only and is unchanged by direction.

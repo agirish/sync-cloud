@@ -209,6 +209,24 @@ import Sync
         #expect(inside.map(\.relativePath) == ["Documents/Legal"])
     }
 
+    /// The pane's rule for hidden covers the `UF_HIDDEN` flag as well as a leading dot, as Finder
+    /// hides `usr` at the top of the startup disk: neither is offered until Hidden Files is on.
+    /// Mutation: going back to the dot rule alone offers `usr`.
+    @Test func aFlaggedSiblingIsHiddenUntilHiddenFilesIsOn() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("fj-flag-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: root) }
+        for name in ["Users", "usr", ".git", "Applications"] {
+            try fm.createDirectory(at: root.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        try #require(lchflags(root.appendingPathComponent("usr").path, UInt32(UF_HIDDEN)) == 0)
+
+        #expect(FolderJump.siblings(rootPath: root.path, relativePath: "Applications", links: [:]).map(\.name)
+                == ["Users"])
+        #expect(FolderJump.siblings(rootPath: root.path, relativePath: "Applications", showHidden: true,
+                                    links: [:]).map(\.name) == [".git", "Users", "usr"])
+    }
+
     @Test func siblingsEmptyAtRootAndOnMissingParent() {
         #expect(FolderJump.siblings(rootPath: "/anything", relativePath: "").isEmpty)
         #expect(FolderJump.siblings(rootPath: "/no/such/root", relativePath: "Docs/Sub").isEmpty)

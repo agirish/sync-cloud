@@ -1165,7 +1165,8 @@ extension FileSyncManager {
                     }
                     let includeTags = sortOption == .tags
                     self.includeTags = includeTags
-                    var keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey, .typeIdentifierKey]
+                    // `.isHiddenKey` stays on the item, never the target: a flagged link (`/etc`) is hidden.
+                    var keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .isHiddenKey, .contentModificationDateKey, .fileSizeKey, .typeIdentifierKey]
                     var targetKeys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey, .typeIdentifierKey]
                     if includeTags {
                         keys.append(.tagNamesKey)
@@ -1352,6 +1353,8 @@ extension FileSyncManager {
                     var tags: [String]?
                     var kind: String?
                     var isSymlink = false
+                    /// The hidden flag (`FileNode.hasHiddenFlag`); nil when unflagged.
+                    var hasHiddenFlag: Bool?
                 }
 
                 func stat(at fullURL: URL) -> ItemStat? {
@@ -1365,6 +1368,8 @@ extension FileSyncManager {
                         s.fileSize = rv.fileSize
                         s.tags = includeTags ? rv.tagNames : nil
                         s.kind = rv.typeIdentifier
+                        // A dot name reads hidden too; only the flag is news to `isHidden`.
+                        if rv.isHidden == true, !fullURL.lastPathComponent.hasPrefix(".") { s.hasHiddenFlag = true }
                         if rv.isSymbolicLink == true {
                             s.isSymlink = true
                             // resourceValues reports on the link itself, not its target. Resolve via
@@ -1400,18 +1405,18 @@ extension FileSyncManager {
                 // on that function for why, and for why `name` deliberately does NOT.
 
                 func leafNode(_ fullURL: URL, _ s: ItemStat) -> FileNode {
-                    FileNode(id: FileSyncManager.nativePath(fullURL), name: fullURL.lastPathComponent, isDirectory: false, children: nil, modificationDate: s.modificationDate, fileSize: s.fileSize, tags: s.tags, kind: s.kind, isSymbolicLink: s.isSymlink)
+                    FileNode(id: FileSyncManager.nativePath(fullURL), name: fullURL.lastPathComponent, isDirectory: false, children: nil, modificationDate: s.modificationDate, fileSize: s.fileSize, tags: s.tags, kind: s.kind, isSymbolicLink: s.isSymlink, hasHiddenFlag: s.hasHiddenFlag)
                 }
 
                 /// A directory reported but not walked into (shallow-pass cap, cycle guard, or
                 /// hard depth cap). `isUnexplored` keeps cache consumers from mistaking the
                 /// artificial empty children for a genuinely empty (authoritative) deep tree.
                 func cappedNode(_ fullURL: URL, _ s: ItemStat) -> FileNode {
-                    FileNode(id: FileSyncManager.nativePath(fullURL), name: fullURL.lastPathComponent, isDirectory: true, children: [], modificationDate: s.modificationDate, fileSize: s.fileSize, tags: s.tags, kind: s.kind, isUnexplored: true, isSymbolicLink: s.isSymlink)
+                    FileNode(id: FileSyncManager.nativePath(fullURL), name: fullURL.lastPathComponent, isDirectory: true, children: [], modificationDate: s.modificationDate, fileSize: s.fileSize, tags: s.tags, kind: s.kind, isUnexplored: true, isSymbolicLink: s.isSymlink, hasHiddenFlag: s.hasHiddenFlag)
                 }
 
                 func folderNode(_ fullURL: URL, _ s: ItemStat, children: [FileNode]) -> FileNode {
-                    FileNode(id: FileSyncManager.nativePath(fullURL), name: fullURL.lastPathComponent, isDirectory: true, children: children, modificationDate: s.modificationDate, fileSize: s.fileSize, tags: s.tags, kind: s.kind, isSymbolicLink: s.isSymlink)
+                    FileNode(id: FileSyncManager.nativePath(fullURL), name: fullURL.lastPathComponent, isDirectory: true, children: children, modificationDate: s.modificationDate, fileSize: s.fileSize, tags: s.tags, kind: s.kind, isSymbolicLink: s.isSymlink, hasHiddenFlag: s.hasHiddenFlag)
                 }
 
                 /// The one node builder for every regime — fanned-out and sequential, real
