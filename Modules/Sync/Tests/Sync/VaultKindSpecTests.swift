@@ -145,6 +145,56 @@ import Testing
         #expect(VaultReading.policyTerm("", form: "Policy number") == nil)
     }
 
+    /// An account's own life (VD3): its newest paper ends it (SS), a policy's term runs out (SQ),
+    /// it falls silent for eighteen months, or a household's next account from the same issuer
+    /// takes its place (SR). A pin wins over all of it.
+    @Test func anAccountEndsByItsLastPaperItsTermOrSilence() {
+        let now = VaultReading.calendarDate(year: 2026, month: 3, day: 1)!
+        func item(_ category: VaultCategory, _ value: String, _ paths: [String], issuer: String? = "Acme",
+                  until: Date? = nil, pin: VaultPin? = nil) -> VaultStandingInput {
+            var facts = VaultReadFacts(category: category, form: "Account number", validUntil: until,
+                                       details: issuer.map { [VaultDetail("Issued by", .text($0))] } ?? [])
+            for path in paths { facts.add(VaultSource(path: path, role: "Account paper", rank: 1)) }
+            return VaultStandingInput(id: UUID(), value: value, category: category, facts: facts, pin: pin)
+        }
+        let silent = item(.utilities, "1001", ["/D/Home/Utilities/Acme/2023/Bill.pdf"])
+        let heard = item(.utilities, "1002", ["/D/Home/Utilities/Beta/2023/Bill.pdf", "/D/Home/Utilities/Beta/2025/Bill.pdf"], issuer: "Beta")
+        let cancelled = item(.insurance, "1003", ["/D/Vehicles/Insurance/2025/Acme ID Card - Jun 2025-Dec 2025.pdf",
+                                                  "/D/Vehicles/Insurance/2025/Acme Cancellation - Dec 2025.pdf"], issuer: "Gamma")
+        let reinstated = item(.insurance, "1004", ["/D/Vehicles/Insurance/2025/Acme Cancellation - Jun 2025.pdf",
+                                                   "/D/Vehicles/Insurance/2025/Acme ID Card - Dec 2025.pdf"], issuer: "Delta")
+        let sold = item(.vehicles, "1005", ["/D/Vehicles/Honda/Pilot/Registration 2025.pdf", "/D/Vehicles/Honda/Pilot/Sold/Bill.pdf"],
+                        issuer: "Pilot")
+        let bought = item(.vehicles, "1006", ["/D/Vehicles/Tesla/Bill of Sale - Jan 2026.pdf"], issuer: "Tesla")
+        let ended = item(.insurance, "1007", ["/D/Home/Insurance/2025/Hearth Policy - Jan 2025-Jan 2026.pdf"],
+                         issuer: "Hearth", until: VaultReading.calendarDate(year: 2026, month: 1, day: 31))
+        let inForce = item(.insurance, "1008", ["/D/Home/Insurance/2026/Home Policy - Jan 2026-Jan 2027.pdf"],
+                           issuer: "Home Co", until: VaultReading.calendarDate(year: 2027, month: 1, day: 31))
+        let old = item(.utilities, "1009", ["/D/Home/Utilities/Wire/2024/Bill.pdf", "/D/Home/Utilities/Wire/Jul 2025 Bill.pdf"],
+                       issuer: "Wire")
+        let next = item(.utilities, "1010", ["/D/Home/Utilities/Wire/Sep 2025 Bill.pdf", "/D/Home/Utilities/Wire/Feb 2026 Bill.pdf"],
+                        issuer: "Wire")
+        let pinned = item(.utilities, "1011", ["/D/Home/Utilities/Acme/2022/Bill.pdf"], pin: .current)
+        let all = [silent, heard, cancelled, reinstated, sold, bought, ended, inForce, old, next, pinned]
+        let out = VaultStandings.compute(all, now: now)
+        #expect(out[silent.id]?.tab == .archive && out[silent.id]?.reason == "No paper since Dec 2023")
+        #expect(out[heard.id]?.tab == .current)
+        #expect(out[cancelled.id]?.tab == .archive && out[cancelled.id]?.reason == "Canceled · Dec 2025")
+        #expect(out[reinstated.id]?.tab == .current, "a paper after the cancellation: in force again")
+        #expect(out[sold.id]?.tab == .archive && out[sold.id]?.reason == "Sold")
+        #expect(out[bought.id]?.tab == .current, "a bill of sale begins a car as often as it ends one")
+        #expect(out[ended.id]?.tab == .archive && out[ended.id]?.reason == "Ended Jan 2026")
+        #expect(out[inForce.id]?.tab == .current)
+        #expect(out[old.id]?.tab == .archive && out[old.id]?.reason == "Replaced by a newer one")
+        #expect(out[next.id]?.tab == .current)
+        #expect(out[pinned.id]?.tab == .current)
+
+        #expect(VaultStandings.endWord("/D/Home/Mortgage/Payoff Letter.pdf") == "Paid off")
+        #expect(VaultStandings.endWord("/D/Home/Utilities/Acme/Account Closed.pdf") == "Closed")
+        #expect(VaultStandings.endWord("/D/Vehicles/Tesla/Transfer of Title.pdf") == nil)
+        #expect(VaultStandings.endWord("/D/Home/Insurance/How to cancel.pdf") == nil)
+    }
+
     @Test func onlyAnAccountsKindCanChange() {
         let accounts: [VaultCategory] = [.health, .utilities, .loans, .insurance, .vehicles, .other]
         #expect(VaultKinds.changeable == accounts)

@@ -163,11 +163,13 @@ import Testing
         VaultReadFolders.add(Self.root, in: rig.defaults)
         let model = rig.model()
         await model.opened()
-        // Dated two years apart, so one would be the other's older copy were they one plan's.
+        // Dated years apart, so one would be the other's older copy were they one plan's; filed
+        // this year, as a plan in use is, for none to fall silent (SR).
+        let year = Calendar.current.component(.year, from: Date())
         await model.readDocuments(with: PlannedDocuments(pages: [
-            Self.root + "/Health/Dental/2024/card.pdf": ["Member Name: ANNA ERIKSSON", "Member ID: XZB123456789"],
-            Self.root + "/Health/Vision/2022/card.pdf": ["Member Name: ANNA ERIKSSON", "Member ID: VSP99887766"],
-            Self.root + "/Health/Vision/2025/card.pdf": ["Member Name: ANNA ERIKSSON", "Member ID: VSP11223344"],
+            Self.root + "/Health/Dental/\(year)/card.pdf": ["Member Name: ANNA ERIKSSON", "Member ID: XZB123456789"],
+            Self.root + "/Health/Vision/\(year - 3)/card.pdf": ["Member Name: ANNA ERIKSSON", "Member ID: VSP99887766"],
+            Self.root + "/Health/Vision/\(year)/card.pdf": ["Member Name: ANNA ERIKSSON", "Member ID: VSP11223344"],
         ]))
         let current = Set(model.rows.filter { $0.standing.tab == .current }.map(\.value))
         #expect(current == ["XZB123456789", "VSP11223344"],

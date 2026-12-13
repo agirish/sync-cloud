@@ -610,7 +610,94 @@ public enum VaultStandings {
                   let who = holder(index), ssnHolders.contains(who) else { continue }
             out[item.id] = VaultStanding(tab: .archive, reason: "Replaced by an SSN")
         }
+
+        // An account's own life (VD3), for one still current that the user has not pinned: ended
+        // by its last paper (a cancellation, a sale, a payoff), by its term (a policy), or by
+        // falling silent; and a household's account replaced by the same issuer's next.
+        var households: [String: [Int]] = [:]
+        for index in read.indices {
+            let (item, facts) = read[index]
+            guard facts.category.spec.isAccount, item.pin == nil, out[item.id]?.tab == .current else { continue }
+            if let ended = Self.ended(facts, now: now) {
+                out[item.id] = VaultStanding(tab: .archive, reason: ended)
+            } else if holder(index) == nil {
+                let issuer = facts.details.first { $0.label == "Issued by" }.map { VaultReading.normalized($0.drawn(shown: true)) }
+                if let issuer, !issuer.isEmpty {
+                    households["\(item.card ?? facts.category.rawValue)|\(facts.form ?? "")|\(issuer)", default: []].append(index)
+                }
+            }
+        }
+        for indices in households.values where indices.count > 1 {
+            for index in indices {
+                let (item, facts) = read[index]
+                guard let last = Self.papers(facts).last else { continue }
+                // Its papers stop before another's start: that one took its place.
+                let replaced = indices.contains { other in
+                    other != index && (Self.papers(read[other].1).first.map { last < $0 } ?? false)
+                }
+                if replaced { out[item.id] = VaultStanding(tab: .archive, reason: "Replaced by a newer one") }
+            }
+        }
         return out
+    }
+
+    /// How long an account may go with no paper before it goes to Archive (SR).
+    static let silentMonths = 18
+
+    /// Why an account still current has ended, or nil: its newest paper says it was canceled,
+    /// sold, paid off, transferred or closed (SS), a policy's newest term has run out (SQ), or no
+    /// paper has come for ``silentMonths`` (SR).
+    static func ended(_ facts: VaultReadFacts, now: Date) -> String? {
+        let dated = facts.sources.compactMap { source in paperDate(source.path).map { (source.path, $0) } }
+        if let newest = dated.map(\.1).max(),
+           let word = dated.filter({ $0.1 == newest }).compactMap({ endWord($0.0) }).first {
+            return word + " · " + VaultReading.monthYear(newest)
+        }
+        // Filed in a Sold folder with no date: sold, though when is not known.
+        if facts.sources.contains(where: { paperDate($0.path) == nil && endWord($0.path) == "Sold" }) { return "Sold" }
+        if facts.category == .insurance, VaultReading.hasRunOut(facts.validUntil, now: now) {
+            return facts.category.spec.endedWord + VaultReading.monthYear(facts.validUntil)
+        }
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC") ?? .current
+        if let last = dated.map(\.1).max(), let silent = utc.date(byAdding: .month, value: -silentMonths, to: now),
+           last < silent {
+            return "No paper since " + VaultReading.monthYear(last)
+        }
+        return nil
+    }
+
+    /// An account's papers' dates, oldest first.
+    static func papers(_ facts: VaultReadFacts) -> [Date] {
+        facts.sources.compactMap { paperDate($0.path) }.sorted()
+    }
+
+    /// A paper's date: its name's, else the last day of the year folder it is filed under, the
+    /// latest it can be.
+    static func paperDate(_ path: String) -> Date? {
+        if let named = VaultReading.fileDate(path) { return named }
+        return (path as NSString).deletingLastPathComponent.split(separator: "/").reversed()
+            .compactMap { Int($0) }.first { (1990...2100).contains($0) }
+            .flatMap { VaultReading.calendarDate(year: $0, month: 12, day: 31) }
+    }
+
+    /// What a paper's name or folder says ended its account: "Tesla Insurance Cancellation - Dec
+    /// 2026.pdf", "Payoff Letter.pdf", a Sold or Sale folder. Not a bill of sale or a transfer
+    /// in a name, which as often begin one.
+    static func endWord(_ path: String) -> String? {
+        let name = VaultReading.letterWords(((path as NSString).lastPathComponent as NSString).deletingPathExtension)
+        let folder = VaultReading.letterWords(((path as NSString).deletingLastPathComponent as NSString).lastPathComponent)
+        if folder == ["sold"] || folder == ["sale"] || name.contains("sold") { return "Sold" }
+        // "Cancellation", or canceled spelled either way; never "cancel" alone ("How to cancel").
+        if name.contains(where: { $0.hasPrefix("cancel") && $0 != "cancel" && $0 != "cancels" }) { return "Canceled" }
+        let ends: [(Set<String>, String)] = [
+            (["payoff"], "Paid off"),
+            (["transferred"], "Transferred"),
+            (["closure", "closed"], "Closed"),
+            (["termination", "terminated"], "Ended"),
+        ]
+        if name.joined(separator: " ").contains("paid off") { return "Paid off" }
+        return ends.first { !$0.0.isDisjoint(with: name) }?.1
     }
 }
 
