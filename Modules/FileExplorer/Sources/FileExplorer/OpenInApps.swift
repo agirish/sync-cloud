@@ -1,6 +1,6 @@
 import AppKit
-import SwiftUI
 import Events
+import SwiftUI
 import Sync
 import UniformTypeIdentifiers
 
@@ -168,15 +168,16 @@ public struct FileOpener {
         let urls = paths.map { URL(fileURLWithPath: $0) }
         if let app {
             guard isSelf(app) else { open(urls, inApp: app, onFailure: onFailure); return }
-            if paths.count == 1, opensInEdit(paths[0]) { openInEditor(paths[0]); return }
+            if paths.count == 1, opensInEdit(paths[0]) { log("Open With: in Edit", paths); openInEditor(paths[0]); return }
             open(urls, inApp: ownBundleURL, onFailure: onFailure)
             return
         }
         if paths.count == 1, let url = urls.first, let app = defaultApp(url), isSelf(app), opensInEdit(paths[0]) {
+            log("Open: in Edit", paths)
             openInEditor(paths[0])
             return
         }
-        Logger.shared.info("User opened \(urls.count) item(s) in their default apps")
+        log("User opened, each in its default app", paths)
         let refused = urls.filter { !openInDefaultApp($0) }
         guard !refused.isEmpty else { return }
         for url in refused {
@@ -187,7 +188,7 @@ public struct FileOpener {
 
     private func open(_ urls: [URL], inApp app: URL, onFailure: @escaping @MainActor (String) -> Void) {
         let appName = app.deletingPathExtension().lastPathComponent
-        Logger.shared.info("User opened \(urls.count) item(s) with \(appName)")
+        log("User opened with \(appName)", urls.map(\.path))
         openWithApp(urls, app) { reason in
             guard let reason else { return }
             Logger.shared.warning("Open With: \(appName) couldn’t open \(urls.map(\.path).joined(separator: ", ")): \(reason)")
@@ -201,6 +202,11 @@ public struct FileOpener {
         let what = names.count == 1 ? "“\(names[0])”"
             : names.count == total ? "\(total) items" : "\(names.count) of \(total) items"
         return "Couldn’t open \(what)" + (app.map { " in \($0)" } ?? "") + ". The reason is in ~/sync-cloud.log."
+    }
+
+    /// One INFO line per way out, naming every file: Launch Services keeps no record of the command.
+    private func log(_ how: String, _ paths: [String]) {
+        for line in LogNames.lines("\(how), \(paths.count) item(s)", paths) { Logger.shared.info(line) }
     }
 
     /// Other…: any app, picked from /Applications.

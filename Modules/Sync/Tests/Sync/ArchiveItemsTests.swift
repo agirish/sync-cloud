@@ -388,4 +388,31 @@ import Testing
         #expect(entryExists(folder), "an undo never trashes work done in what it made")
         #expect(m.banner?.message.contains("was changed since") == true, "banner: \(String(describing: m.banner?.message))")
     }
+
+    /// A Trash that refuses for a reason other than having none (a busy item) is no reason to
+    /// destroy anything: the zip stays for a retry, and no permanent delete is offered.
+    @Test func aBusyTrashLeavesTheZipAndAsksNothing() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "archive-busy")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = root.appendingPathComponent("a.txt")
+        try writeText("a", a)
+        let m = manager()
+        defer { removeHistoryStoreFiles(m.syncHistoryStore) }
+        var asked = false
+        m.permanentDeleteConfirmer = { _ in asked = true; return true }
+
+        let zip = URL(fileURLWithPath: try #require(await m.compressItems([Self.node(a)], fileManager: BusyTrash())))
+        m.undoManager?.undo()
+        await waitUntil("the undo drains") { m.banner != nil && m.activeFileOperationsCount == 0 }
+        #expect(entryExists(zip), "a busy Trash leaves the zip for a retry")
+        #expect(!asked, "no permanent delete is offered for a Trash that is only busy")
+    }
+}
+
+/// A Trash that refuses every item as busy (EBUSY), as a provider mid-upload can.
+private final class BusyTrash: FileManager, @unchecked Sendable {
+    override func trashItem(at url: URL, resultingItemURL: AutoreleasingUnsafeMutablePointer<NSURL?>?) throws {
+        throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError,
+                      userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(EBUSY))])
+    }
 }

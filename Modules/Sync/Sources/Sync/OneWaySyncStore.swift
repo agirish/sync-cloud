@@ -16,6 +16,7 @@ import IOKit
 /// | `exclusions.json` | files you stopped syncing, apart from the record so a new first run keeps them |
 /// | `outside.json` | iCloud's files in unsynced and shared folders at the last pass, by ID: where a file moved in came from |
 /// | `notices.json` | the rows above Activity ▸ Events (`OneWaySyncNoticeStore`) |
+/// | `changes.json` | what changed in the synced folders since the last completed Sync Now |
 /// | `History/` | one entry per sync that changed or held something (`OneWaySyncHistoryStore`) |
 /// | `sync.lock` | held by the one process that syncs (`OneWaySyncProcessLock`) |
 ///

@@ -133,7 +133,7 @@ extension FileSyncManager {
         on target: FileSyncManager
     ) async {
         let name = destination.lastPathComponent
-        let logMessage = "Undo (\(actionName)): FAILED to permanently delete \"\(name)\" at \(destination.path) — the item remains on disk (\(error.localizedDescription))"
+        let logMessage = "Undo (\(actionName)): FAILED to permanently delete \"\(name)\" at \(destination.path) — the item remains on disk (\(LogError.describe(error)))"
         await reportUndoItem(.error, logMessage, kind: "couldn’t be deleted permanently", item: destination,
                              banner: "Undo couldn’t remove “\(name)” — it is still on disk", run: run, on: target)
     }
@@ -807,6 +807,9 @@ extension FileSyncManager {
                         var vanished = 0
                         // Copies the Trash refused that the user chose not to delete permanently.
                         var declined = 0
+                        // Copies deleted outright, named after the loop: inside `run`'s cap they'd crowd out the
+                        // failures, the only lines that carry a cause.
+                        var permanentlyDeleted: [String] = []
                         var undoneCopies: [(source: URL, destination: URL)] = []
                         /// Each undone copy with what this undo left at its destination, read after
                         /// every restore, since that is what the redo will find.
@@ -1010,6 +1013,9 @@ extension FileSyncManager {
                                 removed += 1
                                 markHandled(item.destination)
                                 undoneCopies.append(undone(item))
+                                // Unrecoverable, so on record by name, as every permanent delete is;
+                                // the copy's original is untouched, so INFO.
+                                permanentlyDeleted.append(item.destination.path)
                                 switch await FileSyncManager.restoreOverwrittenBackup(item.overwritten, verdict: itemBackupVerdict, to: item.destination, actionName: actionName, fileManager: fm, run: run, on: target) {
                                 case .restored: restored += 1
                                 case .failed: restoreFailures += 1
@@ -1019,6 +1025,9 @@ extension FileSyncManager {
                         }
 
                         await redoParamResolver.resolve(redoParams())
+                        for line in LogNames.lines("Undo (\(actionName)): permanently deleted, as the Trash couldn’t take them", permanentlyDeleted) {
+                            logger.info(line)
+                        }
                         logger.info("Undo (\(actionName)): removed \(removed) of \(items.count) copied item(s), \(vanished) already gone, \(duplicateRegistrations) duplicate registration(s) skipped, restored \(restored) overwritten original(s), \(restoreFailures) restore failure(s), \(leftInPlace) left in place (changed or busy)"
                                     + (declined > 0 ? ", \(declined) kept (permanent delete declined)" : "")
                                     + run.summaryNote)
@@ -1101,7 +1110,8 @@ extension FileSyncManager {
     /// that need an order arrange it themselves: `normalizeNames` registers shallowest-first, so ⌘Z
     /// restores a parent before its children, and the multi-select move registers last item first,
     /// since a later item can write into an earlier one. A renumbering cascade (`03→04`, `02→03`)
-    /// chains, but its undo refuses each link as occupied, so no link reaches the redo params.
+    /// chains; the rename pass and filing register it through `undoOrder`, last move first, so
+    /// each link's old name is free by its turn.
     func registerMoveUndo(stateResolver: AsyncValueResolver<[MoveUndoItemState]>, actionName: String, fileManager fm: FileManaging = FileManager.default) {
         invalidateUndoableBanner()
         undoManager?.registerUndo(withTarget: self) { target in
@@ -1468,6 +1478,7 @@ extension FileSyncManager {
                 }
                 do {
                     try fm.trashItem(at: url, resultingItemURL: nil)
+                    logger.info("Undo (New Folder): moved the empty folder \(url.path) to the Trash")
                 } catch {
                     // Anything but a volume with no Trash stays retryable, as in deleteItems and
                     // the copy-undo: a permanent-delete prompt could destroy a folder a retry
@@ -1476,8 +1487,9 @@ extension FileSyncManager {
                         await FileSyncManager.reportUndoTransientTrashFailure(of: url, actionName: "New Folder", error: error, run: run, on: target)
                         return
                     }
-                    // The folder was created empty, but the user may have filled it since —
-                    // permanent removal gets the same confirmation as everywhere else.
+                    // Empty when checked above, but the prompt may be up a while and nothing
+                    // re-checks after it, so a permanent removal gets the same confirmation as
+                    // everywhere else.
                     let confirmed = await MainActor.run { confirmPermanentDelete([url.path]) }
                     if confirmed {
                         // Report the outcome either way: a failure after the user confirmed would
@@ -1513,6 +1525,7 @@ extension FileSyncManager {
             Task { await target.enqueueFileOperation(slot: slot) {
                 do {
                     try fm.createDirectory(at: url, withIntermediateDirectories: true)
+                    Logger.shared.info("Redo (New Folder): made \(url.path) again")
                 } catch {
                     // The paired undo registered above skips when no directory exists at `url`,
                     // so a failed re-create stays a reported no-op instead of poisoning it.

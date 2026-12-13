@@ -27,8 +27,8 @@ extension FileSyncManager {
         !node.isDirectory && (node.name as NSString).pathExtension.lowercased() == "zip"
     }
 
-    /// Compress: one .zip beside the items, made as Finder makes it (`ditto -c -k --sequesterRsrc
-    /// --keepParent`, `man ditto`'s spelling of Finder's Compress). Several items are cloned into a
+    /// Compress: one .zip beside the items, made as Finder makes it (`ditto -c -k --sequesterRsrc`,
+    /// plus `--keepParent` for a single folder, `man ditto`'s spelling of Finder's Compress). Several items are cloned into a
     /// hidden staging folder and zipped from there, since `ditto -c` takes one source. The zip is
     /// written under a hidden name and renamed into place, so a cancelled or failed one never
     /// appears. Items must share one folder. One ⌘Z trashes the zip unless it changed since.
@@ -129,8 +129,13 @@ extension FileSyncManager {
         let staged = stagingURL(in: parent)
         var stagingFolder: URL?
         defer {
-            try? fm.removeItem(at: staged)
-            if let stagingFolder { try? fm.removeItem(at: stagingFolder) }
+            // On success the staged zip was renamed into place, so only a leftover is removed. A
+            // leftover that won't go is hidden debris beside the user's items: say where.
+            for leftover in [staged, stagingFolder].compactMap({ $0 }) where fm.fileExists(atPath: leftover.path) {
+                do { try fm.removeItem(at: leftover) } catch {
+                    Logger.shared.warning("Compress: couldn't remove the hidden working item \(leftover.path) (\(LogError.describe(error)))")
+                }
+            }
         }
         do {
             let arguments: [String]
@@ -269,12 +274,16 @@ extension FileSyncManager {
         /// Part of it couldn't be read, so it can't be shown unchanged: it stays.
         case unreadable
         case noTrash
+        /// The Trash refused for a reason other than having none (busy, a permission refusal): it
+        /// stays, for a retry, and no permanent delete is offered (`isNoTrashFailure`).
+        case trashRefused(Error)
         case failed(String)
     }
 
     /// Undo moves `item` to the Trash if it is still as it was made (`identity`, read where it was
-    /// made); one changed since stays, and the banner says why. With no Trash it asks before
-    /// deleting. Redo puts it back from the Trash where it was. The reads and moves run in the
+    /// made); one changed since stays, and the banner says why. Only on a volume with no Trash
+    /// (`isNoTrashFailure`) does it offer a permanent delete, and asks first; any other Trash
+    /// refusal leaves the item for a retry, as every other undo does. Redo puts it back from the Trash where it was. The reads and moves run in the
     /// file-operation queue, never on the main actor, since an expanded folder is walked deep; the
     /// redo is registered at once with what the undo resolves, so it lands on the redo stack. `fm`
     /// is the disk it was made on, as for the copy undo.
@@ -298,27 +307,62 @@ extension FileSyncManager {
                     do {
                         try fm.trashItem(at: item, resultingItemURL: &trashed)
                     } catch {
-                        return .noTrash
+                        return FileSyncManager.isNoTrashFailure(error) ? .noTrash : .trashRefused(error)
                     }
                     return (trashed as URL?).map { .trashed($0) } ?? .failed("The Trash didn’t say where it put it.")
                 }
                 switch outcome {
                 case .trashed(let url):
                     await trashedAt.resolve(url)
+                    Logger.shared.info("Undo (\(actionName)): moved \(item.path) to the Trash")
                 case .changed:
                     await trashedAt.resolve(nil)
-                    target.banner = .warning("“\(item.lastPathComponent)” was changed since, so it stays where it is.", log: .info)
+                    // WARN: the undo refused because the item changed (`docs/logging.md`).
+                    Logger.shared.warning("Undo (\(actionName)): left \(item.path) in place — it changed since it was made")
+                    target.banner = .warning("“\(item.lastPathComponent)” was changed since, so it stays where it is.", log: .loggedAtSite)
                 case .unreadable:
                     await trashedAt.resolve(nil)
-                    target.banner = .warning("Part of “\(item.lastPathComponent)” couldn’t be read, so it can’t be shown unchanged and stays where it is.", log: .info)
+                    Logger.shared.warning("Undo (\(actionName)): left \(item.path) in place — part of it couldn’t be read, so it can’t be shown unchanged")
+                    target.banner = .warning("Part of “\(item.lastPathComponent)” couldn’t be read, so it can’t be shown unchanged and stays where it is.", log: .loggedAtSite)
+                case .trashRefused(let error):
+                    await trashedAt.resolve(nil)
+                    let run = UndoRunLog("Undo", actionName)
+                    await FileSyncManager.reportUndoTransientTrashFailure(of: item, actionName: actionName, error: error,
+                                                                         run: run, on: target)
+                    run.close(Logger.shared)
                 case .noTrash:
                     await trashedAt.resolve(nil)
-                    guard target.permanentDeleteConfirmer([item.lastPathComponent]) else { return }
-                    let slot = target.claimFileOperationSlot()
-                    let error: String? = await target.enqueueFileOperation(slot: slot) {
-                        do { try fm.removeItem(at: item); return nil } catch { return error.localizedDescription }
+                    // The full path: the dialog must tell two same-named items apart.
+                    guard target.permanentDeleteConfirmer([item.path]) else {
+                        Logger.shared.info("Undo (\(actionName)): \(item.path) could not be moved to the Trash and the user declined to delete it permanently — it is still on disk")
+                        return
                     }
-                    if let error { target.present(SyncError(title: "Couldn’t Undo", message: error, path: item.path)) }
+                    let slot = target.claimFileOperationSlot()
+                    // (what the alert says, what the log says); nil when deleted.
+                    let error: (alert: String, log: String)? = await target.enqueueFileOperation(slot: slot) {
+                        // Read again: the prompt may have been up a while, and only what this
+                        // action made, unchanged, is the undo's to destroy.
+                        switch identity.drift(at: item, fileManager: fm) {
+                        case .unchanged: break
+                        case .indeterminate:
+                            let why = "It couldn’t be read again, so it stays where it is."
+                            return (why, why)
+                        case .changed:
+                            let why = "It changed while you were deciding, so it stays where it is."
+                            return (why, why)
+                        }
+                        do { try fm.removeItem(at: item); return nil } catch {
+                            return (error.localizedDescription, LogError.describe(error))
+                        }
+                    }
+                    if let error {
+                        // The undo the user confirmed didn't happen (and a failed removal may have
+                        // taken part of a folder): ERROR, as the copy undo's failed delete is.
+                        Logger.shared.error("Undo (\(actionName)): \(item.path) not deleted — \(error.log)")
+                        target.present(SyncError(title: "Couldn’t Undo", message: error.alert, path: item.path), logged: false)
+                    } else {
+                        Logger.shared.info("Undo (\(actionName)): permanently deleted \(item.path) — it could not be moved to the Trash")
+                    }
                 case .failed(let why):
                     await trashedAt.resolve(nil)
                     target.present(SyncError(title: "Couldn’t Undo", message: why, path: item.path))
@@ -341,15 +385,19 @@ extension FileSyncManager {
             let slot = target.claimFileOperationSlot()
             Task {
                 guard let inTrash = await trashedAt.get() else { return }
-                let identity: ItemIdentity? = await target.enqueueFileOperation(slot: slot) {
-                    guard !fm.fileExists(atPath: item.path), fm.fileExists(atPath: inTrash.path),
-                          (try? fm.moveItem(at: inTrash, to: item)) != nil else { return nil }
-                    return ItemIdentity.deepSnapshot(at: item, fileManager: fm)
+                let putBack: Result<ItemIdentity, Error>? = await target.enqueueFileOperation(slot: slot) {
+                    guard !fm.fileExists(atPath: item.path), fm.fileExists(atPath: inTrash.path) else { return nil }
+                    do { try fm.moveItem(at: inTrash, to: item) } catch { return .failure(error) }
+                    return .success(ItemIdentity.deepSnapshot(at: item, fileManager: fm))
                 }
-                guard let identity else {
-                    target.banner = .warning("“\(item.lastPathComponent)” couldn’t be put back: it is no longer in the Trash, or its name is taken.", log: .warn)
+                guard case .success(let identity) = putBack else {
+                    let why: String
+                    if case .failure(let error) = putBack { why = LogError.describe(error) } else { why = "it is no longer in the Trash, or its name is taken" }
+                    Logger.shared.warning("Redo (\(actionName)): could not put \(inTrash.path) back at \(item.path): \(why)")
+                    target.banner = .warning("“\(item.lastPathComponent)” couldn’t be put back: it is no longer in the Trash, or its name is taken.", log: .loggedAtSite)
                     return
                 }
+                Logger.shared.info("Redo (\(actionName)): put \(item.path) back from the Trash")
                 target.noteOwnWrite(atPath: item.path)
                 target.registerTrashCreatedItemUndo(item, identity: identity, actionName: actionName, fileManager: fm)
             }

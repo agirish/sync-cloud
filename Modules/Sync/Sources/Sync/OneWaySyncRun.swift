@@ -135,16 +135,24 @@ public struct OneWaySyncRunResult: Sendable {
 }
 
 extension OneWaySyncRunResult {
-    /// What the log keeps of a pass besides its count, one line each: what went to SyncCloud
-    /// Removed, what was replaced or moved back, what didn't go through and why, what Dropbox
-    /// refused or hasn't reported, and what waits, by kind. Paths, never contents; at most 20 a line.
+    /// Whether a `logDetails` line names items the pass meant to sync and didn't: WARN, the rest
+    /// INFO. Matched on the list's own prefix, which `LogNames` keeps on every continuation line.
+    public static func isWarningDetail(_ line: String) -> Bool {
+        ["didn’t go through", "Dropbox won’t take", "not fully listed"].contains { line.hasPrefix($0) }
+    }
+
+    /// What the log keeps of a pass besides its count, one list each: what was copied or moved
+    /// in Dropbox, what went to SyncCloud Removed, what was replaced or moved back, what didn't go
+    /// through and why, what Dropbox refused or hasn't reported, which folders couldn't be fully
+    /// listed, and what waits, by kind. Paths, never contents; every path named (`LogNames`).
     public var logDetails: [String] {
-        func listed(_ paths: [String]) -> String {
-            paths.prefix(20).joined(separator: "; ") + (paths.count > 20 ? "; and \(paths.count - 20) more" : "")
-        }
+        var copied: [String] = [], moved: [String] = []
         var removed: [String] = [], replaced: [String] = [], movedBack: [String] = [], refusedWhy: [String] = []
         for (index, step) in look.plan.steps.enumerated() {
             switch (step.action, outcomes[index]) {
+            case (.copy(_, let to, _), let outcome) where outcome.counts: copied.append(to)
+            case (.moveInDropbox(let from, let to), let outcome) where outcome.counts,
+                 (.moveFolderInDropbox(let from, let to), let outcome) where outcome.counts: moved.append("\(from) → \(to)")
             case (.moveToRemoved(let path, _), .removed(let to)): removed.append("\(path) → \(to)")
             case (.replace(let path, _, _, _), let outcome) where outcome.happened: replaced.append(path)
             case (.moveBackFromRemoved(let from, let to), let outcome) where outcome.happened: movedBack.append("\(from) → \(to)")
@@ -155,16 +163,19 @@ extension OneWaySyncRunResult {
             }
         }
         var lines: [String] = []
-        if !removed.isEmpty { lines.append("moved to SyncCloud Removed: " + listed(removed)) }
-        if !replaced.isEmpty { lines.append("replaced with iCloud’s version, the old one kept: " + listed(replaced)) }
-        if !movedBack.isEmpty { lines.append("moved back from SyncCloud Removed: " + listed(movedBack)) }
-        if !notDone.isEmpty { lines.append("didn’t go through: " + listed(notDone.map { "\($0.path) (\($0.why))" })) }
-        if !refusedWhy.isEmpty { lines.append("Dropbox won’t take: " + listed(refusedWhy)) }
-        if !unconfirmed.isEmpty { lines.append("not yet reported uploaded: " + listed(unconfirmed)) }
+        lines += LogNames.lines("copied to Dropbox", copied)
+        lines += LogNames.lines("moved in Dropbox", moved)
+        lines += LogNames.lines("moved to SyncCloud Removed", removed)
+        lines += LogNames.lines("replaced with iCloud’s version, the old one kept", replaced)
+        lines += LogNames.lines("moved back from SyncCloud Removed", movedBack)
+        lines += LogNames.lines("didn’t go through", notDone.map { "\($0.path) (\($0.why))" })
+        lines += LogNames.lines("Dropbox won’t take", refusedWhy)
+        lines += LogNames.lines("not yet reported uploaded", unconfirmed)
+        lines += LogNames.lines("not fully listed, so nothing in it was decided", look.plan.notFullyListed)
         var kinds: [String: Int] = [:]
         for wait in look.plan.waits { kinds[OneWaySyncRun.words(wait.reason), default: 0] += 1 }
         if !kinds.isEmpty { lines.append("waits: " + kinds.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }.joined(separator: ", ")) }
-        if !look.unread.isEmpty { lines.append("couldn’t be read to compare: " + listed(look.unread)) }
+        lines += LogNames.lines("couldn’t be read to compare", look.unread)
         return lines
     }
 }
@@ -396,7 +407,7 @@ public enum OneWaySyncRun {
         let emptied = await onWriteQueue {
             removeFoldersLeftEmpty(plan, outcomes: applied.outcomes, iCloud: look.pass.iCloud, dropboxParent: writer.places.dropboxParent)
         }
-        if !emptied.isEmpty { Logger.shared.info("One-way sync: removed folders left empty in Dropbox: " + emptied.joined(separator: "; ")) }
+        for line in LogNames.lines("One-way sync: removed folders left empty in Dropbox", emptied) { Logger.shared.info(line) }
         var refused: [OneWaySyncSkippedItem] = []
         var unconfirmed: [String] = []
         var dropboxFull = false

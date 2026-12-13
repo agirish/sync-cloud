@@ -163,7 +163,8 @@ struct SyncOperationAlerts {
         }
     }
 
-    /// Presents a native macOS alert to resolve file collisions (Replace, Keep Both, Skip).
+    /// Presents a native macOS alert to resolve file collisions (Replace, Keep Both, Skip, and
+    /// Merge for a folder onto a folder).
     static func promptForCollision(_ collision: FileCollision) -> CollisionResolution {
         runCollisionAlert(collision, accessoryView: nil)
     }
@@ -259,8 +260,7 @@ struct SyncOperationAlerts {
 
     /// Full From/To body of the transfer confirmation, both folders in `~/…` form, since the
     /// message line names only the destination's last component. A move also states its
-    /// destructive half: the dialogs otherwise differ by one verb, and a drag-move is one
-    /// modifier-key slip from a copy.
+    /// destructive half: the dialogs otherwise differ by one verb.
     nonisolated static func transferConfirmationInformativeText(_ summary: TransferSummary) -> String {
         var body = "From: \(displayPath(summary.sourceDirectory))\nTo: \(displayPath(summary.destinationDirectory))"
         // A copy against the suggestion overwrites the newer file.

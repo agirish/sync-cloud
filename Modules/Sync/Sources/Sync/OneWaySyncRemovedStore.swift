@@ -155,7 +155,7 @@ public struct OneWaySyncRemovedStore: Sendable {
         OneWaySyncDisk.attribute(originAttribute, at: path).flatMap { try? JSONDecoder().decode(OneWaySyncRemovedItem.Origin.self, from: $0) }
     }
 
-    // MARK: DG and DJ
+    // MARK: Kept versions
 
     /// Whether Dropbox's previous version of a file is kept when iCloud's replaces it. A version
     /// made in Dropbox always is; one SyncCloud wrote, only if none of that file's was kept today.

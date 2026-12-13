@@ -811,7 +811,7 @@ public final class OneWaySyncController: ObservableObject {
                            + (result.unconfirmed.isEmpty ? "" : ", \(result.unconfirmed.count) not yet reported uploaded")
                            + (look.skipped.isEmpty ? "" : ", \(look.skipped.count) skipped"))
         for line in result.logDetails {
-            if line.hasPrefix("didn’t go through") { Logger.shared.warning("One-way sync: " + line) } else { Logger.shared.info("One-way sync: " + line) }
+            if OneWaySyncRunResult.isWarningDetail(line) { Logger.shared.warning("One-way sync: " + line) } else { Logger.shared.info("One-way sync: " + line) }
         }
     }
 
@@ -843,10 +843,16 @@ public final class OneWaySyncController: ObservableObject {
     }
 
     /// Runs `work` with a writer off the main thread, then a pass, so what it did is recorded.
+    /// Every way out writes a line: a refusal at INFO, a failure at ERROR, success at INFO.
     public func answer(_ what: String, then syncs: Bool = true,
                        _ work: @escaping @Sendable (OneWaySyncWriter) throws -> Void) async -> String? {
-        guard let record else { return "One-way sync isn’t set up" }
-        guard !isRunning, !isAnswering else { return OneWaySyncRows.busyAnswerRefusal }
+        let refusal: String? = record == nil ? "One-way sync isn’t set up"
+            : (isRunning || isAnswering) ? OneWaySyncRows.busyAnswerRefusal : nil
+        if let refusal {
+            Logger.shared.info("One-way sync: \(what) not done: \(refusal)")
+            return refusal
+        }
+        guard let record else { return nil }
         isAnswering = true
         let places = places(for: record)
         // On the pass's own write queue, one thing at a time.
@@ -862,7 +868,7 @@ public final class OneWaySyncController: ObservableObject {
         // Done writing, before the pass below: one asked for while answering is refused.
         isAnswering = false
         if let failure {
-            Logger.shared.warning("One-way sync: \(what) didn’t go through: \(failure)")
+            Logger.shared.error("One-way sync: \(what) didn’t go through: \(failure)")
             return failure
         }
         Logger.shared.info("One-way sync: \(what)")
@@ -918,7 +924,7 @@ public final class OneWaySyncController: ObservableObject {
             try body()
             return true
         } catch {
-            Logger.shared.error("One-way sync: couldn’t \(what): \(error.localizedDescription)")
+            Logger.shared.error("One-way sync: couldn’t \(what): \(LogError.describe(error))")
             return false
         }
     }
@@ -933,7 +939,7 @@ public final class OneWaySyncController: ObservableObject {
             try store.saveState(state)
             self.state = state
         } catch {
-            Logger.shared.error("One-way sync: couldn’t save its settings: \(error.localizedDescription)")
+            Logger.shared.error("One-way sync: couldn’t save its settings: \(LogError.describe(error))")
         }
     }
 
@@ -968,7 +974,7 @@ public final class OneWaySyncController: ObservableObject {
     @discardableResult
     public func turnOff() -> String? {
         if let why = turnOffRefusal {
-            Logger.shared.warning("One-way sync: not turned off: \(why)")
+            Logger.shared.info("One-way sync: not turned off: \(why)")
             onProblem(Self.notTurnedOff, why)
             return why
         }
@@ -979,7 +985,7 @@ public final class OneWaySyncController: ObservableObject {
             // the other Mac's, and removing it would stop that one.
             let marker = marker(for: record)
             if case .thisMac = marker.check(hardwareID: OneWaySyncBinding.platformUUID() ?? "") {
-                do { try marker.remove() } catch { Logger.shared.warning("One-way sync: couldn’t remove its marker in Dropbox: \(error.localizedDescription)") }
+                do { try marker.remove() } catch { Logger.shared.warning("One-way sync: couldn’t remove its marker in Dropbox: \(LogError.describe(error))") }
             }
             if let writer = try? OneWaySyncWriter(places: places(for: record)) { writer.removeTemporaryFiles() }
         }
@@ -988,7 +994,7 @@ public final class OneWaySyncController: ObservableObject {
             try store.saveExclusions(OneWaySyncExclusions())
         } catch {
             // Left in place, the record would turn the sync back on at the next launch.
-            Logger.shared.error("One-way sync: couldn’t turn off: \(error.localizedDescription)")
+            Logger.shared.error("One-way sync: couldn’t turn off: \(LogError.describe(error))")
             let why = "SyncCloud couldn’t remove its record of what it synced: \(error.localizedDescription)"
             onProblem(Self.notTurnedOff, why)
             return why
@@ -1184,7 +1190,7 @@ public final class OneWaySyncController: ObservableObject {
             if let added = OneWaySyncSetup.adding(name, to: record, iCloud: draft.iCloud, dropbox: draft.dropbox) { record = added }
         }
         do { try save(record) } catch {
-            Logger.shared.error("One-way sync: couldn’t change the synced folders: \(error.localizedDescription)")
+            Logger.shared.error("One-way sync: couldn’t change the synced folders: \(LogError.describe(error))")
             return error.localizedDescription
         }
         Logger.shared.info("One-way sync: synced folders now \(record.syncedFolders.map(\.iCloudPath).joined(separator: ", "))")
@@ -1270,7 +1276,7 @@ public final class OneWaySyncController: ObservableObject {
         }
         isAnswering = false
         if let failure {
-            Logger.shared.warning("One-way sync: \(item.path) couldn’t be restored to iCloud: \(failure)")
+            Logger.shared.error("One-way sync: \(item.path) couldn’t be restored to iCloud: \(failure)")
             return failure
         }
         Logger.shared.info("One-way sync: restored \(item.path) to iCloud")

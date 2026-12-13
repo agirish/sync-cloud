@@ -10,8 +10,9 @@ extension FileSyncManager {
     }
 
     /// Finder's name for a copy beside `name`: “Report copy.pdf”, then “Report copy 2.pdf” and on
-    /// while `isTaken`. A copy of a copy counts on from it ("Report copy.pdf" duplicates as "Report
-    /// copy 2.pdf"), as Finder does. A folder keeps its whole name ("v1.2 copy"); a file and a
+    /// while `isTaken`. A copy of a copy drops its own " copy N" and takes the lowest free number,
+    /// as Finder does: "Report copy.pdf" duplicates as "Report copy 2.pdf", and "Report copy 5.pdf"
+    /// as "Report copy 2.pdf" too when that name is free. A folder keeps its whole name ("v1.2 copy"); a file and a
     /// package keep their extension after the word.
     ///
     /// Not Keep Both's namer, which makes "Report 2.pdf": right for a collision, wrong for a copy.

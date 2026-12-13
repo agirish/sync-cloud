@@ -290,7 +290,9 @@ extension FileSyncManager {
         }
     }
 
-    /// Shared implementation behind the four copy/move entry points. They differ only in how the
+    /// Shared implementation behind every pane copy and move: the cross-pane and explicit-destination
+    /// copy and move (`copyItems`, `moveItems`), New Folder with Selection's transfer, and
+    /// Duplicate. They differ only in how the
     /// destination is derived (`targetURL`), the primitive (`isMove` picks safeMoveItem or
     /// safeCopyItem, the undo registrar and the log wording), and the same-URL policy: a copy onto
     /// itself keeps both under a new name, a move onto itself is skipped.
@@ -328,7 +330,7 @@ extension FileSyncManager {
         // as it's hashed.
         if refusedDuringVerifyAll("Wait for Verify All to finish before copying or moving items") { return [] }
         if isMove, let refusal = oneWaySyncRefusal?(nodes.map(\.id)) {
-            banner = .refusal(refusal, log: .warn)
+            banner = .refusal(refusal, log: .info)
             return []
         }
         let prunedNodes = nodes.pruneNestedNodes()
@@ -859,8 +861,13 @@ extension FileSyncManager {
         if !nodes.isEmpty {
             if transferredNodes.count == prunedNodes.count {
                 Logger.shared.info("\(verb) \(transferredNodes.count) item(s) \(destinationDescription) (\(elapsed.text))")
-            } else {
+            } else if result.errors.isEmpty {
                 Logger.shared.info("\(verb) \(transferredNodes.count) of \(prunedNodes.count) item(s) \(destinationDescription) (\(elapsed.text))")
+            } else {
+                // WARN when any failed (a command partly done, or not done); the grouped ERROR
+                // lines below name every failure.
+                Logger.shared.warning("\(verb) \(transferredNodes.count) of \(prunedNodes.count) item(s) \(destinationDescription) "
+                                      + "(\(elapsed.text)); \(result.errors.count) failed")
             }
         }
         if let firstError = result.errors.first?.error {
@@ -897,14 +904,14 @@ extension FileSyncManager {
                 let folder = (leaf.isEmpty || leaf == "/") ? parent : leaf
                 banner = .warning(prunedNodes.count == 1
                     ? "“\(first.name)” is already in \(folder)"
-                    : "All \(prunedNodes.count) items are already in \(folder)", log: .warn)
+                    : "All \(prunedNodes.count) items are already in \(folder)", log: .info)
             }
         }
 
         return transferredNodes
     }
     
-    /// A folder made just now for a move into it: one ⌘Z takes back both, under this name.
+    /// A folder made just now for a move or copy into it: one ⌘Z takes back both, under this name.
     struct MadeFolder {
         let url: URL
         let undoActionName: String
@@ -913,7 +920,7 @@ extension FileSyncManager {
         let confirms: Bool
     }
 
-    /// The undo name of ``moveIntoNewFolder(_:named:in:fileManager:receipt:)``, Finder's own.
+    /// The undo name of New Folder with Selection (``moveIntoNewFolder(_:named:in:fileManager:receipt:undoActionName:confirms:)``), Finder's own.
     public static let newFolderWithSelectionActionName = "New Folder with Selection"
 
     /// The folder New Folder with Selection makes its folder in: the one every item is in, or nil
@@ -982,11 +989,11 @@ extension FileSyncManager {
         // `transferItems` does: copying a synced file out of Dropbox's copy changes nothing synced.
         if refusedDuringVerifyAll("Wait for Verify All to finish before copying or moving items") { return nil }
         if isMove, let refusal = oneWaySyncRefusal?(nodes.map(\.id)) {
-            banner = .refusal(refusal, log: .warn)
+            banner = .refusal(refusal, log: .info)
             return nil
         }
         if let reason = Self.validateItemName(name) {
-            present(SyncError(title: "Couldn’t Create Folder", message: reason, path: parent))
+            presentRefusal(SyncError(title: "Couldn’t Create Folder", message: reason, path: parent))
             return nil
         }
         let parentPath = parent.isEmpty ? "" : URL(fileURLWithPath: (parent as NSString).expandingTildeInPath).path
@@ -1058,12 +1065,12 @@ extension FileSyncManager {
         // under its hash.
         if refusedDuringVerifyAll("Wait for Verify All to finish before renaming") { return }
         if let refusal = oneWaySyncRefusal?([path]) {
-            banner = .refusal(refusal, log: .warn)
+            banner = .refusal(refusal, log: .info)
             return
         }
         if let reason = Self.validateItemName(newName) {
             // Not retryable: the same name would be rejected again.
-            present(SyncError(title: "Rename Failed", message: reason, path: path))
+            presentRefusal(SyncError(title: "Rename Failed", message: reason, path: path))
             return
         }
         let url = URL(fileURLWithPath: path)
@@ -1075,7 +1082,7 @@ extension FileSyncManager {
         let isCaseOnly = !caseSensitiveVolume && url.lastPathComponent.lowercased() == newName.lowercased()
         if !isCaseOnly && fm.fileExists(atPath: newURL.path) {
             // Not retryable: it would collide again. Reveal points at the item in the way.
-            present(SyncError(
+            presentRefusal(SyncError(
                 title: "Rename Failed",
                 message: "An item named “\(newName)” already exists.",
                 path: newURL.path
@@ -1099,7 +1106,7 @@ extension FileSyncManager {
         }
 
         if result.collision {
-            present(SyncError(
+            presentRefusal(SyncError(
                 title: "Rename Failed",
                 message: "An item named “\(newName)” already exists.",
                 path: newURL.path
@@ -1107,7 +1114,7 @@ extension FileSyncManager {
         } else if let err = result.error {
             present(.renameFailed(reason: err.localizedDescription, path: url.path))
         } else {
-            Logger.shared.info("Renamed item to \(newName)")
+            Logger.shared.info("Renamed \(url.path) to \(newName)")
             noteOwnWrite(atPath: newURL.path)
             self.registerMoveUndo(items: [(from: url, to: newURL, overwritten: result.trashed)], actionName: "Rename Item", fileManager: fm)
             // In History as the move it is, in the registration's own turn.
@@ -1122,7 +1129,7 @@ extension FileSyncManager {
     public func createFolder(named name: String, in path: String, fileManager fm: FileManaging = FileManager.default) async -> Bool {
         if refusedDuringVerifyAll("Wait for Verify All to finish before making a folder") { return false }
         if let reason = Self.validateItemName(name) {
-            present(SyncError(title: "Couldn’t Create Folder", message: reason, path: path))
+            presentRefusal(SyncError(title: "Couldn’t Create Folder", message: reason, path: path))
             return false
         }
         // As in transferItems, an empty parent path (a provider gone from settings) stays empty:
@@ -1163,6 +1170,13 @@ extension FileSyncManager {
         // In History, in the registration's own turn.
         recordSyncHistory([SyncHistoryRecord(runId: UUID(), action: .newFolder, sourcePath: createdURL.path)])
         return true
+    }
+
+    /// An alert for a refusal it states itself (a name the rules reject, a name already taken):
+    /// logged at INFO, not as `present`'s ERROR, since nothing failed and the alert says why.
+    func presentRefusal(_ error: SyncError) {
+        present(error, logged: false)
+        Logger.shared.info(error.logDescription)
     }
 
     /// Whether a trash failure is macOS refusing this app permission, as opposed to the item
@@ -1299,8 +1313,8 @@ extension FileSyncManager {
     /// into `.Trash` would give neither. Tried last, as the only attempt that touches the item.
     ///
     /// Whether to attempt it is the caller's question (``FileSyncManager/isMidCloudTransfer``).
-    /// The delete path declines it for an item mid-transfer; the move path must not, because there
-    /// `.untouched` means `removeItem`.
+    /// The delete path declines it for an item mid-transfer. The move path asks it for a permission
+    /// refusal only; there `.untouched` means the move is reverted and the original stays.
     nonisolated static func trashAfterReregistering(
         _ url: URL, fileManager fm: FileManaging) -> ReregisteredTrash {
         // **Not `.tmp_<UUID>`**, `OrphanSweeper`'s reap pattern: here the name belongs to a user's
@@ -1344,9 +1358,9 @@ extension FileSyncManager {
 
     /// The re-registration retry, wrapped for the move primitives' source cleanup.
     ///
-    /// Both call sites fall back to `removeItem`, a move's one unrecoverable branch. The
-    /// refusal above blocks them as it blocks a delete, so without the retry a move would destroy
-    /// the original instead of trashing it.
+    /// Without the retry, the refusal that blocks a delete would fail the move too: both call
+    /// sites revert and throw unless the volume has no Trash (``isNoTrashFailure(_:)``), so the
+    /// retry is what lets such a move finish, never what keeps it from destroying the original.
     ///
     /// Returns `true` when the caller must not fall back: the source reached the Trash, or it is
     /// parked and `removeItem` would hit an empty path. Only for a permission refusal. When this
@@ -1358,10 +1372,9 @@ extension FileSyncManager {
                                                       fileManager fm: FileManaging,
                                                       context: String) -> Bool {
         guard isPermissionRefusal(refusal) else { return false }
-        // **The delete path's mid-transfer refusal must not reach here.** There, declining to park
-        // leaves a retryable refusal. Here it returns `false` and sends the caller to
-        // `removeItem`, destroying the very item that refusal protects. `isMidCloudTransfer`
-        // lives on the manager and is read by `deleteItems`, so nothing static picks it up.
+        // The delete path's mid-transfer refusal isn't asked here: `isMidCloudTransfer` lives on
+        // the manager and is read by `deleteItems`. A `false` here is safe either way: a
+        // permission refusal is never ``isNoTrashFailure(_:)``, so the caller reverts the move.
         switch trashAfterReregistering(sourceURL, fileManager: fm) {
         case .trashed:
             Logger.shared.info(
@@ -1394,7 +1407,7 @@ extension FileSyncManager {
     nonisolated static func isTransientTrashFailure(_ error: Error) -> Bool {
         // Walk the underlying-error chain: FileManager wraps the POSIX cause in a Cocoa error, so
         // a busy item can arrive as a generic code with EBUSY beneath, and reading only the top
-        // would escalate it to the permanent-delete prompt. Bounded so a cycle can't spin.
+        // would name it wrong in the banner and the log. Bounded so a cycle can't spin.
         var current = error as NSError
         for _ in 0...4 {
             if current.domain == NSPOSIXErrorDomain,
@@ -1517,7 +1530,7 @@ extension FileSyncManager {
         // hashed.
         if refusedDuringVerifyAll("Wait for Verify All to finish before deleting items") { return DeleteOutcome() }
         if let refusal = oneWaySyncRefusal?(paths) {
-            banner = .refusal(refusal, log: .warn)
+            banner = .refusal(refusal, log: .info)
             return DeleteOutcome()
         }
         let confirmPermanentDelete = permanentDeleteConfirmer
@@ -1698,7 +1711,11 @@ extension FileSyncManager {
             var leftAtStop = 0
             if !trashFailures.isEmpty, stoppedShort {
                 leftAtStop = trashFailures.count
-                Logger.shared.info("Delete: stopped — \(trashFailures.count) item(s) that can’t be moved to the Trash were left where they are, not offered for a permanent delete")
+                // Each one named; the banner below gives only the count.
+                for line in LogNames.lines("Delete: stopped — left where they are, not offered for a permanent delete, as they can’t be moved to the Trash",
+                                           trashFailures.map(\.path)) {
+                    Logger.shared.info(line)
+                }
             } else if !trashFailures.isEmpty {
                 let confirmed = await MainActor.run {
                     confirmPermanentDelete(trashFailures.map { $0.path })
@@ -1727,8 +1744,13 @@ extension FileSyncManager {
                     }
                 } else {
                     // Counted, so the run isn't reported as having nothing to do or as "already
-                    // gone": these items are on disk, untouched, by the user's choice.
+                    // gone": these items are on disk, untouched, by the user's choice. Each one
+                    // named; the banner gives only the count.
                     declined = trashFailures.count
+                    for line in LogNames.lines("Delete: kept, the permanent delete declined, as they can’t be moved to the Trash",
+                                               trashFailures.map(\.path)) {
+                        Logger.shared.info(line)
+                    }
                 }
             }
             return (taskErrors, trashedItems, declined, refused, stoppedShort, leftAtStop)
@@ -1760,8 +1782,10 @@ extension FileSyncManager {
             let permanentlyDeleted = items.filter { !$0.reachedTrash }
             let trashedWithoutLocation = items.filter { $0.reachedTrash && $0.trashed == nil }
             if !trashedWithoutLocation.isEmpty {
-                let names = trashedWithoutLocation.map { $0.original.lastPathComponent }.joined(separator: ", ")
-                Logger.shared.warning("Moved \(trashedWithoutLocation.count) item(s) to Trash, but the system reported no Trash location, so Undo cannot restore them (recover them from the Trash): \(names)")
+                for line in LogNames.lines("Moved \(trashedWithoutLocation.count) item(s) to Trash, but the system reported no Trash location, so Undo cannot restore them (recover them from the Trash)",
+                                           trashedWithoutLocation.map { $0.original.path }) {
+                    Logger.shared.warning(line)
+                }
             }
             if permanentlyDeleted.isEmpty {
                 Logger.shared.info("Moved \(items.count) item(s) to Trash (\(elapsed.text))")
@@ -1813,11 +1837,11 @@ extension FileSyncManager {
             // would flatten them into the generic sentence.
             present(firstError as? SyncError ?? .deleteFailed(reason: firstError.localizedDescription), logged: false)
         } else if items.isEmpty, result.declined > 0 {
-            // Before the "already gone" branch: these items are the opposite of gone.
-            Logger.shared.info("Delete: kept \(result.declined) item(s) that could not be moved to the Trash — the permanent delete was declined")
+            // Before the "already gone" branch: these items are the opposite of gone. Named in
+            // the queue; the banner's copy is the run's line.
             banner = .warning(result.declined == 1
                 ? "Kept that item — it can’t be moved to the Trash, and you chose not to delete it permanently"
-                : "Kept those \(result.declined) items — they can’t be moved to the Trash, and you chose not to delete them permanently", log: .warn)
+                : "Kept those \(result.declined) items — they can’t be moved to the Trash, and you chose not to delete them permanently", log: .info)
         } else if items.isEmpty, result.leftAtStop > 0 {
             banner = .warning(result.leftAtStop == 1
                 ? "Stopped. One item that can’t be moved to the Trash was left where it is"
@@ -1825,12 +1849,11 @@ extension FileSyncManager {
         } else if reportsNothingToDo, items.isEmpty, result.refused == 0, !prunedPaths.isEmpty, progress?.isCancelled != true {
             // Everything selected had already left the disk since the tree was walked. Say so, or
             // the delete looks ignored. Not when the gate refused (`result.refused == 0`): those
-            // items are on disk, kept on purpose.
-            Logger.shared.info("Delete: none of the \(prunedPaths.count) selected item(s) were still on disk")
+            // items are on disk, kept on purpose. The banner's copy is the line.
             // `.warning`: nothing failed, but nothing happened either.
             banner = .warning(prunedPaths.count == 1
                 ? "That item was already gone"
-                : "Those \(prunedPaths.count) items were already gone", log: .warn)
+                : "Those \(prunedPaths.count) items were already gone", log: .info)
         }
 
         // Sync History: one `.delete` record per removed item, sharing this run id. Size comes

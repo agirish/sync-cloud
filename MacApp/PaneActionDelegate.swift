@@ -395,7 +395,6 @@ struct PaneActionDelegate: FileActionDelegate {
         Task { await syncManager.normalizeNames([risky]) }
     }
     func handleCreateFolder(at path: String) { handler?.beginCreateFolder(in: path) }
-    /// Offered wherever New Folder is: the same handler makes both.
     /// Open and Open With ▸ write nothing, so they need no handler and stay live during a run.
     /// The one app state they touch is Edit, for a text file whose default app is this one.
     var canOpenInApps: Bool { true }
@@ -417,6 +416,7 @@ struct PaneActionDelegate: FileActionDelegate {
     func handleCompress(_ nodes: [FileNode]) { handler?.compress(nodes) }
     func handleExpand(_ node: FileNode) { handler?.expand(node) }
     var canShare: Bool { true }
+    /// Offered wherever New Folder is: the same handler makes both.
     var canMakeFolderWithSelection: Bool { handler != nil }
     func handleNewFolderWithSelection(_ nodes: [FileNode]) { handler?.beginNewFolderWithSelection(nodes) }
     func handleGetInfo(for path: String) { onGetInfo(path) }

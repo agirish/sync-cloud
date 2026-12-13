@@ -12,8 +12,8 @@ public enum EditorFileStore {
     /// What a file looked like when it was read: the triple the save path re-checks.
     ///
     /// Size alone misses a same-length edit; mtime alone misses a filesystem with coarse timestamps.
-    /// The inode is the one that isn't a heuristic: every atomic-save writer (TextEdit,
-    /// `FileOperations`, ``write(_:toPath:encoding:expected:)``) installs a new file, so a
+    /// The inode is the one that isn't a heuristic: every atomic-save writer (TextEdit, the pane's
+    /// `FileSyncManager.safeCopyItem`, ``write(_:toPath:encoding:expected:)``) installs a new file, so a
     /// replacement always changes it. Without it, a restore that puts back content and mtime over a
     /// same-length edit (`cp -p`, Time Machine) goes unseen and ⌘S overwrites it without a prompt.
     public struct Stamp: Equatable, Sendable {
@@ -303,10 +303,10 @@ public enum EditorFileStore {
     ///
     /// Staged and swapped, never written in place, so a crash can't leave a half-written file: a
     /// `.tmp_<UUID>` sibling on the same volume, then `FileManaging.replaceItem`, as
-    /// `FileOperations.safeCopyItem` does. Creation rides the same path: with no destination,
+    /// `FileSyncManager.safeCopyItem` does. Creation rides the same path: with no destination,
     /// `replaceItem` falls back to a plain move.
     ///
-    /// The backup is deleted, unlike `FileOperations`: it is the previous state of the document
+    /// The backup is deleted, unlike the pane's copy (`FileSyncManager.finalizeBackup` keeps it): it is the previous state of the document
     /// being typed into, which undo covers, and keeping it would fill the Trash with one per ⌘S.
     /// A save over a divergence takes the same branch, and there undo covers nothing; it is reached
     /// only through an alert saying "the other changes are lost", so the loss is consented to.

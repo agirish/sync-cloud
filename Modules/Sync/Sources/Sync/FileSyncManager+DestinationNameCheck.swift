@@ -42,24 +42,28 @@ extension FileSyncManager {
     }
 
     /// The prompt saying why `url`'s provider rejects its name, plus the sanitized URL to offer,
-    /// or nil when the name is fine or no provider owns it. Static and pure so `transferItems`'
-    /// detached worker can call it with captured snapshots.
+    /// or nil when the name is fine or no provider owns it. Static and pure, so tests drive it
+    /// without a manager.
+    ///
+    /// The relative path comes from `PathBoundary`, as the owner test does: a destination in a
+    /// folder the root links in from outside (`~/Documents` under iCloud Drive) is not prefixed by
+    /// the root, and plain prefix math would cut its path at the wrong place.
     nonisolated static func nameViolationPrompt(
         forDestination url: URL,
         providers: (left: CloudProvider, right: CloudProvider)?,
-        isMove: Bool
+        isMove: Bool,
+        links: PathBoundary.LinkedFolders = PathBoundary.discoveredLinkedFolders
     ) -> (prompt: NameViolationPrompt, sanitizedURL: URL)? {
-        guard let provider = destinationProvider(forPath: url.path, providers: providers) else { return nil }
-        var root = (provider.rootPath as NSString).expandingTildeInPath
-        while root.hasSuffix("/") { root.removeLast() }
+        guard let provider = destinationProvider(forPath: url.path, providers: providers, links: links) else { return nil }
+        let root = PathBoundary.normalizedRoot(provider.rootPath)
         let destinationPath = url.path
-        guard destinationPath != root else { return nil }
-        let relativePath = String(destinationPath.dropFirst(root.count + 1))
+        guard let relativePath = PathBoundary.relativize(destinationPath, under: root, links: links),
+              !relativePath.isEmpty else { return nil }
         guard let violation = ProviderNameRules.violation(inRelativePath: relativePath, for: provider.type) else {
             return nil
         }
         let sanitizedRelative = ProviderNameRules.sanitizedRelativePath(relativePath, for: provider.type)
-        let sanitizedURL = URL(fileURLWithPath: (root as NSString).appendingPathComponent(sanitizedRelative))
+        let sanitizedURL = URL(fileURLWithPath: PathBoundary.join(root: root, relative: sanitizedRelative, links: links))
         let prompt = NameViolationPrompt(
             itemName: violation.componentName,
             sanitizedName: violation.sanitizedName,
@@ -73,7 +77,7 @@ extension FileSyncManager {
 
     /// Checks one destination against its provider's name rules, consulting the
     /// `invalidNameResolver` when they reject it, and logs the outcome. MainActor because the
-    /// resolver presents UI; the detached transfer loop hops here via `MainActor.run`.
+    /// resolver presents UI; `transferItems` asks it through a `@MainActor` closure.
     func checkDestinationName(for url: URL, isMove: Bool) -> DestinationNameDecision {
         guard let (prompt, sanitizedURL) = Self.nameViolationPrompt(
             forDestination: url,

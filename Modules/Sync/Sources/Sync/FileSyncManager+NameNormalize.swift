@@ -63,12 +63,12 @@ extension FileSyncManager {
         // Deepest paths first, so renaming a parent never invalidates a child's stored path before
         // the child is renamed.
         let ordered = selected.sorted { pathDepth($0.id) > pathDepth($1.id) }
-        let logger = Logger.shared   // captured on the main actor; its methods are nonisolated
+        let elapsed = Elapsed()
 
-        let result: (moves: [MoveItemState], doneIDs: [String], failed: Int) = await enqueueFileOperation {
+        let result: (moves: [MoveItemState], doneIDs: [String], failures: [ItemError]) = await enqueueFileOperation {
             var moves: [MoveItemState] = []
             var doneIDs: [String] = []
-            var failed = 0
+            var failures: [ItemError] = []
             for item in ordered {
                 let src = URL(fileURLWithPath: item.id)
                 // Vanished since the scan (deleted, or already renamed via a parent) — skip, don't fail.
@@ -87,17 +87,26 @@ extension FileSyncManager {
                     moves.append((from: src, to: dst, overwritten: overwritten))
                     doneIDs.append(item.id)
                 } catch {
-                    // Record the cause — the banner only reports a count.
-                    logger.warning("Name normalizer: renaming “\(item.currentName)” → “\(item.sanitizedName)” failed: \(error.localizedDescription)")
-                    failed += 1
+                    // Kept for the grouped lines below: the banner only reports a count.
+                    failures.append(ItemError(src, error))
                 }
             }
-            return (moves, doneIDs, failed)
+            return (moves, doneIDs, failures)
         }
+        let failed = result.failures.count
+        // The pass's record: what was renamed, old → new, every name; every failure grouped by
+        // kind; one summary line, WARN when some failed (a command partly done).
+        for line in LogNames.lines("Name normalizer: renamed", result.moves.map { "\($0.from.path) → \($0.to.lastPathComponent)" }) {
+            Logger.shared.info(line)
+        }
+        for line in GroupedFailureLog.lines("Name normalizer", result.failures) { Logger.shared.error(line) }
+        let summary = "Name normalizer: normalized \(result.moves.count) name(s)"
+            + (failed > 0 ? ", \(failed) failed" : "") + " (\(elapsed.text))"
+        if failed > 0 { Logger.shared.warning(summary) } else { Logger.shared.info(summary) }
 
         guard !result.moves.isEmpty else {
-            if result.failed > 0 {
-                banner = .warning("Couldn’t normalize \(result.failed) name\(result.failed == 1 ? "" : "s").", log: .warn)
+            if failed > 0 {
+                banner = .warning("Couldn’t normalize \(failed) name\(failed == 1 ? "" : "s").", log: .loggedAtSite)
             }
             return
         }
@@ -112,14 +121,13 @@ extension FileSyncManager {
         let doneSet = Set(result.doneIDs)
         riskyNames.removeAll { doneSet.contains($0.id) }
 
-        Logger.shared.info("Name normalizer: normalized \(n) name(s)\(result.failed > 0 ? ", \(result.failed) failed" : "")")
         // `undoable: true` on both branches: `invalidateUndoableBanner` reads the flag to retire
         // the ⌘Z offer once the undo stack moves on, or the banner would offer to undo a later
         // operation. The partial branch is a warning and still undoable; the undo above is always
         // registered on this path.
-        banner = result.failed > 0
-            ? .warning("Normalized \(n) name\(n == 1 ? "" : "s"); \(result.failed) couldn’t be fixed",
-                       undoable: true, log: .warn)
+        banner = failed > 0
+            ? .warning("Normalized \(n) name\(n == 1 ? "" : "s"); \(failed) couldn’t be fixed",
+                       undoable: true, log: .info)
             : .success("Normalized \(n) name\(n == 1 ? "" : "s")", undoable: true)
     }
 

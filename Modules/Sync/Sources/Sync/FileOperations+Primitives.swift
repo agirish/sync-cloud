@@ -292,8 +292,9 @@ extension FileSyncManager {
 
     /// Finalizes the `.rollback_<UUID>` backup the atomic replace left beside the destination and
     /// returns a restorable URL for the overwritten item, or nil when nothing was replaced. Prefers
-    /// the Trash. **With no Trash (network shares), the backup stays where it is**: deleting it
-    /// would make Replace destroy the old file outright. The dot name hides it from the panes; undo
+    /// the Trash. **When the Trash doesn't take it, for any reason (no Trash on a network share, a
+    /// busy item, a refusal), the backup stays where it is**: deleting it would make Replace
+    /// destroy the old file outright. The dot name hides it from the panes; undo
     /// restores it, and an unused one is left behind, recoverable by hand.
     ///
     /// In the Trash it takes its real name with " (replaced)" ("Report (replaced).pdf", " 2" when
@@ -307,7 +308,14 @@ extension FileSyncManager {
         guard let backupURL else { return nil }
         var trashedURL: NSURL? = nil
         let recovered: URL?
-        let trashed = (try? fileManager.trashItem(at: backupURL, resultingItemURL: &trashedURL)) != nil
+        // Why the Trash refused, for the line below; nil when it took the backup.
+        var refusal: String?
+        do {
+            try fileManager.trashItem(at: backupURL, resultingItemURL: &trashedURL)
+        } catch {
+            refusal = LogError.describe(error)
+        }
+        let trashed = refusal == nil
         if trashed {
             recovered = (trashedURL as URL?).map {
                 nameReplacedItemInTrash($0, after: destinationURL.lastPathComponent, fileManager: fileManager)
@@ -315,10 +323,10 @@ extension FileSyncManager {
         } else {
             recovered = backupURL
         }
-        // The one line that lets a replaced file be found again. At .info so a normal trace keeps
-        // it; the per-file collision line a Replace also writes is Debug, so this is the record.
-        if !trashed {
-            Logger.shared.warning("Replaced \(destinationURL.path) — couldn’t move the previous version to the Trash; it is kept hidden beside it at \(backupURL.path)")
+        // The record of where the replaced version went (the per-file collision line a Replace also
+        // writes is Debug): INFO, or WARN when the Trash refused it and it stays hidden beside it.
+        if let refusal {
+            Logger.shared.warning("Replaced \(destinationURL.path) — couldn’t move the previous version to the Trash (\(refusal)); it is kept hidden beside it at \(backupURL.path)")
         } else if let recovered {
             Logger.shared.info("Replaced \(destinationURL.path) — previous version recoverable at \(recovered.path)")
         } else {
@@ -347,7 +355,7 @@ extension FileSyncManager {
             try fileManager.moveItem(at: trashed, to: wanted)
             return wanted
         } catch {
-            Logger.shared.warning("Couldn’t name the replaced copy of “\(name)” in the Trash; it stays there as \(trashed.lastPathComponent): \(error.localizedDescription)")
+            Logger.shared.warning("Couldn’t name the replaced copy of “\(name)” in the Trash; it stays there as \(trashed.lastPathComponent): \(LogError.describe(error))")
             return trashed
         }
     }
@@ -426,9 +434,10 @@ extension FileSyncManager {
         )
     }
 
-    /// Testable core; production resolves `caseSensitiveVolume` from the source volume. Every copy
-    /// comes through here (renames and filing call it directly), so this is where the file is
-    /// noted for the cloud app status to watch its upload.
+    /// Testable core; production resolves `caseSensitiveVolume` from the source volume. Every pane,
+    /// rename and filing copy comes through here, so this is where the file is noted for the cloud
+    /// app status to watch its upload. Compress and Expand write with `copyItem`/`moveItem` and
+    /// note nothing.
     @discardableResult
     nonisolated static func safeCopyItem(at sourceURL: URL, to destinationURL: URL, fileManager: FileManaging, caseSensitiveVolume: Bool, observer: CopyObserver? = nil) throws -> URL? {
         let restorable = try copyItemCore(at: sourceURL, to: destinationURL, fileManager: fileManager,
@@ -549,9 +558,9 @@ extension FileSyncManager {
             do {
                 try fileManager.trashItem(at: sourceURL, resultingItemURL: nil)
             } catch {
-                // **Spend the re-registration retry before destroying anything.** A transient
-                // provider refusal blocks this trash as it blocks a delete, and the fallback below
-                // is unrecoverable: the move would become a permanent deletion of the original.
+                // **Spend the re-registration retry before failing the move.** A transient
+                // provider refusal blocks this trash as it blocks a delete; without the retry the
+                // move would be reverted below, though the Trash would take the original.
                 if !FileSyncManager.retriedSourceCleanupTrash(
                     sourceURL, after: error, fileManager: fileManager,
                     context: "Cross-volume move") {
@@ -579,7 +588,7 @@ extension FileSyncManager {
                         // then.** `removeItem` deletes what it can before throwing (a locked file
                         // inside is enough), so the copy is the only whole one. Both stay.
                         if sourceIsFolder {
-                            Logger.shared.warning("Cross-volume move of \(sourceURL.path) failed at source cleanup, and the original may have been partly removed — the complete copy stays at \(destinationURL.path): \(cleanupError.localizedDescription)")
+                            Logger.shared.warning("Cross-volume move of \(sourceURL.path) failed at source cleanup, and the original may have been partly removed — the complete copy stays at \(destinationURL.path): \(LogError.describe(cleanupError))")
                             throw FileOperationError.originalPartlyRemoved(name: sourceURL.lastPathComponent)
                         }
                         // A file's removal is one unlink: it failed whole, the original is intact,
@@ -685,8 +694,7 @@ extension FileSyncManager {
             do {
                 try fileManager.trashItem(at: sourceURL, resultingItemURL: nil)
             } catch {
-                // The same retry as the cross-volume move above, spent before the unrecoverable
-                // fallback.
+                // The same retry as the cross-volume move above, spent before the replace fails.
                 if !FileSyncManager.retriedSourceCleanupTrash(
                     sourceURL, after: error, fileManager: fileManager,
                     context: "Cross-volume replace") {
@@ -718,7 +726,7 @@ extension FileSyncManager {
                         // goes to the Trash like any replaced item, and the error says so.
                         if sourceIsFolder {
                             let previous = finalizeBackup(backupURL, replacing: destinationURL, fileManager: fileManager)
-                            Logger.shared.warning("Cross-volume replace of \(destinationURL.path) failed at source cleanup, and the original at \(sourceURL.path) may have been partly removed — the complete copy stays at the destination\(previous.map { "; the item it replaced is at \($0.path)" } ?? ""): \(cleanupError.localizedDescription)")
+                            Logger.shared.warning("Cross-volume replace of \(destinationURL.path) failed at source cleanup, and the original at \(sourceURL.path) may have been partly removed — the complete copy stays at the destination\(previous.map { "; the item it replaced is at \($0.path)" } ?? ""): \(LogError.describe(cleanupError))")
                             // The alert says where the replaced item went: the Trash, or with no
                             // Trash, the hidden backup `finalizeBackup` left in place.
                             let kept: FileOperationError.ReplacedItemPlace? = previous.map {
@@ -762,7 +770,12 @@ extension FileSyncManager {
             Logger.shared.error("Could not revert a partial replace at \(destinationURL.path) from backup \(backupURL.path); the destination may hold new content while the original source is still present")
             return
         }
-        try? fileManager.removeItem(at: staleBackup)
+        do {
+            try fileManager.removeItem(at: staleBackup)
+        } catch {
+            // A hidden full-size copy the orphan sweep never reaps (`.rollback_`): say where.
+            Logger.shared.warning("Reverted a partial replace at \(destinationURL.path), but its stale backup \(staleBackup.path) could not be removed: \(LogError.describe(error))")
+        }
     }
     
     /// True when `source` and `destination` sit on different volumes, so a move is a copy and a
@@ -876,7 +889,7 @@ extension FileSyncManager {
         do {
             try fileManager.setAttributes(lock, ofItemAtPath: url.path)
         } catch {
-            Logger.shared.warning("Copied \(url.path), but could not lock it again like its original: \(error.localizedDescription)")
+            Logger.shared.warning("Copied \(url.path), but could not lock it again like its original: \(LogError.describe(error))")
         }
     }
 
@@ -922,7 +935,7 @@ extension FileSyncManager {
         do {
             try fileManager.removeItem(at: url)
         } catch {
-            Logger.shared.warning("Could not remove the staging item at \(url.path), even with its locks lifted — it is left in place: \(error.localizedDescription)")
+            Logger.shared.warning("Could not remove the staging item at \(url.path), even with its locks lifted — it is left in place: \(LogError.describe(error))")
         }
     }
 

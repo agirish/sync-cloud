@@ -28,12 +28,17 @@ extension FileSyncManager {
         let held = allPairs.filter { $0.heldBack != nil || isLink($0.leftItemPath) || isLink($0.rightItemPath) }
         let heldIDs = Set(held.map(\.id))
         let toCopy = allPairs.filter { !heldIDs.contains($0.id) }
-        for pair in held {
-            Logger.shared.info("Match dates: left out \(pair.relativePath) — \(pair.heldBack == nil ? "one side is a symbolic link" : "it needs a decision of its own")")
+        // Every row left out, named, one list per reason.
+        for line in LogNames.lines("Match dates: left out, one side is a symbolic link",
+                                   held.filter { $0.heldBack == nil }.map(\.relativePath))
+            + LogNames.lines("Match dates: left out, each needs a decision of its own",
+                             held.filter { $0.heldBack != nil }.map(\.relativePath)) {
+            Logger.shared.info(line)
         }
         if toCopy.isEmpty, !held.isEmpty {
+            // Nothing ran, for a reason the banner gives: a refusal the UI states, INFO.
             banner = .warning((["No dates were matched"] + Self.leftOutPhrases(held, linkOnEitherSide: true))
-                .joined(separator: "; "), log: .warn)
+                .joined(separator: "; "), log: .info)
             return
         }
         let total = toCopy.count
@@ -78,7 +83,7 @@ extension FileSyncManager {
         // `preCountFileOperation()` but bumps the epoch only once confirmed, so a pending one
         // shows in the count alone.
         guard fileOperationsEpoch == asOf, activeFileOperationsCount == 0 else {
-            banner = .refusal("A file operation ran or is pending — run Verify All again", log: .warn)
+            banner = .refusal("A file operation ran or is pending — run Verify All again", log: .info)
             return
         }
 
@@ -102,6 +107,7 @@ extension FileSyncManager {
     /// as this run left it (same size, the date it was given).
     private func matchDatesOfProvenPairs(_ pairs: [FileDifference], stamps: [UUID: FilePairStamp],
                                          held: [FileDifference]) async {
+        let elapsed = Elapsed()
         let activeFM = fileManager
         let outcome = await enqueueFileOperation { () -> (matched: [(FileDifference, DateMatchState)], changed: [FileDifference], failures: [(FileDifference, Error)]) in
             var matched: [(FileDifference, DateMatchState)] = []
@@ -143,10 +149,10 @@ extension FileSyncManager {
                                   previousModificationDate: state.previous)
             })
             removeResolvedDifferences(matching: outcome.matched.map(\.0))
-            Logger.shared.info("Match dates: set the date of \(outcome.matched.count) verified-identical file(s) on the right to the left's — no bytes copied")
         }
-        for diff in outcome.changed {
-            Logger.shared.warning("Match dates: left \(diff.relativePath) alone — it changed since it was verified")
+        for line in LogNames.lines("Match dates: left alone, changed since it was verified",
+                                   outcome.changed.map(\.relativePath)) {
+            Logger.shared.warning(line)
         }
         recordTransferFailures(outcome.failures)
         // Grouped by kind, every file named: a locked folder of 500 files is two lines, not 500.
@@ -154,6 +160,15 @@ extension FileSyncManager {
                                             outcome.failures.map { (name: $0.0.rightItemPath, error: $0.1) }) {
             Logger.shared.error(line)
         }
+        // One summary line on every run that reached the queue, the all-failed one included; WARN
+        // when something it tried didn't land (a command partly done).
+        let summary = "Match dates: set the date of \(outcome.matched.count) of \(pairs.count) verified-identical file(s) "
+            + "on the right to the left’s — no bytes copied"
+            + (outcome.changed.isEmpty ? "" : "; \(outcome.changed.count) changed since verified, left alone")
+            + (outcome.failures.isEmpty ? "" : "; \(outcome.failures.count) failed")
+            + (held.isEmpty ? "" : "; \(held.count) held")
+            + " (\(elapsed.text))"
+        if outcome.changed.isEmpty, outcome.failures.isEmpty { Logger.shared.info(summary) } else { Logger.shared.warning(summary) }
         let leftOut = outcome.changed.count + outcome.failures.count + held.count
         if leftOut > 0 {
             var parts = ["\(CountedNoun.phrase(outcome.matched.count, "date")) matched"]
@@ -161,7 +176,8 @@ extension FileSyncManager {
             if !outcome.failures.isEmpty { parts.append("\(outcome.failures.count) failed") }
             parts += Self.leftOutPhrases(held, linkOnEitherSide: true)
             // The dates it did match are one undo step all the same, so the banner keeps its Undo.
-            banner = .warning(parts.joined(separator: "; "), undoable: !outcome.matched.isEmpty, log: .warn)
+            // The summary above is this run's line; the banner's copy goes at INFO.
+            banner = .warning(parts.joined(separator: "; "), undoable: !outcome.matched.isEmpty, log: .info)
                 .reporting(run: recordedRun)
         } else {
             banner = .success("\(CountedNoun.phrase(outcome.matched.count, "file")) now match — dates set, nothing copied",
@@ -364,8 +380,11 @@ extension FileSyncManager {
         let inDirection = source.filter { $0.action == direction }
         let toSync = inDirection.filter { $0.heldBack == nil }
         let heldBack = inDirection.filter { $0.heldBack != nil }
-        for held in heldBack {
-            Logger.shared.info("Bulk \(isMove ? "move" : "sync") left \(held.relativePath) for a decision: \(held.description)")
+        let noun = isMove ? "move" : "sync"
+        for line in LogNames.capped(heldBack, past: "Bulk \(noun) left for a decision",
+                                    line: { "Bulk \(noun) left \($0.relativePath) for a decision: \($0.description)" },
+                                    name: \.relativePath) {
+            Logger.shared.info(line)
         }
         let leftOut = Self.leftOutPhrases(heldBack)
         let heldNote = leftOut.map { "; " + $0 }.joined()

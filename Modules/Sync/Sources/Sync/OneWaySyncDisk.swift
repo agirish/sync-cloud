@@ -4,6 +4,7 @@
 //
 
 import Darwin
+import Events
 import Foundation
 
 /// What a write of the one-way sync can fail with. Each leaves both sides as they were, apart
@@ -353,7 +354,10 @@ public enum OneWaySyncDisk {
     static func removeStaged(_ url: URL) {
         guard kind(at: url.path) != nil else { return }
         forEachItem(url.path) { unlock($0) }
-        try? FileManager.default.removeItem(at: url)
+        do { try FileManager.default.removeItem(at: url) } catch {
+            // Left in the staging folder, which nothing lists: the log is the only place it shows.
+            Logger.shared.warning("One-way sync: couldn't remove the staged item \(url.path) (\(LogError.describe(error)))")
+        }
     }
 
     /// `path`, and everything inside it when it is a folder.

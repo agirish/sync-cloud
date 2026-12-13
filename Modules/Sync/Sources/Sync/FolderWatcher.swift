@@ -383,9 +383,9 @@ public enum FolderWatchReplay: Hashable, Sendable {
     case since(UInt64)
 }
 
-/// Watches folders with FSEvents and says, coalesced, what changed under them: the "when files
-/// change" trigger shared by the panes' freshness and one-way sync. No UI concern: it reports, the
-/// consumer decides.
+/// Watches folders with FSEvents and says, coalesced, what changed under them: the panes' "when
+/// files change" freshness trigger, and for one-way sync only a feed for the Dropbox wait and the
+/// change count, never a trigger. No UI concern: it reports, the consumer decides.
 ///
 /// - **File-level, with document ids** (`FileEvents | UseCFTypes | UseExtendedData | WithDocID`),
 ///   and marked when this process made the change (`MarkSelf`), so a consumer can leave its own
@@ -557,7 +557,14 @@ public final class FolderWatcher: @unchecked Sendable {
         }
         reportedUnwatchable.remove(watchRoot)
         var info = stat()
-        guard stat(real, &info) == 0 else { return nil }
+        guard stat(real, &info) == 0 else {
+            // Resolved a moment ago, so gone or refused in between: said once, as above.
+            let code = errno
+            if reportedUnwatchable.insert(watchRoot).inserted {
+                Logger.shared.info("[watch] cannot watch “\(watchRoot.path)”: \(String(cString: strerror(code))) (errno \(code))")
+            }
+            return nil
+        }
         let root = ResolvedWatchRoot(spelled: watchRoot.path, real: real)
         let volumeKey = Self.volumeKey(for: real, device: info.st_dev)
         let deviceUUID = Self.deviceUUID(info.st_dev)

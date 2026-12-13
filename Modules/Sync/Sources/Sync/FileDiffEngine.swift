@@ -4,6 +4,15 @@ import Events
 /// Stateless engine that computes sync differences between two directory trees (left and right
 /// panes): the disk walk and the date/size comparison. `FileSyncManager` runs it off the main actor.
 public struct FileDiffEngine {
+    /// The roots whose unreadable entries have been named in the log this launch.
+    static let unreadableNamed = OncePerLaunch()
+
+    /// A key for `OncePerLaunch` naming a root and exactly this set of paths under it.
+    static func onceKey(_ root: String, _ paths: [String]) -> String {
+        var hasher = Hasher()
+        for path in paths.sorted() { hasher.combine(path) }
+        return "\(root)\u{0}\(paths.count)\u{0}\(hasher.finalize())"
+    }
 
     /// Per-file metadata used when comparing the two sides (path, date, size, isDirectory).
     public struct FileInfo: Sendable {
@@ -209,12 +218,10 @@ public struct FileDiffEngine {
         let keySet = Set(keys)
 
         var result: [String: FileInfo] = [:]
-        // Unreadable entries are logged once after the walk: a denied or placeholder-heavy subtree
-        // can fail for tens of thousands of entries, and per-entry logging costs a main-actor task
-        // and a disk write each.
-        var unreadableCount = 0
-        var unreadableSamples: [String] = []
-        let maxIndividuallyLogged = 3
+        // Unreadable entries are logged once after the walk, grouped by kind with every path
+        // named (`GroupedFailureLog`): a denied or placeholder-heavy subtree can fail for tens of
+        // thousands of entries, and a line each would cost a main-actor task and a disk write each.
+        var unreadable: [ItemError] = []
         // Relative keys of directories the enumerator could not descend into. Their entries are
         // re-marked `isUnexplored` after the walk, so their contents read as unknown, not empty,
         // and the other side's files don't show as Missing rows.
@@ -279,10 +286,7 @@ public struct FileDiffEngine {
                    (try? failedURL.resolvingSymlinksInPath().resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
                     return true
                 }
-                unreadableCount += 1
-                if unreadableSamples.count < maxIndividuallyLogged {
-                    unreadableSamples.append("Error enumerating \(failedURL): \(LogError.describe(error))")
-                }
+                unreadable.append(ItemError(failedURL, error))
                 var rel = failedURL.path
                 if rel.hasPrefix(basePath) { rel = String(rel.dropFirst(basePath.count)) }
                 // By scalar, as the entry keys below are, so a re-mark finds its entry.
@@ -404,10 +408,8 @@ public struct FileDiffEngine {
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
-                    unreadableCount += 1
-                    if unreadableSamples.count < maxIndividuallyLogged {
-                        unreadableSamples.append("Scan: could not read \(fileURL.path) (\(error.localizedDescription)) — omitted from the comparison")
-                    }
+                    // Omitted from the comparison; named in the grouped lines after the walk.
+                    unreadable.append(ItemError(fileURL, error))
                 }
             }
         }
@@ -453,17 +455,20 @@ public struct FileDiffEngine {
             Logger.shared.warning("Scan: stopped reading “\(root)” after \(counted) entries (limit \(limit)) — the comparison covers what was read and reports nothing on this side as missing")
         }
 
-        if unreadableCount > 0 {
-            let count = unreadableCount
-            let samples = unreadableSamples
-            let root = url.path
+        if !unreadable.isEmpty {
             // A per-entry read failure omits that item from the comparison (an unreadable
             // directory is marked unexplored instead). Environmental, not the app's fault, so a
             // warning, as the tree builder's "could not list …" is (FileSyncManager+Scanning).
-            if count <= maxIndividuallyLogged {
-                for message in samples { Logger.shared.warning(message) }
+            // Every name once per root and set of names per launch; a later scan finding the same
+            // set says only how many, so thousands unreadable don't push history out of the log.
+            // A changed set is named again.
+            if Self.unreadableNamed.isFirst(Self.onceKey(url.path, unreadable.map(\.name))) {
+                for line in GroupedFailureLog.lines("Scan: reading under \(url.path)", unreadable) {
+                    Logger.shared.warning(line)
+                }
             } else {
-                Logger.shared.warning("Scan: \(count) entries unreadable under \(root); first: \(samples.joined(separator: " | "))")
+                Logger.shared.warning("Scan: the same \(unreadable.count) entries under \(url.path) couldn’t be read — "
+                                      + "named at an earlier scan this launch, omitted from the comparison")
             }
         }
 

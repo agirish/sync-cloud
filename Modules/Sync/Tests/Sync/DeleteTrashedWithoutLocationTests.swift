@@ -49,7 +49,7 @@ import EventsTestSupport
         #expect(record.actionLabel == "Move to Trash")
         #expect(manager.banner?.message == "Moved “\(name)” to the Trash", "\(String(describing: manager.banner))")
         let messages = await log.entries.map(\.message)
-        #expect(messages.contains { $0.hasPrefix(Self.noLocation + name) }, "\(messages)")
+        #expect(messages.contains { $0.hasPrefix(Self.noLocation + "/src/" + name) }, "\(messages)")
         #expect(!messages.contains { $0.hasPrefix("Permanently deleted") && $0.contains(name) }, "\(messages)")
     }
 
@@ -66,6 +66,7 @@ import EventsTestSupport
         #expect(record.reachedTrash == true)
         #expect(manager.banner?.message == "Moved “\(name)” to the Trash")
         let messages = await log.entries.map(\.message)
-        #expect(!messages.contains { $0.hasPrefix(Self.noLocation + name) }, "\(messages)")
+        // This case's own path: a sibling case's no-location line shares the capture.
+        #expect(!messages.contains { $0.hasPrefix(Self.noLocation + "/src/" + name) }, "\(messages)")
     }
 }

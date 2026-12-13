@@ -129,7 +129,6 @@ struct OneWaySyncSetupSheet: View {
     @State private var notify = true
     @State private var notShared = false
     @State private var preview: OneWaySyncLook?
-    @State private var previewing = false
     @State private var showing: String?
     @State private var problem: String?
     @State private var starting = false
@@ -190,7 +189,7 @@ struct OneWaySyncSetupSheet: View {
                 }
             }
         }
-        .task { await load(selectAll: nil) }
+        .task { await load() }
         .onAppear { if !choosingFolders { controller.setupOpened(dropboxParent: dropboxParent) } }
         .onDisappear {
             controller.setupPrefill = nil
@@ -238,7 +237,7 @@ struct OneWaySyncSetupSheet: View {
     /// Nothing is ticked for you, ever: a pair opened from the panes can be your whole Documents.
     /// Only *Review First Run* and *Choose Folders* start from the folders already synced, and a
     /// folder made in Dropbox here is ticked.
-    func load(selectAll _: Bool?) async {
+    func load() async {
         if draft == nil {
             if let prefill = controller.setupPrefill, !choosingFolders {
                 iCloudParent = prefill.iCloud
@@ -290,13 +289,11 @@ struct OneWaySyncSetupSheet: View {
             preview = nil
             return
         }
-        previewing = true
         preview = await controller.preview(draft, folders: Array(ticked), settings: settings)
         freeSpace = await Task.detached(priority: .utility) {
             try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
                 .volumeAvailableCapacityForImportantUsage
         }.value ?? nil
-        previewing = false
     }
 
     // MARK: Step 1
@@ -349,7 +346,7 @@ struct OneWaySyncSetupSheet: View {
                 set(chosen)
                 // Quiet since the sheet opened means quiet where it now points.
                 if side == .dropbox { controller.setupOpened(dropboxParent: chosen) }
-                Task { await load(selectAll: false) }
+                Task { await load() }
             }
             .buttonStyle(.link)
             .scaledFont(.system(size: 11))
@@ -438,7 +435,7 @@ struct OneWaySyncSetupSheet: View {
         ticked.insert(name)
         // SyncCloud's own folder, and Dropbox's answer to it, aren't Dropbox bringing changes in.
         controller.setupOpened(dropboxParent: dropboxParent)
-        Task { await load(selectAll: false) }
+        Task { await load() }
     }
 
     // MARK: Step 2

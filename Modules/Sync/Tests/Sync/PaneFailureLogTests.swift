@@ -56,7 +56,7 @@ import Testing
         let copied = await manager.copyItems(nodes: nodes, toPath: dst, fileManager: present)
         #expect(copied.count == 2)
         #expect(manager.currentError?.message == "Couldn’t copy “\(names[2])” (the other 2 were copied).")
-        #expect(await mine(log, tag).contains { $0.level == .info && $0.message.hasPrefix("Copied 2 of 3 item(s)") },
+        #expect(await mine(log, tag).contains { $0.level == .warning && $0.message.hasPrefix("Copied 2 of 3 item(s)") },
                 "the run's own line is written on a partial failure")
 
         // Two of three gone: counted against the selection.

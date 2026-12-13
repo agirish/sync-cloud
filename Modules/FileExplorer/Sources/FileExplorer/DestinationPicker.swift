@@ -51,8 +51,8 @@ public struct PendingDestination: Identifiable {
     public let onOther: () -> String?
     /// Makes the folder `name` in `parent` and files into it, for the picker's New Folder and its
     /// suggested folder not made yet, so the folder is the transfer's own: undoable and in
-    /// History, and for a move (`moveIntoNewFolder`) made only once the move's checks pass and
-    /// taken back with it by one ⌘Z. Without it the card makes the folder itself, then commits.
+    /// History, and for a move or copy (`moveIntoNewFolder`, `copyIntoNewFolder`) made only once
+    /// its checks pass and taken back with it by one ⌘Z. Without it the card makes the folder itself, then commits.
     public let onCommitIntoNewFolder: ((_ name: String, _ parent: String, _ landed: @escaping Landed) -> Void)?
 
     public init(request: DestinationRequest,

@@ -250,10 +250,12 @@ extension FileSyncManager {
             FileSyncManager.verifyRestructureLanding(performed, root: expandedRoot, fm: fm)
         }
 
-        // Every skip and mismatch, one line each: the finalize stores only the performed subset,
-        // so these lines are the only durable record of planned actions that didn't run.
-        for sentence in execution.skipped {
-            Logger.shared.info("Restructure apply \(manifest.manifestId) skipped: \(sentence)")
+        // Every skip and mismatch: the finalize stores only the performed subset, so these lines
+        // are the only durable record of planned actions that didn't run. WARN, as a command
+        // partly done; the first 20 a line each, every one past them still named.
+        for line in LogNames.capped(execution.skipped, past: "Restructure apply \(manifest.manifestId) skipped",
+                                    line: { "Restructure apply \(manifest.manifestId) skipped: \($0)" }, name: { $0 }) {
+            Logger.shared.warning(line)
         }
         for mismatch in outcome.verifierMismatches {
             Logger.shared.warning("Restructure apply \(manifest.manifestId) verifier: \(mismatch)")
@@ -336,6 +338,12 @@ extension FileSyncManager {
             outcome.producedProfileId = newId
         case .failure(let sentence):
             outcome.surveyRefreshFailure = "Applied; " + sentence
+            // Step 8's line still, so the landing is on record: the files moved either way.
+            Logger.shared.warning("Restructure apply \(manifest.manifestId): \(manifest.family) — "
+                + "\(outcome.summary); verifier "
+                + (outcome.verifierMismatches.isEmpty ? "OK"
+                   : "MISMATCH (\(outcome.verifierMismatches.count))")
+                + "; profile not re-derived: \(sentence) (\(elapsed.text))")
             return outcome
         }
         let newId = outcome.producedProfileId ?? oldDirectoryId
@@ -734,8 +742,9 @@ extension FileSyncManager {
         outcome.verifierMismatches = await enqueueFileOperation {
             FileSyncManager.verifyRestructureLanding(performed, root: expandedRoot, fm: fm)
         }
-        for sentence in execution.skipped {
-            Logger.shared.info("Restructure undo \(manifestId) skipped: \(sentence)")
+        for line in LogNames.capped(execution.skipped, past: "Restructure undo \(manifestId) skipped",
+                                    line: { "Restructure undo \(manifestId) skipped: \($0)" }, name: { $0 }) {
+            Logger.shared.warning(line)
         }
         for mismatch in outcome.verifierMismatches {
             Logger.shared.warning("Restructure undo \(manifestId) verifier: \(mismatch)")

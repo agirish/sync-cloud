@@ -312,7 +312,12 @@ struct SyncCloudApp: App {
         manager.trashViaWorkspace = { urls in
             await withCheckedContinuation { continuation in
                 Task { @MainActor in
-                    NSWorkspace.shared.recycle(urls) { moved, _ in
+                    NSWorkspace.shared.recycle(urls) { moved, error in
+                        // The caller logs each item left behind; only this says why Finder refused.
+                        if let error {
+                            Logger.shared.warning("Finder's Trash refused \(urls.map(\.path).joined(separator: ", ")): "
+                                                  + LogError.describe(error))
+                        }
                         continuation.resume(returning: moved ?? [:])
                     }
                 }

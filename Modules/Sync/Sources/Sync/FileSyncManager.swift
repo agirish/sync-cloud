@@ -3644,7 +3644,7 @@ public class FileSyncManager: ObservableObject {
         // `HeldBack` cases this one is refused here too, not only in bulk.
         if difference.heldBack == .sourceIsSymbolicLink {
             Logger.shared.info("Sync of \(difference.relativePath) refused: \(fromURL.path) is a symbolic link")
-            banner = .refusal("“\(fromURL.lastPathComponent)” is a link, so a copy would be a link too, not what it points to — nothing was \(isMove ? "moved" : "copied")", log: .warn)
+            banner = .refusal("“\(fromURL.lastPathComponent)” is a link, so a copy would be a link too, not what it points to — nothing was \(isMove ? "moved" : "copied")", log: .info)
             return false
         }
 

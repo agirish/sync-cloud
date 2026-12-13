@@ -632,11 +632,11 @@ extension FileSyncManager {
         let paths = scan.tempPaths
         Task.detached(priority: .utility) { [weak self] in
             let removed = OrphanSweeper.removeTempArtifacts(atPaths: paths, fileManager: fm)
-            guard removed > 0, let self else { return }
+            guard !removed.isEmpty, let self else { return }
             await MainActor.run {
                 // Info: files moved to the Trash with nobody asking, so the only record of where
-                // they went.
-                Logger.shared.info("Swept \(removed) orphaned .tmp_ working file(s) to the Trash")
+                // they went — each one named.
+                for line in LogNames.lines("Swept \(removed.count) orphaned .tmp_ working file(s) to the Trash", removed) { Logger.shared.info(line) }
                 // The swept entries are in the cached trees; drop the cache so navigation
                 // doesn't serve ghost entries.
                 self.dropPrefetchedTrees()
@@ -809,9 +809,15 @@ extension FileSyncManager {
                 // warm scan would make "no differences" mean two things. A warning, because it
                 // changes what the result means. Read off the maps in this detached task: walking
                 // the trees on the main actor would cost up to 200k nodes per scan there.
-                for (side, info) in [("left", leftFilesInfo), ("right", rightFilesInfo)]
-                where info.values.contains(where: { $0.isDirectory && $0.isUnexplored }) {
-                    Logger.shared.warning("Scan: the \(side) tree is incomplete — this comparison covers what was walked, and reports nothing under an unread folder as missing")
+                for (side, root, info) in [("left", leftURL.path, leftFilesInfo), ("right", rightURL.path, rightFilesInfo)] {
+                    let unread = info.filter { $0.value.isDirectory && $0.value.isUnexplored }.map(\.key)
+                    guard !unread.isEmpty else { continue }
+                    Logger.shared.warning("[scan] \(scanTag) the \(side) tree is incomplete — this comparison covers what was walked, and reports nothing under an unread folder as missing")
+                    // Named once per launch for the same set, as the cold walk's unreadable entries are.
+                    guard FileDiffEngine.unreadableNamed.isFirst(FileDiffEngine.onceKey("warm " + root, unread)) else { continue }
+                    for line in LogNames.lines("[scan] \(scanTag) \(side) folders not read, under \(root)", unread) {
+                        Logger.shared.warning(line)
+                    }
                 }
                 guard !Task.isCancelled else { return nil }
                 let diffStart = CFAbsoluteTimeGetCurrent()

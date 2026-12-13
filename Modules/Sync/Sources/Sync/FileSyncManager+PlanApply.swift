@@ -156,6 +156,10 @@ extension FileSyncManager {
     public func applyPlan(_ rows: [(id: Int, change: AskClaudePlan.Change)], names: [Int: String] = [:], actionName: String,
                           isHidden: (String) -> Bool, protected: Set<String>) async -> AskClaudePlanOutcome {
         var outcome = AskClaudePlanOutcome()
+        // On every exit, the refusals at the door included: the summary, then each row that
+        // didn't run, by path and reason. Not the card's title: Claude writes it, often from the
+        // question's own words.
+        defer { Self.logPlanApply(outcome, rows) }
         if let blocker = planApplyBlocker {
             for row in rows { outcome.rows[row.id] = .refused("Waiting: \(blocker)") }
             return outcome
@@ -368,10 +372,36 @@ extension FileSyncManager {
             learnFromFiling(fileName: item.from.lastPathComponent, sourcePath: item.from.path,
                             into: item.to.deletingLastPathComponent().path, filedPath: item.to.path)
         }
-        // Not the card's title: Claude writes it, often from the question's own words.
-        Logger.shared.info("Ask Claude applied a card: \(outcome.doneCount) of \(rows.count) done"
-            + (outcome.rows.count > outcome.doneCount ? ", \(outcome.rows.count - outcome.doneCount) skipped or failed" : ""))
         return outcome
+    }
+
+    /// `applyPlan`'s log: one summary line, then each row that didn't run, capped at 20 with every
+    /// path past them named. A refusal is INFO, as the card's row already says it; a disk failure
+    /// is ERROR, since the user asked for that change and it didn't happen, and makes the summary
+    /// WARN, a command partly done.
+    nonisolated static func logPlanApply(_ outcome: AskClaudePlanOutcome,
+                                         _ rows: [(id: Int, change: AskClaudePlan.Change)]) {
+        let notDone = rows.compactMap { row -> (path: String, row: AskClaudePlanOutcome.Row)? in
+            guard let result = outcome.rows[row.id], !result.isDone else { return nil }
+            return (row.change.path, result)
+        }
+        let failed = notDone.filter { if case .failed = $0.row { true } else { false } }
+        let summary = "Ask Claude applied a card: \(outcome.doneCount) of \(rows.count) done"
+            + (notDone.count > failed.count ? ", \(notDone.count - failed.count) skipped" : "")
+            + (failed.isEmpty ? "" : ", \(failed.count) failed")
+        if failed.isEmpty { Logger.shared.info(summary) } else { Logger.shared.warning(summary) }
+        for (kind, items, isError) in [("skipped", notDone.filter { if case .refused = $0.row { true } else { false } }, false),
+                                       ("failed", failed, true)] {
+            let lines = LogNames.capped(items, past: "Ask Claude card: \(kind)", line: { item in
+                let why: String
+                switch item.row {
+                case .refused(let reason), .failed(let reason): why = reason
+                case .done: why = ""
+                }
+                return "Ask Claude card: \(kind) \(item.path) — \(why)"
+            }, name: { $0.path })
+            for line in lines { if isError { Logger.shared.error(line) } else { Logger.shared.info(line) } }
+        }
     }
 
     /// A card's Undo: undoes its Apply only while that step, by `token`, is on top, and returns

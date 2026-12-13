@@ -620,7 +620,7 @@ struct ContentView: View {
     /// live — refused with the reason in the banner, as `FileActionHandler` does for its own.
     func refusedWhileRunLocked() -> Bool {
         guard let reason = runWriteLockReason else { return false }
-        syncManager.banner = .refusal(reason, log: .warn)
+        syncManager.banner = .refusal(reason, log: .info)
         return true
     }
     /// A result message's Undo while a reorganization lands. The undo handlers refuse then too
@@ -878,8 +878,8 @@ struct ContentView: View {
     /// Raises the picker for a rail selection, and runs the transfer into whatever it returns.
     ///
     /// Routes through `moveItems(_:toPath:)` / `pasteItems(_:toPath:isCut:)`, the
-    /// explicit-destination entry points drag-and-drop uses, rather than the cross-pane transfer,
-    /// which derives its own destination and would ignore the folder just chosen.
+    /// explicit-destination entry points, rather than the cross-pane transfer, which derives its
+    /// own destination and would ignore the folder just chosen.
     func requestDestination(for nodes: [FileNode], isMove: Bool) {
         guard let first = nodes.first else { return }
         let root = lensProviderRootExpanded
@@ -4182,8 +4182,7 @@ struct ContentView: View {
             gate.reason = reason
             gate.fileStack = { [weak manager = syncManager] in manager?.undoManager }
             gate.refuse = { [weak manager = syncManager] reason in
-                Logger.shared.info("Undo refused while a run is going — \(reason)")
-                manager?.banner = .refusal(reason, log: .warn)
+                manager?.banner = .refusal(reason, log: .info)
             }
         }
         // "Save as rule…"'s offer holds its message open while it is up — see `holdChanged`.

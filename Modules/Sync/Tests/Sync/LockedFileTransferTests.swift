@@ -139,7 +139,7 @@ import Testing
 
         let removed = OrphanSweeper.removeTempArtifacts(atPaths: [orphan.path], fileManager: trash)
 
-        #expect(removed == 1)
+        #expect(removed == [orphan.path])
         #expect(!FileManager.default.fileExists(atPath: orphan.path))
         #expect(trash.names == [orphan.lastPathComponent])
     }

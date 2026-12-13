@@ -88,7 +88,7 @@ import EventsTestSupport
         // Defense in depth: even if such paths were handed in, they are not deleted.
         let removed = OrphanSweeper.removeTempArtifacts(atPaths: [rollback, userFile], fileManager: fm)
 
-        #expect(removed == 0)
+        #expect(removed.isEmpty)
         #expect(fm.virtualDisk[rollback] != nil)
         #expect(fm.virtualDisk[userFile] != nil)
         #expect(fm.trashedPaths.isEmpty)
@@ -106,7 +106,7 @@ import EventsTestSupport
 
         let removed = OrphanSweeper.removeTempArtifacts(atPaths: [tmp], fileManager: fm)
 
-        #expect(removed == 0)
+        #expect(removed.isEmpty)
         #expect(fm.virtualDisk[tmp] != nil)      // survives, recoverable
         #expect(fm.attemptedRemovePaths.isEmpty) // removeItem never even attempted
     }
@@ -170,7 +170,7 @@ import EventsTestSupport
 
         let removed = OrphanSweeper.removeTempArtifacts(atPaths: scan.tempPaths, fileManager: trash)
 
-        #expect(removed == 2)
+        #expect(removed.count == 2)
         #expect(trash.names == [oldTmp.lastPathComponent, oldTmpDir.lastPathComponent].sorted(),
                 "the swept artifacts left the tree but never reached the test's own Trash")
         #expect(!fm.fileExists(atPath: oldTmp.path))

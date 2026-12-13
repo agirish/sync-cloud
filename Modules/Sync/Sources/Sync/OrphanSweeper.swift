@@ -4,8 +4,9 @@ import Foundation
 /// Conservative cleanup of orphaned working files left behind by a crash or force-quit
 /// mid-operation.
 ///
-/// `safeCopyItem` / `safeMoveItem` stage content in `.tmp_<UUID>` siblings of the
-/// destination and remove them on every normal exit (`defer`), so a surviving `.tmp_` is
+/// Every `.tmp_<UUID>` staging name the app makes is a sibling of its destination, removed on every
+/// normal exit (`defer`): `safeCopyItem` / `safeMoveItem`, Compress and Expand's staging
+/// (`FileSyncManager.stagingURL(in:)`) and Edit's saves (`EditorFileStore`). So a surviving `.tmp_` is
 /// almost always a partial duplicate of a source that still exists. Almost: one path keeps a
 /// temp that is the only copy of a consumed source (`replaceDestinationByMoving`'s double
 /// failure), so the sweep only ever Trashes (recoverable), never unlinks. Two gates keep it off
@@ -26,8 +27,7 @@ public enum OrphanSweeper {
     private static let tempPrefix = ".tmp_"
     private static let rollbackPrefix = ".rollback_"
 
-    /// True when `name` is exactly the staging pattern `safeCopyItem`/`safeMoveItem`
-    /// produce: ".tmp_" + UUID.
+    /// True when `name` is exactly the app's staging pattern (see the type's note): ".tmp_" + UUID.
     public static func isTempArtifactName(_ name: String) -> Bool {
         hasUUIDSuffix(name, prefix: tempPrefix)
     }
@@ -95,10 +95,10 @@ public enum OrphanSweeper {
     /// copy of a consumed source (`replaceDestinationByMoving`'s double failure), so the sweep
     /// must stay recoverable. On a Trash-less volume the artifact stays where it is. Re-checks the
     /// name as defense in depth: only exact `.tmp_<UUID>` names are touched, whatever is passed.
-    /// - Returns: The number of artifacts actually removed.
+    /// - Returns: The paths actually moved to the Trash.
     @discardableResult
-    public static func removeTempArtifacts(atPaths paths: [String], fileManager: FileManaging) -> Int {
-        var removed = 0
+    public static func removeTempArtifacts(atPaths paths: [String], fileManager: FileManaging) -> [String] {
+        var removed: [String] = []
         for path in paths {
             let url = URL(fileURLWithPath: path)
             guard isTempArtifactName(url.lastPathComponent), fileManager.fileExists(atPath: path) else { continue }
@@ -114,13 +114,13 @@ public enum OrphanSweeper {
                     try fileManager.setAttributes([.immutable: false, .appendOnly: false], ofItemAtPath: path)
                     try fileManager.trashItem(at: url, resultingItemURL: nil)
                 }
-                removed += 1
+                removed.append(path)
             } catch {
                 // "Left in place", not "left for the next sweep": on a Trash-less volume no later
                 // sweep can succeed either. WARN once per path per launch, since every scan retries
                 // it; Debug after that. Logged here, not hopped to the main actor: the Logger is
                 // nonisolated, and the hop let a capture's flush marker finish before the line.
-                let logLine = "Orphan sweep: couldn't trash \(path) (\(error.localizedDescription)) — left in place"
+                let logLine = "Orphan sweep: couldn't trash \(path) (\(LogError.describe(error))) — left in place"
                 if unremovableReported.isFirst(path) {
                     Logger.shared.warning(logLine)
                 } else {

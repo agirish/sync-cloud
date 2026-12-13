@@ -126,8 +126,8 @@ public struct OneWaySyncHistoryStore: Sendable {
     /// Writes the entry for a sync about to apply `steps`, before any is applied.
     ///
     /// Nil, and nothing written, for a sync that changes no file and holds nothing new: History
-    /// gets an entry only for a sync that changed or held something, and a pass every 15 minutes
-    /// still holding the same file isn't a new one. Adopting a file and forgetting one gone from
+    /// gets an entry only for a sync that changed or held something, and a later Sync Now still
+    /// holding the same file isn't a new one. Adopting a file and forgetting one gone from
     /// both sides change only the record; apply those without an entry.
     public func begin(
         steps: [OneWaySyncStep], held: [OneWaySyncWait], firstRun: UUID, now: Date, id: UUID = UUID()

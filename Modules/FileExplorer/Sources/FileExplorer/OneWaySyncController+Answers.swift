@@ -119,7 +119,7 @@ extension OneWaySyncController {
             try save(newExclusions)
             try save(newRecord)
         } catch {
-            Logger.shared.error("One-way sync: couldn’t stop syncing \(versions.iCloudPath): \(error.localizedDescription)")
+            Logger.shared.error("One-way sync: couldn’t stop syncing \(versions.iCloudPath): \(LogError.describe(error))")
             let why = OneWaySyncRun.describe(error)
             onProblem("“\(OneWaySyncPath.name(versions.iCloudPath))” is still synced", "SyncCloud couldn’t stop syncing it: \(why)")
             return why
@@ -182,7 +182,7 @@ extension OneWaySyncController {
         // Said on the row: a button pressed while a pass or another answer writes did nothing.
         // A busy refusal comes off with the pass (`OneWaySyncRows.keptAnswerFailures`).
         guard !isRunning, !isAnswering else {
-            Logger.shared.warning("One-way sync: \(button.title) for \(folder) not answered: \(OneWaySyncRows.busyAnswerRefusal)")
+            Logger.shared.info("One-way sync: \(button.title) for \(folder) not answered: \(OneWaySyncRows.busyAnswerRefusal)")
             noteAnswerFailure(folder, button, OneWaySyncRows.busyAnswerRefusal)
             return
         }
@@ -197,7 +197,7 @@ extension OneWaySyncController {
             if let failure = await answer("made \(folder) in Dropbox", then: false, { _ in
                 try OneWaySyncAnswers.createInDropbox(folder, places: places)
             }) {
-                Logger.shared.warning("One-way sync: \(folder) couldn’t be made in Dropbox: \(failure)")
+                // `answer` logged the failure.
                 noteAnswerFailure(folder, button, failure)
                 return
             }
@@ -214,7 +214,7 @@ extension OneWaySyncController {
             do {
                 try save(added)
             } catch {
-                Logger.shared.error("One-way sync: couldn’t start syncing \(folder): \(error.localizedDescription)")
+                Logger.shared.error("One-way sync: couldn’t start syncing \(folder): \(LogError.describe(error))")
                 noteAnswerFailure(folder, button, "\(folder) was made in Dropbox, but SyncCloud couldn’t start syncing it: \(OneWaySyncRun.describe(error))")
                 return
             }
@@ -320,7 +320,7 @@ extension OneWaySyncController {
                 try save(newExclusions)
                 try save(newRecord)
             } catch {
-                Logger.shared.error("One-way sync: couldn’t keep \(keep.count) in Dropbox: \(error.localizedDescription)")
+                Logger.shared.error("One-way sync: couldn’t keep \(keep.count) in Dropbox: \(LogError.describe(error))")
                 return "SyncCloud couldn’t save which files stay in Dropbox: \(OneWaySyncRun.describe(error))"
             }
         }
@@ -376,14 +376,22 @@ extension OneWaySyncController {
         // On the write queue, and no pass starts meanwhile: it would clear the staging folder a
         // restore copies through. Done before the pass below, which would be refused while set.
         isAnswering = true
-        let failed: [String] = await OneWaySyncRun.onWriteQueue {
-            guard let writer = try? OneWaySyncWriter(places: places) else { return ["SyncCloud’s staging folder isn’t usable"] }
+        // nil: no writer, so nothing was tried.
+        let tried: [String]? = await OneWaySyncRun.onWriteQueue {
+            guard let writer = try? OneWaySyncWriter(places: places) else { return nil }
             return OneWaySyncAnswers.reverse(chosen, writer: writer).map { "\($0.0.item): \($0.1)" }
         }
         isAnswering = false
         releaseOwnICloudWrites()
-        Logger.shared.info("One-way sync: reversed \(chosen.count - failed.count) changes in iCloud"
-                           + (failed.isEmpty ? "" : "; not: " + failed.joined(separator: "; ")))
+        guard let failed = tried else {
+            let why = "SyncCloud’s staging folder isn’t usable"
+            Logger.shared.error("One-way sync: reversed none of \(chosen.count) changes in iCloud: \(why)")
+            syncNow()
+            return [why]
+        }
+        let summary = "One-way sync: reversed \(chosen.count - failed.count) of \(chosen.count) changes in iCloud"
+        if failed.isEmpty { Logger.shared.info(summary) } else { Logger.shared.warning(summary + ", \(failed.count) not") }
+        for line in LogNames.lines("One-way sync: not reversed", failed) { Logger.shared.error(line) }
         syncNow()
         return failed
     }

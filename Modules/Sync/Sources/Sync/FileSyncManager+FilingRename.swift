@@ -296,6 +296,8 @@ extension FileSyncManager {
         var doneFolders: [String] = []
         /// Steps the fresh plan no longer proposes.
         var stale = 0
+        /// Their paths, for the log: the count alone can't say which files the pass left.
+        var stalePaths: [String] = []
         /// Independent steps whose move threw. One file each, and nothing else is affected.
         var failed = 0
         /// Files in a renumbering that was rolled back: the whole cohort, not just the member that
@@ -334,6 +336,7 @@ extension FileSyncManager {
         let fm = fileManager
         let profile = filingFolderProfile
         let logger = Logger.shared
+        let elapsed = Elapsed()
 
         // Does this folder's volume distinguish names by case? Asked once per folder, here on the
         // main actor, because the queued closure needs a plain `Sendable` value, and through the
@@ -358,6 +361,7 @@ extension FileSyncManager {
                 // Re-derive: what does this folder look like right now?
                 guard let live = Self.liveFiles(in: dir, fileManager: fm) else {
                     out.stale += plan.steps.count
+                    out.stalePaths += plan.steps.map(\.currentPath)
                     continue
                 }
                 let caseSensitive = caseSensitivity[plan.folderPath] ?? false
@@ -377,6 +381,8 @@ extension FileSyncManager {
                                                   .map(\.cohort))
                 let runnable = plan.steps.filter { survives($0) && !brokenCohorts.contains($0.cohort) }
                 out.stale += plan.steps.count - runnable.count
+                let runnablePaths = Set(runnable.map(\.currentPath))
+                out.stalePaths += plan.steps.map(\.currentPath).filter { !runnablePaths.contains($0) }
 
                 // The units of execution: a cohort-0 step stands alone (a padding fix is right
                 // whatever its neighbours do), and steps sharing a non-zero cohort travel as one.
@@ -436,7 +442,7 @@ extension FileSyncManager {
                         if !applied.isEmpty { appliedHere = true }
                         continue
                     }
-                    logger.warning("Rename pass: “\(failure.step.currentName)” → “\(failure.step.proposedName)” failed: \(failure.error.localizedDescription)")
+                    logger.error("Rename pass: \(failure.step.currentPath) → “\(failure.step.proposedName)” failed: \(LogError.describe(failure.error))")
                     guard unit.cohort != 0 else {
                         // An independent step: nothing else depended on it, so nothing else moves.
                         // Undoing the padding fixes that worked because a third failed would make
@@ -445,20 +451,13 @@ extension FileSyncManager {
                         continue
                     }
 
-                    // Put back what this cohort already moved, newest first. Every name restored
-                    // was vacated by this loop moments ago and no other member targets it, so the
-                    // folder returns to exactly the numbering it had.
-                    //
-                    // That last clause is a planner property. `RenamePlanner.withoutCollisions`
-                    // refuses two steps wanting one target, but says nothing about a step's target
-                    // being another's source, which a cascade looks like (01→02 beside 02→03). What
-                    // holds it: each member's name is `d.parsed.canonicalName(ordinal: target)`,
-                    // keeping the file's own body or rebuilding a bare month-and-year body for its
-                    // own `MonthKey` (`OrdinalMonthName.body(month:year:)`). Members carry different
-                    // keys, so a cascade shifts ordinals while bodies stay put: `02. Jan 2025.pdf`
-                    // and `02. Feb 2025.pdf` are different names. A non-month ordinal scheme, where
-                    // two members could share a body, would break this, and the forward loop would
-                    // start minting " 2" names through `generateUniqueURL`.
+                    // Put back what this cohort already moved, newest first, so the folder returns
+                    // to exactly the numbering it had. Every name restored was vacated by this loop
+                    // moments ago. A cohort can chain through names: two statements dated alike
+                    // share a body, so `1. Jul 2016.pdf` → `2. Jul 2016.pdf` runs after
+                    // `2. Jul 2016.pdf` → `3. Jul 2016.pdf` (`RenamePlanner.sequenced` orders it so).
+                    // Newest first takes a chain back in reverse, so each link's old name is free by
+                    // its turn. A name someone else took meanwhile is the occupied check below.
                     var putBack = 0
                     var stranded: [MoveItemState] = []
                     for move in applied.reversed() {
@@ -466,7 +465,7 @@ extension FileSyncManager {
                         // replace theirs. Leave it and say so. A file stranded under a new name is
                         // plainly visible, while the stranger's recovery would be a `.rollback_`
                         // backup or a Trash item the user must know to look for (`safeMoveItem`
-                        // replaces atomically with a backup, which `finalizeReplacementBackup`
+                        // replaces atomically with a backup, which `finalizeBackup`
                         // prefers to put in the Trash).
                         guard !Self.rollbackTargetIsOccupied(
                             movedTo: move.to, puttingBackTo: move.from,
@@ -482,7 +481,7 @@ extension FileSyncManager {
                             putBack += 1
                         } catch {
                             stranded.append(move)
-                            logger.error("Rename pass: could not put “\(move.to.lastPathComponent)” back to “\(move.from.lastPathComponent)” in \(plan.folderPath): \(error.localizedDescription)")
+                            logger.error("Rename pass: could not put “\(move.to.lastPathComponent)” back to “\(move.from.lastPathComponent)” in \(plan.folderPath): \(LogError.describe(error))")
                         }
                     }
                     // A file the rollback couldn't move stays under its new name, so it stays in
@@ -499,12 +498,29 @@ extension FileSyncManager {
             return out
         }
 
+        // The pass's record, on every exit: each file renamed, every stale step by path, and one
+        // summary line, WARN when anything failed or was rolled back (a command partly done). The
+        // failures themselves are logged above, one line per independent step or cohort.
+        for line in LogNames.lines("Rename pass: renamed", result.moves.map { "\($0.from.path) → \($0.to.lastPathComponent)" }) {
+            Logger.shared.info(line)
+        }
+        for line in LogNames.lines("Rename pass: left, as the folder no longer asks for it", result.stalePaths) {
+            Logger.shared.info(line)
+        }
+        let summary = "Rename pass: renamed \(result.moves.count) file(s)"
+            + (result.stale > 0 ? ", \(result.stale) stale" : "")
+            + (result.failed > 0 ? ", \(result.failed) failed" : "")
+            + (result.abandoned > 0 ? ", \(result.abandoned) in a rolled-back renumbering" : "")
+            + (result.stranded > 0 ? ", \(result.stranded) left under the new name" : "")
+            + " (\(elapsed.text))"
+        if result.failed > 0 || result.abandoned > 0 { Logger.shared.warning(summary) } else { Logger.shared.info(summary) }
+
         guard !result.moves.isEmpty else {
             if result.failed > 0 || result.stale > 0 || result.abandoned > 0 {
                 banner = .warning(Self.renameOutcome(renamed: 0, stale: result.stale,
                                                      failed: result.failed,
                                                      abandoned: result.abandoned,
-                                                     stranded: result.stranded), log: .warn)
+                                                     stranded: result.stranded), log: .info)
             }
             return
         }
@@ -519,7 +535,6 @@ extension FileSyncManager {
         let done = Set(result.doneFolders)
         renamePlans.removeAll { done.contains($0.folderPath) }
 
-        Logger.shared.info("Rename pass: renamed \(n) file(s)\(result.stale > 0 ? ", \(result.stale) stale" : "")\(result.failed > 0 ? ", \(result.failed) failed" : "")\(result.abandoned > 0 ? ", \(result.abandoned) in a rolled-back renumbering" : "")")
         let message = Self.renameOutcome(renamed: n, stale: result.stale, failed: result.failed,
                                          abandoned: result.abandoned, stranded: result.stranded)
         // `undoable:` on both severities. Every outcome here renamed something and registered an
@@ -529,7 +544,7 @@ extension FileSyncManager {
         // undoability are separate: a pass that renamed some files and left others is a warning
         // and undoable. The `renamed: 0` branch above stays unflagged.
         banner = (result.failed > 0 || result.stale > 0 || result.abandoned > 0)
-            ? .warning(message, undoable: true, log: .warn) : .success(message, undoable: true)
+            ? .warning(message, undoable: true, log: .info) : .success(message, undoable: true)
     }
 
     /// The banner sentence for a finished pass. Pure and static so the wording, including what it

@@ -55,7 +55,7 @@ import Events
         ("Modules/FileExplorer/Sources/FileExplorer/CompareCopiesSheet.swift", "Logger.shared.info(\"\"\"", "aligned before comparing"),
         ("MacApp/ContentView.swift", "Logger.shared.info(\"People: discarded", "discarded a finished gather"),
         ("MacApp/ContentView.swift", "Logger.shared.info(\"People: the gather", "was cancelled"),
-        ("Modules/Sync/Sources/Sync/FileSyncManager+Scanning.swift", "Logger.shared.info(\"Swept", "orphaned .tmp_ working"),
+        ("Modules/Sync/Sources/Sync/FileSyncManager+Scanning.swift", "{ Logger.shared.info(line) }", "orphaned .tmp_ working"),
         ("Modules/Settings/Sources/Settings/LoginItemController.swift", "Logger.shared.info(\"Launch-at-login: no round-trip", "no round-trip started"),
         ("Modules/FileExplorer/Sources/FileExplorer/OneWaySyncController.swift", "Logger.shared.info(\"One-way sync: Sync Now not run", "Sync Now not run"),
         ("Modules/Sync/Sources/Sync/PaneColumnGraft.swift", "Logger.shared.info(\"[graft]", "could not be read at"),

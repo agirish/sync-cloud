@@ -1,14 +1,15 @@
 import Events
 import Foundation
 
-/// A "copy the verified-identical files left→right" offer, together with the
-/// `fileOperationsEpoch` its verdicts were hashed under.
+/// Verify All's Match Dates offer (give each right file of a verified-identical pair the left
+/// file's date; nothing is copied), together with the `fileOperationsEpoch` its verdicts were
+/// hashed under. The type and `confirmVerifiedCopy()` keep their names from when the run copied.
 ///
-/// One value on purpose: `confirmVerifiedCopy()` refuses the bulk copy when `asOf` no longer
+/// One value on purpose: `confirmVerifiedCopy()` refuses the bulk write when `asOf` no longer
 /// matches the live epoch. A stamp kept apart from the list could be certified current for a
-/// stale list, and the guard would fail open into a silent bulk overwrite. As part of the value
-/// it can't be forgotten, and a wrong one fails closed: one refused copy and a banner. It also
-/// lets tests build an offer stamped behind the live epoch.
+/// stale list, and the guard would fail open into a silent bulk write. As part of the value it
+/// can't be forgotten, and a wrong one fails closed: one refused run and a banner. It also lets
+/// tests build an offer stamped behind the live epoch.
 public struct VerifiedCopyOffer: Equatable, Sendable {
     /// The differences that verified byte-identical.
     public let differences: [FileDifference]
@@ -17,7 +18,8 @@ public struct VerifiedCopyOffer: Equatable, Sendable {
     /// Both ends of each pair as they read on disk just before their bytes were hashed, keyed by
     /// difference id. The epoch answers "did we write anything since?"; this answers "did anyone?".
     /// A cloud daemon syncing a new right-side version while the dialog is open moves no epoch,
-    /// count or scan generation, and Confirm would overwrite it with the stale left copy.
+    /// count or scan generation, and Confirm would stamp the left file's date on a file that no
+    /// longer matches it.
     ///
     /// Read before the content, so the stamp also covers the hash itself: a write landing mid-hash
     /// shows up in the confirm-time re-stat.
@@ -141,7 +143,7 @@ extension FileSyncManager {
     /// same size). `subset` scopes it (e.g. the table selection); `nil` verifies every eligible
     /// difference. Up to 4 in parallel; cancellable via activeProgress.
     ///
-    /// Publishes `verifiedIdenticalForCopy`, the offer behind the copy-left→right dialog, stamped
+    /// Publishes `verifiedIdenticalForCopy`, the offer behind the Match Dates dialog, stamped
     /// with the epoch its verdicts were hashed under, and only while nothing has superseded them.
     ///
     /// A pass with nothing to offer retracts any standing offer: no eligible candidates, nothing
@@ -169,7 +171,7 @@ extension FileSyncManager {
         // confirm-time guards would otherwise wave the old offer through.
         guard !toVerify.isEmpty else {
             if verifiedIdenticalForCopy != nil {
-                Logger.shared.debug("Verify All: no eligible pairs in the selection — retracted the standing verified-copy offer")
+                Logger.shared.debug("Verify All: no eligible pairs in the selection — retracted the standing Match Dates offer")
             }
             verifiedIdenticalForCopy = nil
             return
@@ -261,7 +263,7 @@ extension FileSyncManager {
             // before the click; offering a bulk write over them under a "cancelled" banner is
             // what the user just declined. Re-run Verify All to get an offer.
             if verifiedIdenticalForCopy != nil {
-                Logger.shared.debug("Verify All: \(progress.isCancelled ? "cancelled" : "nothing verified identical") — retracted the standing verified-copy offer")
+                Logger.shared.debug("Verify All: \(progress.isCancelled ? "cancelled" : "nothing verified identical") — retracted the standing Match Dates offer")
             }
             verifiedIdenticalForCopy = nil
         } else if scanRequestGeneration == startGeneration,
@@ -274,13 +276,13 @@ extension FileSyncManager {
             )
             // The offer is a standing permission for a bulk overwrite with no per-file prompt, so
             // log that it was extended, not only whether it was taken.
-            Logger.shared.info("Verify All: \(verifiedIdentical.count) pair(s) verified identical — offering copy left→right")
+            Logger.shared.info("Verify All: \(verifiedIdentical.count) pair(s) verified identical — offering Match Dates")
         } else {
             // A rescan or a file operation changed the folders while it hashed: no offer, and
             // say why, or "N identical" reads as a missing button (FR61 U9).
             verifiedIdenticalForCopy = nil
             supersededOffer = true
-            Logger.shared.info("Verify All: \(verifiedIdentical.count) pair(s) verified identical, but the folders changed while it ran — no copy offered")
+            Logger.shared.info("Verify All: \(verifiedIdentical.count) pair(s) verified identical, but the folders changed while it ran — no Match Dates offered")
         }
         var parts: [String] = []
         if !verifiedIdentical.isEmpty { parts.append("\(verifiedIdentical.count) identical") }
@@ -292,7 +294,7 @@ extension FileSyncManager {
             banner = nil
         } else {
             let message = "Verify All: " + parts.joined(separator: "; ")
-                + (supersededOffer ? ". No copy offered: the folders changed while it ran" : "")
+                + (supersededOffer ? ". No Match Dates offered: the folders changed while it ran" : "")
             // Anything that differed or couldn't be verified needs the user's attention.
             banner = (differed > 0 || skipped > 0) ? .warning(message, log: .warn)
                 : supersededOffer ? .warning(message, log: .info) : .success(message)
@@ -360,7 +362,7 @@ extension FileSyncManager {
         // verified file was touched.
         guard fileOperationsEpoch == offer.asOf, activeFileOperationsCount == 0 else {
             verifiedIdenticalForCopy = nil
-            banner = .refusal("A file operation ran or is pending — run Verify All again", log: .warn)
+            banner = .refusal("A file operation ran or is pending — run Verify All again", log: .info)
             return nil
         }
         // The epoch and count can't see writers outside this app, and the dialog can stay open

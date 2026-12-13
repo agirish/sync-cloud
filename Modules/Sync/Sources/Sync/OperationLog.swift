@@ -84,6 +84,17 @@ public enum LogNames {
             "\(prefix) \(r.lowerBound + 1)–\(r.upperBound) of \(sorted.count): " + sorted[r].joined(separator: ", ")
         }
     }
+
+    /// Per-item lines from a loop, capped and never dropped: the first `first` items each get
+    /// `line(item)`, in order, and every item past them is named in ``lines(_:_:)`` under
+    /// `"<past>, past the first N logged above"`. `name` is what the overflow lines keep of an item.
+    public static func capped<Item>(_ items: [Item], first: Int = 20, past: String,
+                                    line: (Item) -> String, name: (Item) -> String) -> [String] {
+        let shown = items.prefix(first).map(line)
+        guard items.count > first else { return shown }
+        let rest = items.dropFirst(first).map(name)
+        return shown + lines("\(past): \(rest.count) more, past the first \(first) logged above", rest)
+    }
 }
 
 /// An error as a log line writes it. A system error (Cocoa, POSIX, OSStatus, URL, Mach) gives its

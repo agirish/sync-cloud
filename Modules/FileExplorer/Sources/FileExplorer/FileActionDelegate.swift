@@ -132,8 +132,8 @@ public protocol FileActionDelegate: Sendable {
     /// (`FileSyncManager.newFolderWithSelectionParent`).
     func handleNewFolderWithSelection(_ nodes: [FileNode])
 
-    /// Whether this host can open rows in their apps (Open, Open With ▸). Gated like the doors
-    /// above: a conformer with no handler behind it draws neither item.
+    /// Whether this host can open rows in their apps (Open, Open With ▸). Opening writes nothing,
+    /// so it needs no handler, as Share… doesn't; a conformer that draws no file pane says no.
     var canOpenInApps: Bool { get }
 
     /// Opens files and packages in an app: each in its own default with `app` nil (Open), or all

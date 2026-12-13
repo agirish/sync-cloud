@@ -232,7 +232,12 @@ extension FileSyncManager {
                         var isDir: ObjCBool = false
                         guard fm.fileExists(atPath: (f as NSString).deletingLastPathComponent, isDirectory: &isDir),
                               isDir.boolValue else { continue }
-                        try? fm.createDirectory(at: URL(fileURLWithPath: f), withIntermediateDirectories: false)
+                        do {
+                            try fm.createDirectory(at: URL(fileURLWithPath: f), withIntermediateDirectories: false)
+                        } catch {
+                            // The moves into it then fail and say so; this says why.
+                            Logger.shared.warning("Redo: could not make the folder \(f) again: \(LogError.describe(error))")
+                        }
                     }
                 }
             }

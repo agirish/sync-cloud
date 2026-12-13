@@ -882,7 +882,9 @@ extension FileSyncManager {
         // reaching it means a caller wired the gate wrong.
         let unattributed = Set(paths).subtracting(attributed)
         if !unattributed.isEmpty {
-            Logger.shared.warning("Duplicates: refused \(unattributed.count) path(s) at the last check before removal because they belong to none of the groups being verified — \(unattributed.sorted().joined(separator: ", "))")
+            for line in LogNames.lines("Duplicates: refused \(unattributed.count) path(s) at the last check before removal because they belong to none of the groups being verified", Array(unattributed)) {
+                Logger.shared.warning(line)
+            }
             refusedPaths.formUnion(unattributed)
         }
         return refusedPaths
@@ -1594,7 +1596,9 @@ extension FileSyncManager {
         // cannot attribute to a fold has been re-verified by nothing.
         let unattributed = Set(paths).subtracting(attributed)
         if !unattributed.isEmpty {
-            Logger.shared.warning("Duplicates merge: refused \(unattributed.count) path(s) at the last check before removal because they belong to none of the folds being verified — \(unattributed.sorted().joined(separator: ", "))")
+            for line in LogNames.lines("Duplicates merge: refused \(unattributed.count) path(s) at the last check before removal because they belong to none of the folds being verified", Array(unattributed)) {
+                Logger.shared.warning(line)
+            }
             refused.formUnion(unattributed)
         }
         return refused
@@ -1762,7 +1766,9 @@ extension FileSyncManager {
             // without a Trash. Refused whole, like the link case above.
             guard plan.unreadDirs.isEmpty else {
                 let dirs = plan.unreadDirs.prefix(3).map { "“\($0)”" }.joined(separator: ", ")
-                Logger.shared.warning("Duplicates merge: “\(redundant.name)” holds \(plan.unreadDirs.count) folder(s) that could not be read (\(plan.unreadDirs.joined(separator: ", "))) — refusing to merge and trash it")
+                for line in LogNames.lines("Duplicates merge: “\(redundant.name)” holds \(plan.unreadDirs.count) folder(s) that could not be read, so it is neither merged nor trashed", plan.unreadDirs) {
+                    Logger.shared.warning(line)
+                }
                 // The copy's own folder unreadable comes back as one entry bearing its name.
                 let what = plan.unreadDirs == [redundant.name] ? "“\(redundant.name)”" : "\(dirs) in “\(redundant.name)”"
                 banner = .refusal("Can’t merge “\(group.name)”: \(what) couldn’t be read, so its contents can’t be checked. Open it, or make it available offline, then rescan.", log: .loggedAtSite)
@@ -1804,7 +1810,7 @@ extension FileSyncManager {
                     } catch {
                         // Record the underlying cause: the user-facing alert only says "some files
                         // couldn't be merged", so without this the reason is unrecoverable.
-                        logger.warning("Duplicates merge: copying “\(step.src.lastPathComponent)” into \(keeperURL.lastPathComponent) failed: \(error.localizedDescription)")
+                        logger.warning("Duplicates merge: copying \(step.src.path) into \(keeperURL.path) failed: \(LogError.describe(error))")
                         failed = true
                         break
                     }

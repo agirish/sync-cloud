@@ -1138,8 +1138,8 @@ extension FileSyncManager {
 
     /// The backend identity derivable from settings alone: what ``filingBackendIdentity`` falls back
     /// to when the app hasn't supplied one (the CLI and tests, which have no Keychain downgrade to
-    /// account for). Resolved through `currentModel` so a stored id from before a model refresh keys
-    /// the same as the model that will run.
+    /// account for). Resolved through `AskClaudeModels.option(for:)` (``filingRefineModelID``) so a
+    /// stored id from before a model refresh keys the same as the model that will run.
     ///
     /// `.free` is the on-device identity unconditionally, not only when cloud is off: a free-pass
     /// verdict is an on-device verdict, and keyed under a cloud model's name a later refine pass
@@ -1922,7 +1922,7 @@ extension FileSyncManager {
                                lesson: lesson, restoring: position)
             let folderName = (destination.path as NSString).lastPathComponent
             banner = .success("Filed “\(suggestion.fileName)” → \(folderName)" + Self.copiedPhrase(copied), undoable: true)
-            Logger.shared.info("Filing: filed “\(suggestion.fileName)” → \(folderName)\(remembered ? " (remembered as a rule)" : "")")
+            Logger.shared.info("Filing: filed “\(suggestion.fileName)” → \(folderName)\(remembered ? " (remembered as a rule)" : "") at \(destination.path)")
             return .moved
         case .noMoveNeeded:
             // The chosen folder is where the file already lives: nothing to do, and said so. The
@@ -2127,7 +2127,11 @@ extension FileSyncManager {
             do {
                 // Gone since the scan (moved, renamed or deleted): said as that, not as a filing
                 // that failed and left the file in place.
-                guard fm.fileExists(atPath: src.path) else { return .failed(reason: Self.filingSourceGoneReason) }
+                guard fm.fileExists(atPath: src.path) else {
+                    // A refusal the alert states: INFO, and the alert below writes no line.
+                    logger.info("Filing: \(src.path) is gone since the scan, so not filed")
+                    return .failed(reason: Self.filingSourceGoneReason)
+                }
                 // And it must still be the file the card is about. Existence says only that the
                 // path is occupied: a queue is stepped through minutes after the scan, and a browser
                 // can re-download over the name or an editor save another document to it. Moving
@@ -2207,16 +2211,22 @@ extension FileSyncManager {
                     throw error
                 }
             } catch {
-                // Record the cause: the generic alert below can't carry it.
-                logger.warning("Filing: moving “\(suggestion.fileName)” into \(destFolder.lastPathComponent) failed: \(error.localizedDescription)")
+                // The failure's one line, cause and both paths: the generic alert below can't
+                // carry them, so it writes no line of its own.
+                let line = "Filing: moving \(suggestion.filePath) into \(destFolder.path) failed: \(LogError.describe(error))"
                 // A vanished destination tree is something the user can act on ("plug the volume
                 // back in, rescan"), unlike a generic I/O failure, so it says so instead of
                 // "couldn't file this item", as do a document destination and a changed file.
+                // The first three are refusals the alert states, so INFO; the rest ERROR.
                 switch error as? FileOperationError {
-                case .destinationIsADocument?, .sourceChangedSinceScan?, .destinationRootUnavailable?,
-                     .renumberingFailed?:
+                case .destinationIsADocument?, .sourceChangedSinceScan?, .destinationRootUnavailable?:
+                    logger.info(line)
+                    return .failed(reason: error.localizedDescription)
+                case .renumberingFailed?:
+                    logger.error(line)
                     return .failed(reason: error.localizedDescription)
                 default:
+                    logger.error(line)
                     return .failed(reason: nil)
                 }
             }
@@ -2225,10 +2235,10 @@ extension FileSyncManager {
         switch outcome {
         case .failed(let reason):
             let said = reason ?? "Couldn’t file this item; it was left in place."
+            // The move's own line above names the cause and both paths, at its level, in a batch
+            // too; the alert adds none.
             if presents {
-                present(.filingFailed(item: suggestion.fileName, path: suggestion.filePath, reason: said))
-            } else {
-                logger.warning("Filing: couldn’t file “\(suggestion.fileName)”: \(said)")
+                present(.filingFailed(item: suggestion.fileName, path: suggestion.filePath, reason: said), logged: false)
             }
             return .failed(reason: said)
         case .moved(let dst, let overwritten, let renumbered):
@@ -2255,7 +2265,7 @@ extension FileSyncManager {
             let to = folder.appendingPathComponent(step.proposedName)
             if fm.fileExists(atPath: to.path),
                !isCaseOnlyRenaming(source: from, destination: to, caseSensitiveVolume: caseSensitive) {
-                Logger.shared.warning("Filing: renumbering “\(step.currentName)” → “\(step.proposedName)” in \(folder.lastPathComponent): the name is taken")
+                Logger.shared.warning("Filing: renumbering “\(step.currentName)” → “\(step.proposedName)” in \(folder.path): the name is taken")
                 putBack(renumbered, in: folder, fileManager: fm)
                 throw FileOperationError.renumberingFailed(folderName: folder.lastPathComponent)
             }
@@ -2264,7 +2274,7 @@ extension FileSyncManager {
                                                                    caseSensitiveVolume: caseSensitive)
                 renumbered.append((from: from, to: to, overwritten: overwritten))
             } catch {
-                Logger.shared.warning("Filing: renumbering “\(step.currentName)” → “\(step.proposedName)” in \(folder.lastPathComponent) failed: \(error.localizedDescription)")
+                Logger.shared.warning("Filing: renumbering “\(step.currentName)” → “\(step.proposedName)” in \(folder.path) failed: \(LogError.describe(error))")
                 putBack(renumbered, in: folder, fileManager: fm)
                 throw FileOperationError.renumberingFailed(folderName: folder.lastPathComponent)
             }

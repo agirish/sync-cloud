@@ -59,9 +59,8 @@ public class FileActionHandler {
     /// tooltip would. Undo waits too, but not here: ⌘Z is the window's, refused by `RunUndoGate`.
     private func refusedWhileRunning() -> Bool {
         guard let run = syncManager.activeProgress else { return false }
-        let reason = run.runLockReason ?? Progress.genericRunLockReason
-        Logger.shared.info("File action refused while a run is going: \(run.localizedDescription ?? "a run") — \(reason)")
-        syncManager.banner = .refusal(reason, log: .warn)
+        // The reason names the run; the banner's copy is the one line, at INFO.
+        syncManager.banner = .refusal(run.runLockReason ?? Progress.genericRunLockReason, log: .info)
         return true
     }
 
@@ -209,8 +208,9 @@ public class FileActionHandler {
     }
     
     /// Moves the given items into the directory at `destinationPath`.
-    /// This is drag & drop's move route; unlike the cut+paste route it never touches the
-    /// internal clipboard, and unlike the pane-to-pane move it targets an explicit directory.
+    /// This is Move To…'s route (the destination picker); unlike the cut+paste route it never
+    /// touches the internal clipboard, and unlike the pane-to-pane move it targets an explicit
+    /// directory.
     /// Confirmation lives in the sync layer's `transferConfirmer`, as for the pane-to-pane
     /// `moveItems` above: no prompt here.
     ///
@@ -219,7 +219,7 @@ public class FileActionHandler {
     public func moveItems(_ nodes: [FileNode], toPath destinationPath: String, onLanded: (@MainActor () -> Void)? = nil) {
         guard !refusedWhileRunning() else { return }
         let destDisplayName = providerDisplayName(forPath: destinationPath)
-        Logger.shared.info("User initiated move of \(nodes.count) item(s) to a dropped-on directory")
+        Logger.shared.info("User initiated move of \(nodes.count) item(s) to \(destinationPath)")
         let hidden = syncManager.typeFilterHiddenCounts(inside: nodes)
         Task {
             let receipt = SyncRunReceipt()
@@ -363,8 +363,7 @@ public class FileActionHandler {
             let nodes = SystemClipboard.nodes(from: pasteboard)
             guard !nodes.isEmpty else {
                 // Said on screen too, or ⌘V reads as ignored (FR61 U15).
-                Logger.shared.warning("Paste: the pasteboard's files are no longer on disk")
-                syncManager.banner = .refusal("The copied files are no longer there", log: .loggedAtSite)
+                syncManager.banner = .refusal("The copied files are no longer there", log: .info)
                 return
             }
             Logger.shared.info("User pasted \(nodes.count) item(s) from another app")

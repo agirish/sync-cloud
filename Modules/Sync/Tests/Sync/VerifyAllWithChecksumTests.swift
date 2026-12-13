@@ -94,7 +94,7 @@ import Events
         #expect(manager.verifiedIdenticalForCopy == nil,
                 "verdicts hashed across a file operation must not become a bulk-copy offer")
         // And it says so, or "1 identical" reads as a missing button (FR61 U9).
-        #expect(manager.banner?.message.hasSuffix(". No copy offered: the folders changed while it ran") == true,
+        #expect(manager.banner?.message.hasSuffix(". No Match Dates offered: the folders changed while it ran") == true,
                 "banner: \(manager.banner?.message ?? "-")")
         #expect(manager.banner?.severity == .warning)
     }

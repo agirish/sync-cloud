@@ -119,18 +119,20 @@ extension FileSyncManager {
         // The bank folder beside the archive may not exist yet (`Archive/Halden Brookes/…`).
         let parents = missingFolders(for: [(offer.target as NSString).deletingLastPathComponent])
         // In the file-operation queue, behind anything already moving files in or out of it.
-        let moveError: String? = await enqueueFileOperation {
+        let moveError: Error? = await enqueueFileOperation {
             do {
                 try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try FileManager.default.moveItem(at: from, to: to)
                 return nil
             } catch {
                 Self.removeIfEmpty(parents)
-                return error.localizedDescription
+                return error
             }
         }
         if let moveError {
-            banner = .refusal("Couldn’t move “\(from.lastPathComponent)” out of \(offer.archiveName): \(moveError)", log: .warn)
+            // ERROR: the move the user asked for didn't happen. The banner's copy goes at INFO.
+            Logger.shared.error("Filing: could not move \(from.path) out of \(offer.archiveName) → \(to.path): \(LogError.describe(moveError))")
+            banner = .refusal("Couldn’t move “\(from.lastPathComponent)” out of \(offer.archiveName): \(moveError.localizedDescription)", log: .loggedAtSite)
             return 0
         }
         filingArchiveOfferCache = (filingSuggestionsGeneration, [:])
@@ -150,13 +152,16 @@ extension FileSyncManager {
         if n == 0 {
             // Nothing filed: the account goes back where it was, in the queue, so the move isn't
             // left without a ⌘Z; said so if it can't.
-            let back: Bool = await enqueueFileOperation {
-                do { try FileManager.default.moveItem(at: to, to: from); Self.removeIfEmpty(parents); return true } catch { return false }
+            let backError: Error? = await enqueueFileOperation {
+                do { try FileManager.default.moveItem(at: to, to: from); Self.removeIfEmpty(parents); return nil } catch { return error }
             }
-            if back {
-                repointFiling(from: offer.target, to: offer.accountFolder, root: root, intoArchive: true, registersUndo: false)
+            if let backError {
+                Logger.shared.warning("Filing: filed nothing, and \(to.path) could not go back into \(offer.archiveName) at \(from.path): \(LogError.describe(backError))")
+                banner = .warning("Filed nothing, and “\(to.lastPathComponent)” couldn’t go back into \(offer.archiveName); it is beside it now", log: .loggedAtSite)
             } else {
-                banner = .warning("Filed nothing, and “\(to.lastPathComponent)” couldn’t go back into \(offer.archiveName); it is beside it now", log: .warn)
+                // The line above says it moved out; this one says it's back, or the log would end wrong.
+                Logger.shared.info("Filing: filed nothing, so moved \(to.path) back into \(offer.archiveName) at \(from.path)")
+                repointFiling(from: offer.target, to: offer.accountFolder, root: root, intoArchive: true, registersUndo: false)
             }
         }
         return n

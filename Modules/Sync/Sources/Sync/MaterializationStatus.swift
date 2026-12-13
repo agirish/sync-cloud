@@ -6,8 +6,9 @@ import Foundation
 /// metadata-only call that does NOT fetch the file (opening or reading it would). Kept pure and
 /// nonisolated so the flag math is unit-tested and the lstat can run off the main thread.
 public enum MaterializationStatus {
-    /// `SF_DATALESS` from `<sys/stat.h>` — set when a file's content isn't present locally. Defined
-    /// here because the constant isn't surfaced in the Swift `Darwin` overlay.
+    /// `SF_DATALESS` from `<sys/stat.h>` — set when a file's content isn't present locally. The
+    /// Darwin overlay has it too (`FileManaging` reads `SF_DATALESS`); this copy keeps the flag
+    /// math testable as a plain value.
     static let datalessFlag: UInt32 = 0x4000_0000
 
     /// Whether a stat's `st_flags` marks the file dataless (cloud-only).
