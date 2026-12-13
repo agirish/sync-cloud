@@ -173,7 +173,7 @@ public struct VaultReadPlan: Equatable, Sendable {
 
     /// A year's folder: the year alone, or the year, a dash and a name ("2023 - Pat"), never a
     /// year that starts a name ("2019 Subaru Odyssey", the third review). The issuer takes one alike
-    /// (``VaultAccountReading/accountIssuer(_:under:people:)``).
+    /// (``VaultReading/accountIssuer(_:page:under:people:issuers:)``).
     static let yearFolderPattern = #"^((?:19|20)[0-9]{2})(?:\s*[-–—]\s*\S.*)?$"#
     private static let yearFolder = try! NSRegularExpression(pattern: yearFolderPattern)
     private static let yearInName = try! NSRegularExpression(pattern: #"(?<![0-9])(20[0-9]{2})(?![0-9])"#)
@@ -210,7 +210,7 @@ public struct VaultReadPlan: Equatable, Sendable {
            schoolPapers.firstMatch(in: name, range: NSRange(location: 0, length: (name as NSString).length)) == nil {
             return nil
         }
-        // A year's folder, as ``VaultAccountReading/accountIssuer(_:under:people:)`` takes one:
+        // A year's folder, as ``VaultReading/accountIssuer(_:page:under:people:issuers:)`` takes one:
         // "2024", or "2023 - Lindqvist", a year's papers of one person, whose rest stays in the
         // account so each year is one account's (the second review: "2023 - X" and "2024 - X" were
         // two accounts of one year each).

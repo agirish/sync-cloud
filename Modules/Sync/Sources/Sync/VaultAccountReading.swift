@@ -2,8 +2,10 @@ import Foundation
 
 /// Account numbers from a household's papers under Health, Home, Vehicles and School: a plan's
 /// member ID, a utility's account number, a loan, a policy, a student ID. One reader for all of
-/// them, by the labels such papers print beside the number (``PrintedPage``); who issued it comes
-/// from the folder the household filed it in, which names it better than any logo the scan reads.
+/// them, by the labels such papers print beside the number (``PrintedPage``). Who issued it comes
+/// from a folder named for the issuer, else from the paper's file name when the paper prints that
+/// name too, else from a company's line at the top of the paper, else from the folder of its kind
+/// (``accountIssuer(_:page:under:people:issuers:)``).
 ///
 /// Read only for a file in one of those areas (``VaultReadPlan/area(of:)``): elsewhere an
 /// "Account Number" is a bank's on a petition, or an employer's on a tax form.
@@ -61,11 +63,11 @@ extension VaultReading {
     /// (``VaultReadPlan/area(of:under:)``); `people` keeps a person's folder from being taken for
     /// who issued the account.
     static func accountNumbers(on page: PrintedPage, from path: String, under roots: [String] = [],
-                               people: [Person] = []) -> [VaultFind] {
+                               people: [Person] = [], issuers: VaultIssuers = VaultIssuers()) -> [VaultFind] {
         guard VaultReadPlan.area(of: path, under: roots) == .accounts else { return [] }
         var out: [VaultFind] = []
         var seen = Set<String>()
-        let facts = AccountPageFacts(page: page, path: path, roots: roots, people: people)
+        let facts = AccountPageFacts(page: page, path: path, roots: roots, people: people, issuers: issuers)
         let school = isSchoolPaper(path, under: roots) && !namesUIDAI(page)
         for kind in accountKinds {
             let isVINKind = kind.name == "VIN"
@@ -181,8 +183,9 @@ extension VaultReading {
 
     /// An account's number read without its label, from the paper it was seen on.
     static func bareAccountFind(_ value: String, on page: PrintedPage, from path: String, under roots: [String] = [],
-                                people: [Person] = []) -> VaultFind {
-        accountFind(value, kind: "Account number", facts: AccountPageFacts(page: page, path: path, roots: roots, people: people))
+                                people: [Person] = [], issuers: VaultIssuers = VaultIssuers()) -> VaultFind {
+        accountFind(value, kind: "Account number",
+                    facts: AccountPageFacts(page: page, path: path, roots: roots, people: people, issuers: issuers))
     }
 
     /// What every number on one page shares, each worked out once and only when asked: the
@@ -192,15 +195,16 @@ extension VaultReading {
         let path: String
         let roots: [String]
         let people: [Person]
-        init(page: PrintedPage, path: String, roots: [String], people: [Person]) {
-            (self.page, self.path, self.roots, self.people) = (page, path, roots, people)
+        let issuers: VaultIssuers
+        init(page: PrintedPage, path: String, roots: [String], people: [Person], issuers: VaultIssuers) {
+            (self.page, self.path, self.roots, self.people, self.issuers) = (page, path, roots, people, issuers)
         }
         lazy var group: String? = VaultReading.groupNumber(on: page)
         lazy var holder: String? = page.value(preferring: VaultReading.holderLabels, VaultReading.holderValue,
                                               keeping: VaultReading.nameOnly)
         lazy var subscriber: String? = page.value(preferring: ["subscriber name"], VaultReading.holderValue,
                                                   keeping: VaultReading.nameOnly)
-        lazy var issuer: String? = VaultReading.accountIssuer(path, under: roots, people: people)
+        lazy var issuer: String? = VaultReading.accountIssuer(path, page: page, under: roots, people: people, issuers: issuers)
     }
 
     /// The birth date printed in a number's own row, when its label's row names one ("Medical
@@ -259,8 +263,73 @@ extension VaultReading {
     private static let paperFolders: Set<String> = [
         "id cards", "id card", "id", "cards", "statements", "statement", "lease statements", "policy", "policies",
         "insurance", "plans & coverage", "coverage", "registration", "payments", "payment", "loan", "extension",
-        "papers", "car papers", "account", "todo", "us", "in", "utilities", "documents",
+        "papers", "car papers", "account", "todo", "us", "in", "utilities", "documents", "delinquency", "financials",
+        "tax", "records", "test results", "claims", "transfer", "lease", "subscriptions", "charging",
     ]
+
+    /// Folders that name a kind of account rather than who issued it: "Insurance" in
+    /// `Home/Insurance/2025`, "Dental" in `Health/Dental/2024` (VD1). Taken only when nothing
+    /// better names the issuer.
+    static let kindFolders: Set<String> = [
+        "insurance", "medical", "dental", "vision", "mortgage", "hoa", "health", "home", "vehicles", "school",
+        "utilities", "visitor insurance", "phone", "internet", "auto insurance", "car insurance", "home insurance",
+        "homeowners insurance", "renters insurance", "health insurance", "dental insurance", "vision insurance",
+        "life insurance", "umbrella insurance",
+    ]
+
+    /// Words a file's name may lead with that say what kind of paper it is, never who sent it:
+    /// "Mortgage Statement", "Auto Policy", "Annual Escrow Statement", "Proof of Insurance".
+    static let genericLeads: Set<String> = [
+        "insurance", "medical", "dental", "vision", "mortgage", "hoa", "health", "home", "homeowners", "renters",
+        "auto", "car", "vehicle", "life", "umbrella", "school", "utilities", "utility", "phone", "internet",
+        "monthly", "annual", "yearly", "quarterly", "proof", "escrow", "personal", "new", "my", "our", "your",
+        "tax", "account", "loan", "plan", "premium", "visitor", "travel", "auto-pay", "autopay", "rate",
+    ]
+
+    /// Whether `name` is a word for a kind of account or paper, one word long ("Car",
+    /// "Mortgage"): never a saved issuer's name to look for on papers.
+    static func namesAKindOfPaper(_ name: String) -> Bool {
+        let words = name.lowercased().split { !$0.isLetter && $0 != "-" }.map(String.init)
+        return words.count == 1 && (genericLeads.contains(words[0]) || nameWords.contains(words[0]))
+            || kindFolders.contains(name.lowercased())
+    }
+
+    /// Trailing words a folder named for its issuer adds about its papers: "Documents" in "GEICO
+    /// Documents".
+    private static let folderTails: Set<String> = [
+        "documents", "docs", "papers", "statements", "records", "files", "bills", "policies", "cards",
+    ]
+
+    /// Who issued the account (VD1, TA): the household's folder for it, when that folder names an
+    /// issuer ("LVMUD" in `Home/Utilities/LVMUD/2024`, "GEICO" in `GEICO Documents - Jan 2024-Jul
+    /// 2024`); under a folder of the account's kind ("Insurance", "Dental"), the issuer the file's
+    /// name leads with when the paper prints it too ("Hippo" in "Hippo Declarations - Feb 2024-Feb
+    /// 2025", "Chase" in "Form 1098 - Chase - 2024"); else the company a line at the top of the paper
+    /// names ("Union Home Mortgage Corp."); else the kind's folder. A folder named for its issuer
+    /// holds papers named for what they are ("Rate Class", "Auto Pay"), which the paper prints too,
+    /// so its name goes first; a name the paper does not print is passed over ("Billing").
+    ///
+    /// Each is given the name the user saved for it (``VaultIssuers``, TB); with no company line,
+    /// a saved issuer the top of the paper prints; and the issuer the user named for this very
+    /// paper (Who Issued This?) before everything.
+    static func accountIssuer(_ path: String, page: PrintedPage? = nil, under roots: [String] = [],
+                              people: [Person] = [], issuers: VaultIssuers = VaultIssuers()) -> String? {
+        if let named = issuers.issuer(ofPaper: path) { return named.name }
+        let registry = people.isEmpty ? nil : PersonRegistry(people: people)
+        let household = householdWords(people)
+        let folder = folderIssuer(path, under: roots, registry: registry)
+        if let folder, !kindFolders.contains(folder.lowercased()) { return issuers.canonical(folder) }
+        if let page {
+            let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+            if let named = issuersNamed(in: name, registry: registry, household: household)
+                .first(where: { prints($0, on: page) }) {
+                return issuers.canonical(named)
+            }
+            if let company = companyLine(on: page) { return issuers.canonical(company) }
+            if let saved = issuers.printed(on: page) { return saved }
+        }
+        return folder
+    }
 
     /// Who issued the account, as the household's folders name it: the last folder below the
     /// area that is neither a year (or a year's folder, "2023 - Lindqvist"), a kind of paper, nor one
@@ -268,17 +337,146 @@ extension VaultReading {
     /// `School/US/Twin Willow/Liv`, "Medical" in `Health/Medical/Sigrid/ID Cards`). With none,
     /// the folder just below the area ("Insurance" in `Home/Insurance/Policy`); nil when the paper
     /// sits in the area itself.
-    static func accountIssuer(_ path: String, under roots: [String] = [], people: [Person] = []) -> String? {
+    private static func folderIssuer(_ path: String, under roots: [String], registry: PersonRegistry?) -> String? {
         let place = VaultReadPlan.place(of: path, under: roots)
         guard place.count > 1 else { return nil }
         let below = place.dropFirst()
-        let registry = people.isEmpty ? nil : PersonRegistry(people: people)
         let notAPerson = below.filter { registry?.detect(in: $0).isEmpty ?? true }
         let named = notAPerson.filter { folder in
             !paperFolders.contains(folder.lowercased())
                 && folder.range(of: VaultReadPlan.yearFolderPattern, options: .regularExpression) == nil
         }
-        return named.last ?? notAPerson.first
+        // A folder named for its issuer and its papers' dates: "GEICO Documents - Jan 2024-Jul 2024".
+        return named.last.map(folderName) ?? notAPerson.first
+    }
+
+    /// A folder named for its issuer, without what it adds about its papers: "GEICO" for "GEICO
+    /// Documents - Jan 2024-Jul 2024"; "Bank of America", "Tesla Model 3" and "Student Loans -
+    /// Nelnet" whole.
+    static func folderName(_ folder: String) -> String {
+        var name = folder
+        if let dash = name.range(of: " - "),
+           name[dash.upperBound...].range(of: #"(?<![0-9])(?:19|20)[0-9]{2}(?![0-9])"#, options: .regularExpression) != nil {
+            name = String(name[..<dash.lowerBound])
+        }
+        var words = name.split(separator: " ").map(String.init)
+        while words.count > 1, let last = words.last, folderTails.contains(last.lowercased()) { words.removeLast() }
+        return words.isEmpty ? folder : words.joined(separator: " ")
+    }
+
+    /// Every word of three letters or more the household's names are made of, lowercased: a
+    /// surname they share is no issuer ("Lindqvist - Renters Policy").
+    static func householdWords(_ people: [Person]) -> Set<String> {
+        var words = Set<String>()
+        for person in people {
+            for name in [person.displayName] + person.fullNames + person.aliases {
+                for word in name.lowercased().split(whereSeparator: { !$0.isLetter }) where word.count >= 3 {
+                    words.insert(String(word))
+                }
+            }
+        }
+        return words
+    }
+
+    /// Words a file's name uses for what a paper is, or when, never for who sent it: the issuer
+    /// is the words before the first of these.
+    static let nameWords: Set<String> = [
+        "id", "ids", "card", "cards", "eob", "policy", "policies", "declarations", "declaration", "evidence", "of",
+        "renewal", "offer", "claim", "claims", "invoice", "invoices", "statement", "statements", "welcome", "letter",
+        "notice", "form", "summary", "bill", "bills", "billing", "receipt", "confirmation", "terms", "and",
+        "conditions", "booklet", "quote", "service", "transfer", "health", "records", "record", "visit", "visits",
+        "office", "results", "report", "registration", "lease", "payment", "payments", "transactions", "order",
+        "agreement", "contract", "application", "disclosure", "certificate", "schedule", "history", "estimate",
+        "explanation", "benefit", "benefits", "coverage", "member", "membership", "enrollment", "enrolment", "delinquency",
+        "admission", "transcript", "tuition", "fee", "fees", "prescription", "lab", "labs", "referral", "test", "tests",
+        "change", "document", "documents", "other", "signature", "page", "scan", "copy", "signed", "final", "front",
+        "back", "the", "for", "to", "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "sept", "oct",
+        "nov", "dec", "january", "february", "march", "april", "june", "july", "august", "september", "october",
+        "november", "december",
+    ]
+
+    /// The issuers a file's name may lead with, in its order: each part between " - " gives the
+    /// words before its first ``nameWords`` word, if it starts with a capital, leads with no word
+    /// for a kind of paper ("Mortgage Statement") and is no form's number ("Form 1098") nor one
+    /// of the household's people or the names they share (`household`).
+    static func issuersNamed(in name: String, registry: PersonRegistry? = nil, household: Set<String> = []) -> [String] {
+        let stem = name.replacingOccurrences(of: #"\([^)]*\)"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"^[0-9]+\.\s*"#, with: "", options: .regularExpression)
+        var out: [String] = []
+        for part in stem.components(separatedBy: " - ").flatMap({ $0.components(separatedBy: " – ") }) {
+            let words = part.split(separator: " ").map(String.init)
+            guard let first = words.first, first.first?.isUppercase == true,
+                  !nameWords.contains(first.lowercased()), !genericLeads.contains(first.lowercased()) else { continue }
+            let lead = words.prefix { word in
+                !nameWords.contains(word.lowercased()) && word.rangeOfCharacter(from: .decimalDigits) == nil
+            }.joined(separator: " ")
+            guard lead.count >= 2, registry?.detect(in: lead).isEmpty ?? true, !out.contains(lead),
+                  !lead.lowercased().split(separator: " ").contains(where: { household.contains(String($0)) })
+            else { continue }
+            out.append(lead)
+        }
+        return out
+    }
+
+    /// Whether the paper prints `name` as words of its own, case aside: "GEICO-Homesite" when it
+    /// prints either half ("GEICO Insurance Agency"), never "TB" inside "ATBX".
+    static func prints(_ name: String, on page: PrintedPage) -> Bool {
+        let halves = name.contains("-") ? name.split(separator: "-").map(String.init).filter { $0.count >= 3 } : []
+        return ([name] + halves).contains { each in
+            let words = each.split(separator: " ").map { NSRegularExpression.escapedPattern(for: String($0)) }
+            let pattern = "(?<![A-Za-z0-9])" + words.joined(separator: #"[\s-]*"#) + "(?![A-Za-z0-9])"
+            return page.text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        }
+    }
+
+    private static let companyPattern = try! NSRegularExpression(
+        pattern: #"^([A-Z][A-Za-z0-9&'.\- ]{1,60}?(?: (?:Company|Bank|Association|Permanente)|,? (?:Inc\.?|LLC|L\.L\.C\.|Corp\.?|Corporation)))$"#,
+        options: [.caseInsensitive])
+
+    /// Small words a company's name may print in lower case: "Bank of the West".
+    private static let nameConnectors: Set<String> = ["of", "and", "the", "for", "de", "&"]
+
+    /// Words a line opens with when it speaks to the reader or asks for a name, never naming who
+    /// sent the paper: "Your bank", "Name of insurance company", "Member FDIC".
+    private static let notACompany: Set<String> = [
+        "your", "our", "name", "member", "payable", "pay", "remit", "make", "please", "mail", "send", "to", "dear",
+    ]
+
+    /// The company a line near the top of the paper names: "Discovery Benefits" for "Discovery
+    /// Benefits, Inc.", "Maple-Glen Neighborhood Association" as printed; nil when none of
+    /// its first fifteen lines is one. Every word of it is capitalized, bar a few small ones; of
+    /// several sentences, the last speaks ("Member FDIC. Equal Housing Lender. Wells Fargo Bank").
+    /// A line printed in capitals is set in title case, its names with "&" kept ("PG&E").
+    static func companyLine(on page: PrintedPage) -> String? {
+        for raw in page.lines.prefix(15) {
+            var line = raw.trimmingCharacters(in: .whitespaces)
+            // A sentence's end, not an initial's: "U.S. Bank" stays whole.
+            if let end = line.range(of: #"^.*(?<=[A-Za-z]{2})\. "#, options: .regularExpression) {
+                line = String(line[end.upperBound...])
+            }
+            // "Administered by Delta Dental Insurance Company", "Welcome to Kaiser Permanente":
+            // the company is what follows.
+            line = line.replacingOccurrences(
+                of: #"^(?:(?:administered|underwritten|issued|provided|serviced) by:?|welcome to|thanks? you for choosing|thanks for choosing)\s+"#,
+                with: "", options: [.regularExpression, .caseInsensitive])
+            let words = line.split(separator: " ").map(String.init)
+            let range = NSRange(location: 0, length: (line as NSString).length)
+            guard let first = words.first, first.first?.isUppercase == true,
+                  !notACompany.contains(first.lowercased()),
+                  words.allSatisfy({ $0.first?.isUppercase == true || $0.first?.isNumber == true
+                                     || nameConnectors.contains($0.lowercased()) }),
+                  companyPattern.firstMatch(in: line, range: range) != nil else { continue }
+            let shouted = !line.contains(where: \.isLowercase)
+            var name = line.replacingOccurrences(of: #",? (?:Inc\.?|LLC|L\.L\.C\.|Corp\.?|Corporation)$"#, with: "",
+                                                 options: [.regularExpression, .caseInsensitive])
+            if shouted {
+                name = name.split(separator: " ").map { word in
+                    word.contains("&") || word.contains(where: \.isNumber) ? String(word) : word.capitalized
+                }.joined(separator: " ")
+            }
+            return name
+        }
+        return nil
     }
 
     /// The card a number goes on: a loan's on Loans & Mortgage; under Health, Health & Medical;

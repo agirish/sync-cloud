@@ -533,6 +533,9 @@ public enum SettingsCatalog {
         // Never in chat, and a count only: a folder's name can say what kind of papers are in it.
         e("vault.readFolders", .read, "Folders to read", indexed: true, others: ["Add…"],
           storage: .owner("VaultReadFolders"), control: .list, tier: .notInChat, privacy: .countOnly),
+        // Who issued each account, as the user named them (TB): a count only, never in chat.
+        e("vault.issuers", .read, "Issuers", indexed: true, others: ["Add…"],
+          storage: .owner("VaultIssuers"), control: .list, tier: .notInChat, privacy: .countOnly),
         // How far a shown or copied ID travels: the user's own, and not Claude's to loosen.
         e("vault.clipboardSeconds", .lock, "Clear the clipboard after", indexed: true,
           storage: app(VaultSharingSettings.clipboardSecondsKey, "VaultSharingSettings.clipboardSecondsKey",

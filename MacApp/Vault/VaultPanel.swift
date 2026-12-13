@@ -247,6 +247,9 @@ struct VaultCard: View {
     @State private var copied: UUID?
     /// What Remove… or ⌘⌫ is asking about, until the dialog is answered.
     @State private var removing: Removal?
+    /// Rename Issuer… (TB): the row whose issuer is being named, and the name typed so far.
+    @State private var renamingIssuer: (id: UUID, old: String)?
+    @State private var issuerName = ""
     @FocusState private var searchFocused: Bool
 
     /// What Large Type shows: an ID, and its lit line, nil for the ID itself, else the index of
@@ -513,12 +516,30 @@ struct VaultCard: View {
         } message: {
             Text("The document names someone who isn’t in People. Added, they get their own filter here, and Organize files their documents to them too. People is in Settings ▸ Organize.")
         }
+        .alert(renamingIssuer.map { VaultModel.issuerNamesAKind($0.old) ? "Who Issued This?" : "Rename \u{201C}\($0.old)\u{201D}" } ?? "",
+               isPresented: Binding(get: { renamingIssuer != nil }, set: { if !$0 { renamingIssuer = nil } })) {
+            TextField("Issuer", text: $issuerName)
+            Button("Rename") {
+                if let renaming = renamingIssuer { model.renameIssuer(of: renaming.id, to: issuerName) }
+                renamingIssuer = nil
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(renamingIssuer.map { Self.renameIssuerMessage(old: $0.old) } ?? "")
+        }
         .alert("Choose folders to read", isPresented: $askingForFolders) {
             Button("Choose Folders…") { addFolders() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The Vault reads only the folders you choose, such as the one that holds your passport scans. You can change them later from the arrow beside Discover More or in Settings ▸ Vault ▸ Read.")
         }
+    }
+
+    /// What Rename Issuer… does, said before it does it.
+    static func renameIssuerMessage(old: String) -> String {
+        VaultModel.issuerNamesAKind(old)
+            ? "“\(old)” is its folder, not who issued it. Its documents, and every ID read from them, take the name, now and when they are read again."
+            : "Every ID from “\(old)” takes the new name, now and when documents are read again. Settings ▸ Vault ▸ Read lists the issuers you’ve named."
     }
 
     // MARK: Header
@@ -2997,6 +3018,13 @@ struct VaultCard: View {
         Divider()
         belongsToMenu(row)
         if VaultKinds.canChange(from: row.readAs) { kindMenu(row) }
+        if let issuer = VaultModel.readIssuer(of: row) {
+            Button("Rename Issuer…") {
+                model.selection = row.id
+                issuerName = VaultModel.issuerNamesAKind(issuer) ? "" : issuer
+                renamingIssuer = (row.id, issuer)
+            }
+        }
         Divider()
         // The pane's answers, flat: a submenu would hide them again.
         if row.isSaved {

@@ -935,6 +935,8 @@ enum SettingsSearchIndex {
                          "folders", "what to read"]),
         .init(at: .read, title: "Refresh by itself when the Vault opens",
               keywords: ["vault", "refresh", "automatic", "by itself", "read again", "update", "changed document"]),
+        .init(at: .read, title: "Issuers",
+              keywords: ["vault", "issuer", "issued by", "rename issuer", "merge", "insurer", "bank", "company", "provider"]),
         .init(at: .read, title: "IDs set aside",
               keywords: ["vault", "not this", "set aside", "forget", "offered again", "read documents", "discover more"]),
         // Advanced

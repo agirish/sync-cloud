@@ -276,6 +276,9 @@ public final class VaultModel: ObservableObject {
     @Published public private(set) var groups = VaultGroups.default
     /// Which card is drawn in which color (``VaultColors``), kept with the groups.
     @Published public private(set) var colors = VaultColors()
+    /// The issuers the user named (TB): given to every read, changed by Rename Issuer… and
+    /// Settings ▸ Vault ▸ Issuers, and given to every row as it is drawn (``VaultRowSource``).
+    @Published public private(set) var issuers = VaultIssuers()
     @Published public var selection: UUID?
 
     /// How far Read Documents has got.
@@ -641,7 +644,7 @@ public final class VaultModel: ObservableObject {
     private var rowSource: VaultRowSource {
         VaultRowSource(entries: entries, finds: finds, copies: copies, mentions: mentions,
                        missingDocuments: missingDocuments, holders: holders, lessons: lessons, kinds: kinds,
-                       folders: readFolders, now: now)
+                       folders: readFolders, now: now, issuers: issuers)
     }
 
     /// Whose a number's papers are, as the names and people stand now.
@@ -814,6 +817,7 @@ public final class VaultModel: ObservableObject {
         kinds = VaultKinds.load(from: defaults)
         showsGroupHeadings = defaults.object(forKey: Self.groupHeadingsKey) as? Bool ?? true
         colors = VaultColors.load(from: defaults)
+        issuers = VaultIssuers.load(from: defaults)
         kindFilter = defaults.string(forKey: Self.kindFilterKey).flatMap { groups.order.contains($0) ? $0 : nil }
         switch defaults.string(forKey: Self.personFilterKey) {
         case "household"?: personFilter = .household
@@ -897,6 +901,12 @@ public final class VaultModel: ObservableObject {
     /// The saved layout changed behind the model (Settings ▸ Advanced ▸ Reset All, say): it is
     /// followed, as the panel's own storage once followed it, though the model outlives the panel.
     private func followStoredLayout() {
+        // Settings ▸ Vault ▸ Issuers writes the preferences: its renames and merges show at once.
+        let storedIssuers = VaultIssuers.load(from: defaults)
+        if storedIssuers != issuers {
+            issuers = storedIssuers
+            rowsRevision &+= 1
+        }
         let stored = Self.storedLayout(in: defaults)
         guard stored != layout else { return }
         followingStoredLayout = true
@@ -1077,6 +1087,54 @@ public final class VaultModel: ObservableObject {
         saveReading()
         rowsRevision &+= 1
         showEvenIfFiltered(id)
+    }
+
+    // MARK: Issuers
+
+    /// Whether `issuer` is only the folder of an account's kind ("Insurance", "Dental"): a name for
+    /// no one, so Rename Issuer… names its papers' issuer instead.
+    public nonisolated static func issuerNamesAKind(_ issuer: String) -> Bool {
+        VaultIssuers.namesAKind(issuer)
+    }
+
+    /// Who issued a row's account, as its "Issued by" says; nil for an ID no issuer is read for.
+    public nonisolated static func issuer(of facts: VaultReadFacts?) -> String? {
+        facts?.details.first { $0.label == "Issued by" }.flatMap { detail in
+            if case .text(let text) = detail.value { return text } else { return nil }
+        }
+    }
+
+    /// Who issued a row's account as read from its papers, for Rename Issuer…: nil for a row of
+    /// no account's kind, whose "Issued by" can only be a field the user added.
+    public nonisolated static func readIssuer(of row: Row) -> String? {
+        guard VaultReading.accountCategories.contains(row.readAs) else { return nil }
+        return issuer(of: row.facts)
+    }
+
+    /// Rename Issuer… (TB): the row's issuer is called `name` on every row it issued, now and at
+    /// every later read. An issuer read only from a folder of its kind ("Insurance") is no name
+    /// for anyone: the row's papers are named `name`'s instead, with every number they carry.
+    public func renameIssuer(of id: UUID, to name: String) {
+        if refusedReadOnly() { return }
+        guard let row = rows.first(where: { $0.id == id }), let old = Self.issuer(of: row.facts) else { return }
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != old, !Self.issuerNamesAKind(name) else { return }
+        var changed = issuers
+        if Self.issuerNamesAKind(old) {
+            changed.name(name, issued: Self.lessonPaths(row.facts, app: row.appSource))
+        } else {
+            changed.rename(old, to: name)
+        }
+        setIssuers(changed)
+    }
+
+    /// Settings ▸ Vault ▸ Issuers, and Rename Issuer…: the issuers as the user left them, kept for
+    /// the next read and given to every row as it is drawn (``VaultRowSource``).
+    public func setIssuers(_ new: VaultIssuers) {
+        guard new != issuers else { return }
+        issuers = new
+        new.save(to: defaults)
+        rowsRevision &+= 1
     }
 
     // MARK: Read from
@@ -2781,8 +2839,9 @@ public final class VaultModel: ObservableObject {
             // The reading rules off the main actor: a page's contacts and a zone's swap search are
             // thousands of tries, and the panel draws meanwhile (the 2026-11-23 review).
             let people = self.people
+            let issuers = self.issuers
             var read = await Task.detached(priority: .userInitiated) {
-                VaultReading.read(pages: pages, from: file.path, under: roots, people: people, origins: origins)
+                VaultReading.read(pages: pages, from: file.path, under: roots, people: people, origins: origins, issuers: issuers)
             }.value
             // A choice made about this very file while its pages were read (Not for This ID, a
             // correction) holds for it too: the notes again, and its bytes when it now needs them.
@@ -2826,7 +2885,8 @@ public final class VaultModel: ObservableObject {
                 let printed = PrintedPage(pages.flatMap { $0 })
                 let bare = VaultReading.bareAccountNumbers(on: printed, from: file.path, under: roots)
                 if let (value, earlier) = run.repeatedBareNumber(bare, for: account, in: file.path) {
-                    var find = VaultReading.bareAccountFind(value, on: printed, from: file.path, under: roots, people: people)
+                    var find = VaultReading.bareAccountFind(value, on: printed, from: file.path, under: roots, people: people,
+                                                            issuers: issuers)
                     find.facts.add(VaultSource(path: earlier, role: "Account paper", rank: VaultReading.IDRank.letter))
                     if take(find) { run.tally.added += 1 }
                 }

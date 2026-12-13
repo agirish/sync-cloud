@@ -87,6 +87,9 @@ struct VaultRowSource {
     var folders: [String]
     /// The time the rows stand at: a document runs out at midnight.
     var now: Date
+    /// The issuers the user named (TB): each row's "Issued by", and the title that leads with
+    /// it, take the saved name, before anything weighs the rows.
+    var issuers = VaultIssuers()
 
     /// A number's facts as read from the copy in force, the Vault's own pick of copy, the user's
     /// while in force, and the copies it could be read from instead.
@@ -153,6 +156,19 @@ struct VaultRowSource {
         }
     }
 
+    /// `row`'s issuer as `issuers` name it: its "Issued by", and its title when that leads with
+    /// the name read ("Spinnaker Insurance Company · Policy number" becomes "Hippo · Policy
+    /// number"); a title the user wrote otherwise is left as it is.
+    static func name(_ row: inout VaultModel.Row, issuers: VaultIssuers) {
+        guard var facts = row.facts, let read = VaultModel.issuer(of: facts),
+              let at = facts.details.firstIndex(where: { $0.label == "Issued by" }) else { return }
+        let named = issuers.name(read, papers: VaultModel.lessonPaths(facts, app: row.appSource))
+        guard named != read else { return }
+        facts.details[at] = VaultDetail("Issued by", .text(named))
+        row.facts = facts
+        if row.title.hasPrefix(read + " · ") { row.title = named + row.title.dropFirst(read.count) }
+    }
+
     /// Every number, saved and waiting, each with where it stands, and how many merges that
     /// took (VT66).
     func rows() -> (rows: [VaultModel.Row], merges: Int) {
@@ -213,6 +229,12 @@ struct VaultRowSource {
             case nil: personID = VaultModel.person(named: facts?.holder, in: registry)
             }
             return VaultModel.Row(find: find, facts: facts, personID: personID, readHolder: read, reading: reading)
+        }
+        // Who issued each, as the user named it: its papers' issuer, else the saved name for the
+        // one read (TB). Drawn, not stored, so a rebuild from the copies or a read under new rules
+        // keeps it, and Current and Archive weigh one issuer's numbers together.
+        if !issuers.list.isEmpty {
+            for index in all.indices { Self.name(&all[index], issuers: issuers) }
         }
         // The card each goes on (Kind), before anything weighs it: moved to another app kind, it is
         // weighed, and its household and country found, as that kind.

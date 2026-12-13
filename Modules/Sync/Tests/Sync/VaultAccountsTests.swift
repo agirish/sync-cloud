@@ -293,6 +293,86 @@ import Testing
         #expect(VaultReading.accountIssuer(root + "Health/Sigrid/a.pdf", people: people) == nil)
     }
 
+    @Test func whoIssuedItIsTheNameThePaperPrintsThenTheFolderThenACompanyLine() {
+        let root = "/Users/anna/Documents/"
+        let people = [Person(id: "sigrid", displayName: "Sigrid")]
+        // The name the file leads with, when the paper prints it: not the underwriter on top (VD1).
+        let declarations = PrintedPage(["SPINNAKER INSURANCE COMPANY", "Your Hippo home policy", "Policy number: H12345678"])
+        #expect(VaultReading.accountIssuer(root + "Home/Insurance/2024/Hippo Declarations - Feb 2024-Feb 2025.pdf",
+                                           page: declarations) == "Hippo")
+        // Of a name's parts, the one the paper prints: never a form's number nor a person.
+        let form = PrintedPage(["Mortgage Interest Statement", "JPMorgan Chase Bank, N.A."])
+        #expect(VaultReading.issuersNamed(in: "Form 1098 - Sigrid - Chase - 2024",
+                                          registry: PersonRegistry(people: people)) == ["Chase"])
+        #expect(VaultReading.accountIssuer(root + "Home/Mortgage/Tax/2024/Form 1098 - Sigrid - Chase - 2024.pdf",
+                                           page: form, people: people) == "Chase")
+        // A name the paper never prints is passed over, under a folder of the account's kind: the
+        // company line speaks, or the kind's folder; a name is never read inside a longer word.
+        let notice = PrintedPage(["Corvane Insurance Company", "Your policy renews soon"])
+        #expect(VaultReading.accountIssuer(root + "Home/Insurance/2024/Acme Assurance - Notice.pdf", page: notice)
+                == "Corvane Insurance Company")
+        #expect(VaultReading.accountIssuer(root + "Health/Medical/2024/Quill Labs - May 2024.pdf",
+                                           page: PrintedPage(["AQUILLX lab results"])) == "Medical")
+        #expect(VaultReading.accountIssuer(root + "Health/Medical/2024/Quill Labs - May 2024.pdf",
+                                           page: PrintedPage(["QUILL LABS results"])) == "Quill")
+        // A folder named for its issuer holds papers named for what they are, which they print too,
+        // and wins over the company on top.
+        #expect(VaultReading.accountIssuer(root + "Vehicles/GEICO Documents - Jan 2024-Jul 2024/Rate Class.pdf",
+                                           page: PrintedPage(["Corvane Insurance Company", "Rate Class", "Policy Number: 4012345678"]))
+                == "GEICO")
+        // A folder of the account's kind names nobody: a company's line near the top does.
+        let eob = PrintedPage(["P.O. Box 1234", "Kaiser Foundation Health Plan, Inc.", "Member ID 12345678"])
+        #expect(VaultReading.accountIssuer(root + "Health/Medical/Insurance/EOB - Sigrid - Jan 2025.pdf",
+                                           page: eob, people: people) == "Kaiser Foundation Health Plan")
+        #expect(VaultReading.accountIssuer(root + "Home/Mortgage/a.pdf",
+                                           page: PrintedPage(["UNION HOME MORTGAGE CORP.", "8241 DOW CIRCLE"])) == "Union Home Mortgage")
+        #expect(VaultReading.companyLine(on: PrintedPage(["Administered by Delta Dental Insurance Company"])) == "Delta Dental Insurance Company")
+        // With neither, the kind's folder, as before; and with no page, the folder alone.
+        #expect(VaultReading.accountIssuer(root + "Home/Insurance/2025/a.pdf", page: PrintedPage(["Evidence of Insurance"])) == "Insurance")
+        #expect(VaultReading.accountIssuer(root + "Home/Insurance/2024/Hippo Declarations.pdf") == "Insurance")
+        // The row's title says so.
+        let find = Self.read(["Hippo Insurance Services", "Policy number: HIP1234567"],
+                             at: "Home/Insurance/2024/Hippo Declarations - Feb 2024-Feb 2025.pdf").first
+        #expect(find?.title == "Hippo · Policy number")
+    }
+
+    @Test func anIssuerIsNoWordForAPaperNoSentenceAndNoOneInTheHousehold() {
+        let root = "/Users/anna/Documents/"
+        // A folder named for its issuer is kept whole; only its papers' dates and kind go.
+        #expect(VaultReading.accountIssuer(root + "Home/Mortgage/Bank of America/2024/a.pdf") == "Bank of America")
+        #expect(VaultReading.accountIssuer(root + "Vehicles/Tesla Model 3/a.pdf") == "Tesla Model 3")
+        #expect(VaultReading.accountIssuer(root + "Home/Utilities/Pacific Gas and Electric/a.pdf") == "Pacific Gas and Electric")
+        #expect(VaultReading.folderName("GEICO Documents - Jan 2024-Jul 2024") == "GEICO")
+        #expect(VaultReading.folderName("Student Loans - Nelnet") == "Student Loans - Nelnet")
+        // A file name that leads with what the paper is names nobody: the company line speaks.
+        let statement = PrintedPage(["UNION HOME MORTGAGE CORP.", "Mortgage Statement"])
+        #expect(VaultReading.accountIssuer(root + "Home/Mortgage/2024/Mortgage Statement - Jan 2024.pdf", page: statement)
+                == "Union Home Mortgage")
+        for name in ["Auto Policy 4567", "Annual Escrow Statement", "Proof of Insurance", "Home Insurance Declarations", "Monthly Statement"] {
+            #expect(VaultReading.issuersNamed(in: name).isEmpty, "\(name)")
+        }
+        // Nor does a surname the household shares, which no single person answers to.
+        let people = [Person(id: "sigrid", displayName: "Sigrid", fullNames: ["Sigrid Lindqvist"]),
+                      Person(id: "liv", displayName: "Liv", fullNames: ["Liv Lindqvist"])]
+        let renters = PrintedPage(["Insured: Sigrid Lindqvist", "Corvane Insurance Company"])
+        #expect(VaultReading.accountIssuer(root + "Home/Insurance/2024/Lindqvist - Renters Policy - 2024.pdf",
+                                           page: renters, people: people) == "Corvane Insurance Company")
+        // A line that speaks to the reader, or asks for a name, is no company; of a line's
+        // sentences, the last; a greeting's company is the one greeted from.
+        for line in ["Your bank", "Name of insurance company", "Please make checks payable to Corvane Bank"] {
+            #expect(VaultReading.companyLine(on: PrintedPage([line])) == nil, "\(line)")
+        }
+        #expect(VaultReading.companyLine(on: PrintedPage(["Member FDIC. Equal Housing Lender. Corvane Savings Bank"]))
+                == "Corvane Savings Bank")
+        #expect(VaultReading.companyLine(on: PrintedPage(["U.S. Bank"])) == "U.S. Bank", "an initial is no sentence")
+        #expect(VaultReading.companyLine(on: PrintedPage(["Welcome to Corvane Permanente"])) == "Corvane Permanente")
+        #expect(VaultReading.companyLine(on: PrintedPage(["Thank you for choosing Corvane Dental Insurance Company"]))
+                == "Corvane Dental Insurance Company")
+        // A name in capitals is set in title case, its "&" names kept; one in mixed case as printed.
+        #expect(VaultReading.companyLine(on: PrintedPage(["AT&T MOBILITY LLC"])) == "AT&T Mobility")
+        #expect(VaultReading.companyLine(on: PrintedPage(["PG&E Corporation"])) == "PG&E")
+    }
+
     @Test func theHolderIsReadOnlyBesideALabelForAPerson() {
         let card = ["Corvane Health", "Plan Name: Corvane Health", "Member Services Toll Free", "Member ID: 12345678"]
         let find = Self.read(card, at: "Health/Medical/ID Cards/card.pdf").first

@@ -117,15 +117,17 @@ public enum VaultReading {
 
     /// Raised whenever a rule changes what is read, so the next Read Documents reads every file
     /// again rather than trusting what an older build made of it.
-    public static let version = 31
+    public static let version = 32
 
     /// Every number on a document, once each, and the numbers it only names.
     /// `roots` are the read folders and `people` the household's, for account numbers: which area
-    /// a paper is in, and which of its folders names who issued it (``accountNumbers(on:from:under:people:)``).
+    /// a paper is in, and which of its folders names who issued it (``accountNumbers(on:from:under:people:issuers:)``).
     /// `origins` says which page of the file each of `pages` is, and which reading of a page read
     /// both ways (``VaultPageSource/filePages(_:)``); nil when each is the page of its place.
+    /// `issuers` are the names the user saved for who issued an account (``VaultIssuers``).
     public static func read(pages: [[String]], from path: String, under roots: [String] = [],
-                            people: [Person] = [], origins: [VaultPageOrigin]? = nil)
+                            people: [Person] = [], origins: [VaultPageOrigin]? = nil,
+                            issuers: VaultIssuers = VaultIssuers())
         -> (finds: [VaultFind], mentions: [VaultMention]) {
         let origins = origins.flatMap { $0.count == pages.count ? $0 : nil } ?? pages.indices.map { VaultPageOrigin(page: $0 + 1) }
         var out: [VaultFind] = []
@@ -187,7 +189,7 @@ public enum VaultReading {
             for find in receiptNumbers(in: printed.text, from: path) { keep(find, on: index) }
             for find in admissionNumbers(in: printed.text, from: path) { keep(find, on: index) }
             for find in travelPermits(on: printed, from: path) { keep(find, on: index) }
-            for find in accountNumbers(on: printed, from: path, under: roots, people: people) { keep(find, on: index) }
+            for find in accountNumbers(on: printed, from: path, under: roots, people: people, issuers: issuers) { keep(find, on: index) }
         }
         // A license's barcode before its printed front, wherever each is in the file: it states
         // what the front's print can only suggest.

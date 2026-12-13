@@ -4,7 +4,8 @@ import Design
 import SwiftUI
 import Sync
 
-/// Settings ▸ Vault, three pages: Read (the folders Discover More reads, and the IDs set aside),
+/// Settings ▸ Vault, three pages: Read (the folders Discover More reads, the issuers named, and the
+/// IDs set aside),
 /// Lock (when the Vault asks who is at the Mac, copying, the activity list) and Backup. The lock is
 /// always on, and without Touch ID set up the Vault is not used (owner, 2026-11-24). The numbers
 /// themselves are never here; the panel behind ⌘U owns them.
@@ -188,6 +189,7 @@ struct VaultSettingsTab: View {
             Toggle("Refresh by itself when the Vault opens", isOn: $refreshesByItself.loggingSettingsChange("vault.refreshesByItself"))
                 .help("Reads again only the document each ID came from, when it has changed, and all of them after an update. It opens no other file. Off, Refresh waits in the arrow beside Discover More.")
         }
+        VaultIssuersSection(vault: vault)
         SettingsSection(
             "Set aside",
             caption: "IDs marked Not an ID, or read from a document and removed. Discover More skips them until you forget them."
