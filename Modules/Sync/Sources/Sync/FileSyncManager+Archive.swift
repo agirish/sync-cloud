@@ -39,15 +39,14 @@ extension FileSyncManager {
         guard let parent = Self.newFolderWithSelectionParent(items) else { return nil }
         if refusedDuringVerifyAll("Wait for Verify All to finish before compressing items") { return nil }
         let title = Self.compressTitle(for: items)
-        let target = Self.generateUniqueURL(for: URL(fileURLWithPath: parent).appendingPathComponent(Self.compressBaseName(for: items)),
-                                            fileManager: fm)
+        let baseName = Self.compressBaseName(for: items)
         let progress = Progress(totalUnitCount: 1,
-                                title: "Compressing \(items.count == 1 ? "“\(items[0].name)”" : "\(items.count) items") to “\(target.lastPathComponent)”",
+                                title: "Compressing \(items.count == 1 ? "“\(items[0].name)”" : "\(items.count) items")",
                                 waitingFor: "the compress")
         let sources = items.map { URL(fileURLWithPath: $0.id) }
         let outcome: Result<Made, Error> = await enqueueFileOperation { [weak self] in
             await MainActor.run { self?.activeProgress = progress }
-            return Self.runCompress(sources, into: URL(fileURLWithPath: parent), named: target.lastPathComponent,
+            return Self.runCompress(sources, into: URL(fileURLWithPath: parent), named: baseName,
                                     progress: progress, fileManager: fm)
         }
         if activeProgress === progress { activeProgress = nil }
@@ -98,6 +97,8 @@ extension FileSyncManager {
 
     // MARK: The work, off the main actor
 
+    /// `name` is the zip's base name; Finder's " 2" is added here, in the queue, just before the
+    /// move, so a Compress queued behind another of the same items takes the next free name.
     nonisolated static func runCompress(_ sources: [URL], into parent: URL, named name: String,
                                         progress: Progress, fileManager fm: FileManaging) -> Result<Made, Error> {
         let staged = parent.appendingPathComponent(".tmp_\(UUID().uuidString).zip")
@@ -125,8 +126,8 @@ extension FileSyncManager {
                 arguments = ["-c", "-k", "--sequesterRsrc", folder.path, staged.path]
             }
             try runDitto(arguments, progress: progress)
-            let target = parent.appendingPathComponent(name)
-            guard !fm.fileExists(atPath: target.path) else { throw archiveNameTaken(name) }
+            let target = generateUniqueURL(for: parent.appendingPathComponent(name), fileManager: fm)
+            guard !fm.fileExists(atPath: target.path) else { throw archiveNameTaken(target.lastPathComponent) }
             try fm.moveItem(at: staged, to: target)
             return .success(Made(url: target, identity: ItemIdentity.deepSnapshot(at: target, fileManager: fm)))
         } catch {

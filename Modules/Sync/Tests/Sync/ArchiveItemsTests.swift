@@ -173,6 +173,24 @@ import Testing
         #expect(Self.leftovers(in: root).isEmpty)
     }
 
+    /// Compress twice before the first is done: the second waits in the queue, then takes Finder's
+    /// next name. It once named its zip before queueing, and failed on the first one's name.
+    @Test func aSecondCompressQueuedBehindTheFirstTakesTheNextName() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "archive-twice")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = root.appendingPathComponent("a.txt")
+        try writeText("a", a)
+        let m = manager()
+        defer { removeHistoryStoreFiles(m.syncHistoryStore) }
+        let trash = ScratchTrash(in: root)
+
+        async let first = m.compressItems([Self.node(a)], fileManager: trash)
+        async let second = m.compressItems([Self.node(a)], fileManager: trash)
+        let names = [await first, await second].map { $0.map { ($0 as NSString).lastPathComponent } }
+        #expect(Set(names.compactMap { $0 }) == ["a.txt.zip", "a.txt 2.zip"], "made: \(names)")
+        #expect(m.currentError == nil, "error: \(String(describing: m.currentError?.message))")
+    }
+
     @Test func dittoFailureMessageKeepsTheFirstLine() {
         #expect(FileSyncManager.dittoFailureMessage("", status: 1) == "ditto stopped with status 1.")
         #expect(FileSyncManager.dittoFailureMessage("ditto: a: Permission denied\n", status: 1) == "ditto: a: Permission denied")

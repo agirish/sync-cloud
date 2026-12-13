@@ -16965,3 +16965,7 @@ Mac's share sheet for the selection.
 ## Compress and Expand: ditto's errors read as it runs — main only, not owed
 
 2026-12-12 (v7.3 review). Fixes v7.3-only code (RD74): no maintenance line has Compress or Expand.
+
+## Compress: the zip's name picked in the queue — main only, not owed
+
+2026-12-12 (v7.3 review). Fixes v7.3-only code (RD74): no maintenance line has Compress.
