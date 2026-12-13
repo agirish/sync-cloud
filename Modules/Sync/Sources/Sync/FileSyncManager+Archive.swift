@@ -76,6 +76,9 @@ extension FileSyncManager {
     struct Made: Sendable {
         let url: URL
         let identity: ItemIdentity
+        /// What ditto said while still finishing: a Compress that couldn't read part of the
+        /// selection (an unreadable folder) exits 0 with a zip that lacks it.
+        var skipped: String? = nil
     }
 
     private func finishArchive(_ outcome: Result<Made, Error>, actionName: String, failureTitle: String,
@@ -85,6 +88,10 @@ extension FileSyncManager {
             Logger.shared.info("\(actionName): made \(made.url.path)")
             noteOwnWrite(atPath: made.url.path)
             registerTrashCreatedItemUndo(made.url, identity: made.identity, actionName: actionName, fileManager: fm)
+            if let skipped = made.skipped {
+                // After the undo's registration, which clears the banner.
+                banner = .warning("“\(made.url.lastPathComponent)” leaves out what couldn’t be read: \(skipped)", log: .warn)
+            }
             return made.url.path
         case .failure(let error) where CopyObserver.isCancellation(error):
             Logger.shared.info("\(actionName) stopped at Cancel; nothing was left behind")
@@ -125,11 +132,12 @@ extension FileSyncManager {
                 }
                 arguments = ["-c", "-k", "--sequesterRsrc", folder.path, staged.path]
             }
-            try runDitto(arguments, progress: progress)
+            let said = try runDitto(arguments, progress: progress)
             let target = generateUniqueURL(for: parent.appendingPathComponent(name), fileManager: fm)
             guard !fm.fileExists(atPath: target.path) else { throw archiveNameTaken(target.lastPathComponent) }
             try fm.moveItem(at: staged, to: target)
-            return .success(Made(url: target, identity: ItemIdentity.deepSnapshot(at: target, fileManager: fm)))
+            return .success(Made(url: target, identity: ItemIdentity.deepSnapshot(at: target, fileManager: fm),
+                                 skipped: said.isEmpty ? nil : dittoFailureMessage(said, status: 0)))
         } catch {
             return .failure(error)
         }
@@ -174,7 +182,10 @@ extension FileSyncManager {
     /// Its stderr is read while it runs, not after: a pipe holds 64 KB, and ditto writes a line per
     /// file it can't read, so a folder of a few hundred unreadable files would leave ditto waiting
     /// to write and this waiting for it to exit, holding the file-operation queue until Cancel.
-    nonisolated static func runDitto(_ arguments: [String], progress: Progress) throws {
+    /// - Returns: What ditto wrote to stderr, empty when nothing: it exits 0 after skipping a
+    ///   folder it couldn't read, so a caller that cares reads this too.
+    @discardableResult
+    nonisolated static func runDitto(_ arguments: [String], progress: Progress) throws -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
         process.arguments = arguments
@@ -201,6 +212,7 @@ extension FileSyncManager {
                                                                                     status: process.terminationStatus)])
         }
         progress.completedUnitCount = progress.totalUnitCount
+        return String(decoding: said.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// What the failure alert says: ditto's first line, and how many more it wrote, never all of

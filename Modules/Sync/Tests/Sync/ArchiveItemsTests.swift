@@ -251,6 +251,29 @@ import Testing
         #expect(m.banner?.message.contains("couldn’t be read") == true, "banner: \(String(describing: m.banner?.message))")
     }
 
+    /// ditto exits 0 after skipping a folder it can't read, and the zip simply lacks it. Compress
+    /// reported that as made, with nothing to say a folder was missing.
+    @Test func aZipMissingAnUnreadableFolderSaysSo() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "archive-partial")
+        let taxes = root.appendingPathComponent("Taxes")
+        let locked = taxes.appendingPathComponent("Locked")
+        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+        try writeText("s", locked.appendingPathComponent("secret.txt"))
+        try writeText("w2", taxes.appendingPathComponent("W-2.pdf"))
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let m = manager()
+        defer { removeHistoryStoreFiles(m.syncHistoryStore) }
+
+        let zip = try #require(await m.compressItems([Self.node(taxes, folder: true)], fileManager: ScratchTrash(in: root)))
+        #expect(try !Self.entries(URL(fileURLWithPath: zip)).contains("Taxes/Locked/secret.txt"), "ditto skips it")
+        let message = m.banner?.message ?? ""
+        #expect(message.contains("leaves out what couldn’t be read") && message.contains("Locked"), "banner: \(message)")
+    }
+
     @Test func dittoFailureMessageKeepsTheFirstLine() {
         #expect(FileSyncManager.dittoFailureMessage("", status: 1) == "ditto stopped with status 1.")
         #expect(FileSyncManager.dittoFailureMessage("ditto: a: Permission denied\n", status: 1) == "ditto: a: Permission denied")
