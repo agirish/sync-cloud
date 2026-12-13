@@ -101,6 +101,48 @@ import Testing
         #expect(out[visa.id]?.tab == .archive && out[visa.id]?.reason == "Expired Jun 2022")
     }
 
+    /// A policy's terms are one policy (SQ): the latest term is current and the rest are in
+    /// Archive as earlier terms, though no person was read. A number in pairs, or a member ID
+    /// whose last two digits are a family member, is not a term.
+    @Test func aPolicysTermsAreOnePolicy() {
+        let now = VaultReading.calendarDate(year: 2026, month: 3, day: 1)!
+        func item(_ value: String, form: String, dated: Int) -> VaultStandingInput {
+            var facts = VaultReadFacts(category: .other, holder: nil, issuer: nil,
+                                       dated: VaultReading.calendarDate(year: dated, month: 6, day: 15)!, validUntil: nil)
+            facts.form = form
+            facts.add(VaultSource(path: "/R/\(value).pdf", role: "x", rank: 1))
+            return VaultStandingInput(id: UUID(), value: value, category: .other, facts: facts, pin: nil)
+        }
+        let first = item("HO3-1234567-01", form: "Policy number", dated: 2022)
+        let second = item("HO3-1234567-02", form: "Policy number", dated: 2023)
+        let fourth = item("HO3-1234567-04", form: "Policy number", dated: 2025)
+        let fifth = item("HO3-1234567-05", form: "Policy number", dated: 2025)
+        let other = item("HO3-7654321-01", form: "Policy number", dated: 2020)
+        let pairsA = item("4412-55-21-07", form: "Policy number", dated: 2021)
+        let pairsB = item("4412-55-21-08", form: "Policy number", dated: 2024)
+        let memberA = item("123456789-01", form: "Member ID", dated: 2021)
+        let memberB = item("123456789-02", form: "Member ID", dated: 2024)
+        let all = [first, second, fourth, fifth, other, pairsA, pairsB, memberA, memberB]
+        let out = VaultStandings.compute(all, now: now)
+        // Filed under one year, the later term wins.
+        #expect(out[fifth.id]?.tab == .current)
+        for term in [first, second, fourth] {
+            #expect(out[term.id]?.tab == .archive && out[term.id]?.reason == "An earlier term")
+        }
+        for alone in [other, pairsA, pairsB, memberA, memberB] {
+            #expect(out[alone.id]?.tab == .current)
+        }
+
+        #expect(VaultReading.policyTerm("HO3-1234567-02", form: "Policy number")?.term == 2)
+        #expect(VaultReading.policyTerm("HO3-1234567-02", form: "Policy number")?.policy == "policy:HO31234567")
+        #expect(VaultReading.policyTerm("HO3 1234567 11", form: "Policy number")?.term == 11)
+        #expect(VaultReading.policyTerm("HO3-1234567-02", form: "Member ID") == nil)
+        #expect(VaultReading.policyTerm("4412-55-21-07", form: "Policy number") == nil)
+        #expect(VaultReading.policyTerm("HO31234567", form: "Policy number") == nil)
+        #expect(VaultReading.policyTerm("AB-12", form: "Policy number") == nil)
+        #expect(VaultReading.policyTerm("", form: "Policy number") == nil)
+    }
+
     @Test func onlyAnAccountsKindCanChange() {
         let accounts: [VaultCategory] = [.health, .utilities, .loans, .other]
         #expect(VaultKinds.changeable == accounts)

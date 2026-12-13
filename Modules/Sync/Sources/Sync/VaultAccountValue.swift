@@ -28,6 +28,9 @@ import Foundation
 /// ("E1"), a term ("30Y") or a date ("12JAN2025"). A seventh group holding a letter still needs
 /// digits after it, but they are left off: "1 2 3 4 5 6 7A 8" reads "1 2 3 4 5 6 7A".
 ///
+/// A word run into the number with no space ("1234-56-78-90Renewal") is left off: three letters
+/// or more, one of them in lower case, after its last digit.
+///
 /// Its letters are ASCII's, either case, with the two that fold to one of them, ſ and K (Kelvin),
 /// as the case-blind pattern this replaced matched them.
 struct VaultAccountValue {
@@ -76,7 +79,14 @@ struct VaultAccountValue {
             at = end
             joined += 1
         }
-        return string(0, at)
+        // A word the page runs into the number with no space, a footer's "…-90Renewal" or
+        // "…-90New Business": letters in lower case are a word's, never the number's (VD2).
+        let read = string(0, at)
+        if let word = read.range(of: #"(?<=[0-9])[A-Za-z]*[a-z][A-Za-z]*$"#, options: .regularExpression),
+           read.distance(from: word.lowerBound, to: word.upperBound) >= 3 {
+            return String(read[..<word.lowerBound])
+        }
+        return read
     }
 
     /// Where the group that the space or dash at `at` joins on ends, or nil; `joined` groups are

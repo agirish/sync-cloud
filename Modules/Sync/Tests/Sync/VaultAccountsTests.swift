@@ -453,6 +453,24 @@ import Testing
         }
     }
 
+    @Test func aWordRunIntoANumberAndTheNextColumnAreNotTheNumbers() {
+        // A footer that runs its next word into the number (VD2): the word is left off, in either
+        // case, while a code in capitals that ends a number stays its own.
+        for (printed, number) in ["4123-45-67-89New Business": "4123-45-67-89", "4123-45-67-89Renewal Page 3": "4123-45-67-89",
+                                  "4123-45-67-89non-owned": "4123-45-67-89", "XZB-45-1234ABC": "XZB-45-1234ABC"] {
+            #expect(Self.read(["Policy Number: " + printed], at: "Vehicles/GEICO/2025/Declarations.pdf").first?.value == number,
+                    "\(printed.suffix(8))")
+        }
+        // A number a bill prints alone, and again in a table with the next column's digits after a
+        // space: the number alone is the account's.
+        let path = "/Users/anna/Documents/Home/Utilities/Airline/2024/bill.pdf"
+        let read = VaultReading.read(pages: [["Account Number: 9-1234567890123"],
+                                             ["Account Number", "9-1234567890123 4567890123 812.50"]], from: path).finds
+        #expect(read.map(\.value) == ["9-1234567890123"])
+        // A number printed only in groups is still read whole.
+        #expect(VaultReading.read(pages: [["Account Number: 1234567 8901234"]], from: path).finds.map(\.value) == ["1234567 8901234"])
+    }
+
     @Test func aNumberWithASpaceInItIsNotCutShort() {
         // However long its first group: a scan puts a space into a long run, and a plan prints a
         // member's suffix after one.

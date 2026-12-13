@@ -117,7 +117,7 @@ public enum VaultReading {
 
     /// Raised whenever a rule changes what is read, so the next Read Documents reads every file
     /// again rather than trusting what an older build made of it.
-    public static let version = 32
+    public static let version = 33
 
     /// Every number on a document, once each, and the numbers it only names.
     /// `roots` are the read folders and `people` the household's, for account numbers: which area
@@ -223,6 +223,15 @@ public enum VaultReading {
                 }
             }
         }
+        // A number the document also prints alone, read once more with the next column's digits
+        // after a space ("9-1234567890123 4567890123" in a bill's table): the number alone is the
+        // account's (VD2).
+        let alone = Set(out.map(\.value))
+        out.removeAll { find in
+            find.value.indices.contains { at in
+                find.value[at] == " " && alone.contains(String(find.value[..<at]))
+            }
+        }
         var mentions = visaPassports.filter { !seen.contains(normalized($0.value)) }
         let named = Set(mentions.map { normalized($0.value) })
         mentions += passportMentions(in: text, from: path).filter {
@@ -251,6 +260,19 @@ public enum VaultReading {
     /// a find is matched against what the Vault already holds.
     public static func normalized(_ value: String) -> String {
         String(value.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) })
+    }
+
+    /// A policy number's policy and term, when it ends in one: "HO3-1234567-02" is term 2 of
+    /// policy HO31234567. Only a number read as a policy number, and only a two-digit term after
+    /// a group of four or more: "4412-55-21-07" is one number in pairs, not a term on its end.
+    static func policyTerm(_ value: String, form: String?) -> (policy: String, term: Int)? {
+        guard form == "Policy number",
+              let match = value.range(of: #"[A-Za-z0-9]{4,}[-/ ]([0-9]{2})$"#, options: .regularExpression)
+        else { return nil }
+        let cut = value.index(value.endIndex, offsetBy: -3)
+        let policy = normalized(String(value[..<cut]))
+        guard match.lowerBound <= cut, policy.count >= 6, let term = Int(value[value.index(after: cut)...]) else { return nil }
+        return ("policy:" + policy, term)
     }
 
     // MARK: Document roles

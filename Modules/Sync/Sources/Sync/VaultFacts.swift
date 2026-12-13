@@ -437,6 +437,9 @@ public enum VaultStandings {
     ///   rest go to Archive.
     /// - A copy filed in an Archive folder inside a read folder goes to Archive unless its date
     ///   is the newest. A group filed only in Archive folders is all Archive.
+    /// - A policy's terms are one policy: a policy number with a term on its end ("HO3-1234567-02")
+    ///   is weighed with its other terms, the latest current and the rest in Archive as earlier
+    ///   terms, with or without a person read.
     /// - The newest passport, visa or I-94 that has run out stays current, marked expired: it is
     ///   the person's latest. A USCIS case that has run out goes to Archive unless pending.
     /// - An older passport holding a visa still good is current, marked in use.
@@ -470,15 +473,23 @@ public enum VaultStandings {
         /// Each document's own date (a passport's expiry, an I-94's entry or its extension's
         /// notice, a case's notice), then how long it is good for. Not admit-until first: an
         /// admission "for duration of status" has none, and would sink below an older one.
+        /// A policy's term numbers break a tie on both: two terms filed under one year are told
+        /// apart by which came later.
         struct Ranking: Equatable, Comparable {
             var first: Date
             var second: Date
+            var term = 0
             static func < (a: Ranking, b: Ranking) -> Bool {
-                a.first != b.first ? a.first < b.first : a.second < b.second
+                a.first != b.first ? a.first < b.first : a.second != b.second ? a.second < b.second : a.term < b.term
             }
         }
-        func ranking(_ facts: VaultReadFacts) -> Ranking {
-            Ranking(first: facts.dated ?? facts.validUntil ?? .distantPast, second: facts.validUntil ?? .distantPast)
+        func ranking(_ item: VaultStandingInput, _ facts: VaultReadFacts) -> Ranking {
+            Ranking(first: facts.dated ?? facts.validUntil ?? .distantPast, second: facts.validUntil ?? .distantPast,
+                    term: VaultReading.policyTerm(item.value, form: facts.form)?.term ?? 0)
+        }
+        /// The policy `item` is a term of, when it is one.
+        func policy(_ item: VaultStandingInput, _ facts: VaultReadFacts) -> String? {
+            VaultReading.policyTerm(item.value, form: facts.form)?.policy
         }
 
         // A name two birth dates share, or a birth date two first names share (twins), says
@@ -511,7 +522,7 @@ public enum VaultStandings {
             let (item, facts) = read[index]
             // Whose the user said it is wins over the name it was read with.
             guard let person = person[index] else {
-                return "alone:" + VaultReading.normalized(item.value)
+                return "alone:" + (policy(item, facts) ?? VaultReading.normalized(item.value))
             }
             // Each kind weighs by what its row says (``VaultKindSpec/weighing``); an account is
             // weighed against the same issuer's for the same person: a dental plan's member ID
@@ -527,16 +538,18 @@ public enum VaultStandings {
 
         for indices in groups.values {
             let sorted = indices.sorted { a, b in
-                let (da, db) = (ranking(read[a].1), ranking(read[b].1))
+                let (da, db) = (ranking(read[a].0, read[a].1), ranking(read[b].0, read[b].1))
                 if da != db { return da > db }
                 return !archived(read[a].1) && archived(read[b].1)
             }
             guard let top = sorted.first else { continue }
             let anyOutside = sorted.contains { !archived(read[$0].1) }
-            let topDate = ranking(read[top].1)
+            let topDate = ranking(read[top].0, read[top].1)
+            let topPolicy = policy(read[top].0, read[top].1)
             for index in indices {
                 let (item, facts) = read[index]
-                let isNewest = ranking(facts) == topDate
+                let isNewest = ranking(item, facts) == topDate
+                let earlierTerm = topPolicy != nil && policy(item, facts) == topPolicy
                 var standing = VaultStanding(tab: .archive, pending: facts.pending)
                 let ranOut = VaultReading.hasRunOut(facts.validUntil, now: now)
                 if isNewest && anyOutside {
@@ -551,6 +564,9 @@ public enum VaultStandings {
                     standing.reason = "In an Archive folder"
                 } else if !anyOutside {
                     standing.reason = "In an Archive folder"
+                } else if earlierTerm {
+                    standing.reason = (ranOut ? facts.category.spec.endedWord
+                        + VaultReading.monthYear(facts.validUntil) + " · an earlier term" : "An earlier term")
                 } else {
                     standing.reason = (ranOut ? facts.category.spec.endedWord
                         + VaultReading.monthYear(facts.validUntil) + " · replaced" : "Replaced by a newer one")
