@@ -133,11 +133,13 @@ public struct VaultGroups: Equatable, Sendable {
             // Never into Contact: it holds the household's addresses, phones and emails, not IDs.
             if let category = VaultCategory(rawValue: raw), groups.idGroups.contains(id) { groups.groupOf[category] = id }
         }
-        // The order saved, of the groups this build knows; one a later build added keeps its
-        // place after them.
+        // The order saved, of the groups this build knows; one added since keeps its place after
+        // them, before Contact when Contact was last.
         if let saved = defaults.stringArray(forKey: orderKey) {
-            let known = saved.filter { groups.order.contains($0) }
-            groups.order = known + groups.order.filter { !known.contains($0) }
+            var known = saved.filter { groups.order.contains($0) }
+            let added = groups.order.filter { !known.contains($0) }
+            known.insert(contentsOf: added, at: known.last == contact ? known.endIndex - 1 : known.endIndex)
+            groups.order = known
         }
         return groups
     }

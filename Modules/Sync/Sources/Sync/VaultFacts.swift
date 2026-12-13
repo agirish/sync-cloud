@@ -5,7 +5,8 @@ import Foundation
 /// chose. Every kind is on the main view (``mainView``); the Other Finds tab is for a kind left
 /// off it, and is not drawn while it holds nothing.
 public enum VaultCategory: String, Codable, CaseIterable, Sendable {
-    case passport, usVisa, i94, uscisCase, driversLicense, ssn, pan, aadhaar, voterID, health, utilities, loans, other
+    case passport, usVisa, i94, uscisCase, driversLicense, ssn, pan, aadhaar, voterID, health, utilities, loans,
+         insurance, vehicles, other
 
     /// The kind's row: every rule about it (``VaultKindSpec``).
     public var spec: VaultKindSpec { VaultKindSpec.of(self) }

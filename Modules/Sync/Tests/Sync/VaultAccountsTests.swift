@@ -206,6 +206,25 @@ import Testing
         #expect(both.facts.printedForSubscriber == nil)
     }
 
+    /// A policy's term ends where its file's name says, else where its page prints it (VD4): the
+    /// last day of the last month, so it is not taken for ended while still in force.
+    @Test func aPolicysTermEndIsReadFromItsNameOrItsPage() throws {
+        let named = try #require(Self.read(["Declarations", "Policy Number: 4412-55-21-07"],
+                                           at: "Vehicles/Insurance/2026/Acme Declarations - Jul 2026-Jan 2027.pdf").first)
+        #expect(named.category == .insurance)
+        #expect(named.facts.validUntil == VaultReadingTests.day(2027, 1, 31))
+        let printed = try #require(Self.read(["Declarations", "Policy Number: HO3-1234567-02",
+                                              "Policy Period: 02/19/2023 to 02/19/2024"],
+                                             at: "Home/Insurance/2023/Renewal.pdf").first)
+        #expect(printed.facts.validUntil == VaultReadingTests.day(2024, 2, 29))
+        // A policy that prints no term has none; a member ID's card is no policy.
+        let bare = try #require(Self.read(["Policy Number: HO3-1234567-02"], at: "Home/Insurance/2023/Letter.pdf").first)
+        #expect(bare.facts.validUntil == nil)
+        let member = try #require(Self.read(["Member ID: 123456789"],
+                                            at: "Health/Dental/2026/Acme Card - Jan 2026-Dec 2026.pdf").first)
+        #expect(member.category == .health && member.facts.validUntil == nil)
+    }
+
     @Test func aLoanAPolicyAndAStudentIDGoOnTheirCards() throws {
         let loan = try #require(Self.read(["Mortgage statement", "Loan Number: 0123456789"],
                                           at: "Home/Mortgage/Statements/2025/Apr.pdf").first)
@@ -213,7 +232,7 @@ import Testing
         #expect(loan.title == "Mortgage · Loan number")
         let policy = try #require(Self.read(["Declarations", "Policy Number: CA-123-4567-89"],
                                             at: "Vehicles/Subaru/Insurance/2025/Renewal.pdf").first)
-        #expect(policy.category == .other)
+        #expect(policy.category == .insurance)
         #expect(policy.value == "CA-123-4567-89")
         #expect(policy.title == "Subaru · Policy number")
         // Columns read as one line: the policy's number, then its effective date.
@@ -451,6 +470,36 @@ import Testing
             #expect(Self.read(["Account Number: " + whole + " Due 02/01/2025"], at: "Home/Utilities/Cable/2025/bill.pdf")
                 .first?.value == whole, "\(whole.count)")
         }
+    }
+
+    /// Where each number's card is, by its folders (VD4): a policy under Insurance on Insurance,
+    /// a car's numbers under Vehicles on Vehicles, visitor insurance under Health on Health (SU).
+    @Test func aPolicyAndACarsNumbersGoOnTheirOwnCards() {
+        let roots = ["/D"]
+        func card(_ path: String, _ kind: String = "Policy number") -> VaultCategory {
+            VaultReading.accountCategory("/D/" + path, kind: kind, under: roots)
+        }
+        #expect(card("Home/Insurance/2026/Policy.pdf") == .insurance)
+        #expect(card("Vehicles/Insurance/2025/ID Cards.pdf") == .insurance)
+        #expect(card("Home/HOA/Insurance/Master Policy.pdf") == .insurance)
+        #expect(card("Finance/Auto Insurance/Declarations.pdf") == .insurance)
+        #expect(card("Vehicles/Tesla/Insurance Policy.pdf") == .insurance)
+        #expect(card("Health/Medical/Visitor Insurance/Trip.pdf") == .health)
+        // A billing account an insurer prints is no policy, and a cover sheet's loan number a
+        // loan (VT53).
+        #expect(card("Home/Insurance/2026/Bill.pdf", "Account number") == .other)
+        #expect(card("Home/Insurance/2026/Cover.pdf", "Loan number") == .loans)
+        #expect(card("Home/Warranty/Plan.pdf") == .other)
+        // An insurer's ID card prints the car's VIN: it is the car's.
+        #expect(card("Vehicles/Insurance/2026/ID Card.pdf", "VIN") == .vehicles)
+        #expect(card("Vehicles/Tesla/Lease/Statement.pdf", "Account number") == .vehicles)
+        #expect(card("Vehicles/Honda/Loan.pdf", "Loan number") == .vehicles)
+        #expect(card("Home/Mortgage/2025/Statement.pdf", "Loan number") == .loans)
+        #expect(card("Finance/Loans/Statement.pdf", "Loan number") == .loans)
+        #expect(card("Home/Utilities/PG&E/Bill.pdf", "Account number") == .utilities)
+        #expect(card("Misc/Membership.pdf", "Member ID") == .other)
+        // A word that only ends in "insurance" is no Insurance folder.
+        #expect(card("Reinsurance/Notice.pdf") == .other)
     }
 
     @Test func aWordRunIntoANumberAndTheNextColumnAreNotTheNumbers() {

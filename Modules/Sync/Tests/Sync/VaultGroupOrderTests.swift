@@ -12,9 +12,9 @@ import Testing
 
     @Test func aGroupMovesUpAndDownAndStaysAtTheEnds() {
         var groups = VaultGroups.default
-        #expect(groups.order == ["travel", "legal", "health", "home", "contact"])
+        #expect(groups.order == ["travel", "legal", "health", "home", "insurance", "contact"])
         groups.move("contact", by: -1)
-        #expect(groups.order == ["travel", "legal", "health", "contact", "home"])
+        #expect(groups.order == ["travel", "legal", "health", "home", "contact", "insurance"])
         groups.move("travel", by: -1)
         #expect(groups.order.first == "travel", "the top stays")
         #expect(!groups.canMove("travel", by: -1) && groups.canMove("travel", by: 1))
@@ -24,12 +24,12 @@ import Testing
 
     @Test func aDragMovesAsAListDoes() {
         var groups = VaultGroups.default
-        // Contact dragged to the top: from index 4 to before 0.
-        groups.move(fromOffsets: [4], toOffset: 0)
-        #expect(groups.order == ["contact", "travel", "legal", "health", "home"])
+        // Contact dragged to the top: from index 5 to before 0.
+        groups.move(fromOffsets: [5], toOffset: 0)
+        #expect(groups.order == ["contact", "travel", "legal", "health", "home", "insurance"])
         // Travel dragged below Health: from 1 to before 4.
         groups.move(fromOffsets: [1], toOffset: 4)
-        #expect(groups.order == ["contact", "legal", "health", "travel", "home"])
+        #expect(groups.order == ["contact", "legal", "health", "travel", "home", "insurance"])
     }
 
     @Test func theOrderIsKeptAndTheAppsIsNotWrittenDown() {
@@ -39,11 +39,15 @@ import Testing
         #expect(defaults.object(forKey: VaultGroups.orderKey) == nil, "the app's order is not stored")
         groups.move("contact", by: -10)
         groups.save(to: defaults)
-        #expect(VaultGroups.load(from: defaults).order == ["contact", "travel", "legal", "health", "home"])
+        #expect(VaultGroups.load(from: defaults).order == ["contact", "travel", "legal", "health", "home", "insurance"])
         // A stored order naming a group this build does not know, and missing one it does.
         defaults.set(["home", "later-group", "travel"], forKey: VaultGroups.orderKey)
-        #expect(VaultGroups.load(from: defaults).order == ["home", "travel", "legal", "health", "contact"],
+        #expect(VaultGroups.load(from: defaults).order == ["home", "travel", "legal", "health", "insurance", "contact"],
                 "unknown ids dropped; groups not named keep their places after")
+        // Saved before Insurance & Vehicles was a group: it comes last of the ID groups, and
+        // Contact, saved last, stays last.
+        defaults.set(["home", "travel", "legal", "health", "contact"], forKey: VaultGroups.orderKey)
+        #expect(VaultGroups.load(from: defaults).order == ["home", "travel", "legal", "health", "insurance", "contact"])
     }
 
     // MARK: The cards
@@ -56,7 +60,7 @@ import Testing
         let at = try #require(byGroup.firstIndex(of: .custom("school")))
         #expect(kinds.group(of: byGroup[at - 1], in: groups) == "travel" && kinds.group(of: byGroup[at + 1], in: groups) == "legal",
                 "after Travel's own kinds, before Legal's")
-        kinds.custom[0].group = "home"
+        kinds.custom[0].group = "insurance"
         #expect(kinds.order(by: groups).last == .custom("school"))
     }
 

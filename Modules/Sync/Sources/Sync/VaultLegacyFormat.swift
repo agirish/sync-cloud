@@ -106,7 +106,7 @@ extension VaultLegacyFormat {
                 case .health: self = .health
                 case .utilities: self = .phone
                 case .loans: self = .home
-                case .other: self = .other
+                case .insurance, .vehicles, .other: self = .other
                 }
             }
 

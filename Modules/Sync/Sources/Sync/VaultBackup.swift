@@ -85,10 +85,12 @@ public struct VaultBackupContents: Codable, Equatable, Sendable {
         version = try c.decode(Int.self, forKey: .version)
         madeAt = try c.decode(Date.self, forKey: .madeAt)
         if version >= 2 {
-            let document = try c.decode(VaultDocument.self, forKey: .document)
-            guard version == 2, document.format == VaultDocument.format else {
+            var document = try c.decode(VaultDocument.self, forKey: .document)
+            guard version == 2, document.format <= VaultDocument.format else {
                 throw DecodingError.dataCorruptedError(forKey: .document, in: c, debugDescription: "a newer backup or document")
             }
+            // An earlier build's document is this one's: everything it holds, this build reads.
+            document.format = VaultDocument.format
             self.document = document
             entries = try document.entries()
             contacts = document.contacts.isEmpty ? nil : document.contacts

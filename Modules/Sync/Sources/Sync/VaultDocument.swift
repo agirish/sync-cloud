@@ -9,11 +9,15 @@ import Foundation
 /// Sealed as `vault.sealed` under the marker `SCVAULT2`, so a build before it fails to open it
 /// (``VaultFile/openPlain(_:marker:with:)``), says the Vault is unreadable, and never writes over it.
 ///
-/// ``format`` says which build's shape it is. This build's: read and written as usual. A higher
-/// one, a later build's: read as far as this build can and never written (``VaultDocumentOpened/readOnly``).
+/// ``format`` says which build's shape it is. This build's, or an earlier one's: read and
+/// written as usual, stamped as this build's. A higher one, a later build's: read as far as this
+/// build can and never written (``VaultDocumentOpened/readOnly``).
 public struct VaultDocument: Codable, Equatable, Sendable {
-    /// This build's format.
-    public static let format = 1
+    /// This build's format. 2 added the Insurance and Vehicles kinds (VD4): a build of format 1
+    /// cannot read an ID on either, so it opens the Vault read-only rather than not at all.
+    public static let format = 2
+    /// The first format there was: below it, a document is not one.
+    static let firstFormat = 1
     /// `SCVAULT` and the file's generation: 1 was the array of entries.
     static let marker = Data("SCVAULT2".utf8)
 
@@ -176,7 +180,7 @@ public struct VaultDocument: Codable, Equatable, Sendable {
 
     /// What a document's format stamp says to do with it.
     public enum Stamp: Equatable, Sendable {
-        /// This build's: read and written.
+        /// This build's, or an earlier build's, which this one reads as its own: read and written.
         case current
         /// A later build's: read as far as this build can, never written.
         case newer(Int)
@@ -185,8 +189,8 @@ public struct VaultDocument: Codable, Equatable, Sendable {
     /// The format stamp of a document's JSON. Throws for JSON with none, or one below the first.
     static func stamp(of plain: Data) throws -> Stamp {
         guard let object = try? JSONSerialization.jsonObject(with: plain) as? [String: Any],
-              let format = object["format"] as? Int, format >= Self.format else { throw VaultError.unreadableFile }
-        return format == Self.format ? .current : .newer(format)
+              let format = object["format"] as? Int, format >= Self.firstFormat else { throw VaultError.unreadableFile }
+        return format <= Self.format ? .current : .newer(format)
     }
 
     // MARK: Entries, finds and the reading state
@@ -265,8 +269,10 @@ public struct VaultDocument: Codable, Equatable, Sendable {
         switch try stamp(of: plain) {
         case .current:
             do {
-                return VaultDocumentOpened(document: try VaultFile.jsonDecoder().decode(VaultDocument.self, from: plain),
-                                           readOnly: false, unread: 0)
+                // An earlier build's is this one's from now: everything it holds, this build reads.
+                var document = try VaultFile.jsonDecoder().decode(VaultDocument.self, from: plain)
+                document.format = Self.format
+                return VaultDocumentOpened(document: document, readOnly: false, unread: 0)
             } catch {
                 Logger.shared.warning("Vault: the Vault document is this build's format and did not decode — \(VaultDocument.why(error))")
                 throw VaultError.unreadableFile

@@ -12,7 +12,7 @@ import Testing
     typealias PlannedDocuments = VaultAccountModelTests.PlannedDocuments
 
     static let root = "/Users/anna/Documents"
-    static let toyota = root + "/Vehicles/Toyota/Supercharging"
+    static let toyota = root + "/Home/Toyota/Supercharging"
 
     /// Two papers of one folder, each with its own number, and a passport elsewhere.
     static let pages: [String: [String]] = [

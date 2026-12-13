@@ -336,7 +336,7 @@ import Testing
             }
         }
         walk(object, "")
-        #expect(VaultDocument.format == 1, "a new format: list its keys anew")
+        #expect(VaultDocument.format == 2, "a new format: list its keys anew")
         let listed = Self.documentKeys
         #expect(paths.subtracting(listed).sorted() == [], "a key the document holds now: decide the format, then list it")
         #expect(listed.subtracting(paths).sorted() == [], "a listed key the full document no longer holds")
@@ -378,6 +378,14 @@ import Testing
         #expect(opened.readOnly && opened.unread == 1)
         #expect(try opened.document.entries() == [Self.fullEntry()])
         #expect(try opened.document.finds() == [Self.fullFind()])
+
+        // An earlier build's: this build's own, opened to be written as this build's.
+        object["format"] = VaultDocument.format - 1
+        object["records"] = Array(records.dropLast())
+        object["later"] = nil
+        let earlier = try VaultDocument.open(plain: JSONSerialization.data(withJSONObject: object))
+        #expect(!earlier.readOnly && earlier.unread == 0 && earlier.document.format == VaultDocument.format)
+        #expect(try earlier.document.entries() == [Self.fullEntry()])
 
         for format in [0, -1] {
             object["format"] = format

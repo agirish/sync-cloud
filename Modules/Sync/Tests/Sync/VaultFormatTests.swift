@@ -304,6 +304,8 @@ import Testing
             migratedFrom: .init(vault: String(repeating: "a", count: 64), reading: String(repeating: "b", count: 64),
                                 fingerprints: 2))
         document.savedBy = "7.2 (702)"
+        // The first format's: a later build opens it as its own.
+        document.format = 1
         return document
     }
 
@@ -321,11 +323,15 @@ import Testing
         let plain = try VaultFile.openPlain(sealed, marker: VaultDocument.marker, with: Self.key)
         let opened = try VaultDocument.open(plain: plain)
         #expect(!opened.readOnly && opened.unread == 0)
-        #expect(opened.document == (try Self.formatDocument()))
-        #expect(try VaultFile.jsonEncoder().encode(opened.document) == plain, "sealing what was opened changed the stored JSON")
+        // Opened as this build's: the next save stamps this build's format and nothing else changes.
+        #expect(opened.document.format == VaultDocument.format)
+        var asStored = opened.document
+        asStored.format = 1
+        #expect(asStored == (try Self.formatDocument()))
+        #expect(try VaultFile.jsonEncoder().encode(asStored) == plain, "sealing what was opened changed the stored JSON")
 
         let document = opened.document
-        #expect(document.format == 1 && document.savedBy == "7.2 (702)" && document.savedAt == Self.day)
+        #expect(document.savedBy == "7.2 (702)" && document.savedAt == Self.day)
         #expect(try document.entries() == Self.formatEntries6())
         #expect(try document.finds() == Self.formatReading2().finds)
         #expect(document.records.map(\.state) == [.saved, .saved, .saved, .saved, .toConfirm])
@@ -367,7 +373,9 @@ import Testing
         let store = VaultStore(fileURL: scratch.fileURL, keychain: keychain, migrating: true, anotherCopyRunning: { false })
         #expect(store.fileFormat == .document && store.keepsDocument)
         let loaded = try #require(try store.loadDocument())
-        #expect(loaded.document == (try Self.formatDocument()) && !loaded.readOnly)
+        var expected = try Self.formatDocument()
+        expected.format = VaultDocument.format
+        #expect(loaded.document == expected && !loaded.readOnly, "opened as this build's")
         #expect(loaded.cache == (try Self.formatCache()))
         #expect(loaded.onDisk == .of(try Self.fixture("vault-document-format-1")))
         #expect(keychain.adds == 0)

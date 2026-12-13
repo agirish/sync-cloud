@@ -245,6 +245,7 @@ extension VaultReading {
         let card = page.says("id card") || path.lowercased().contains("id card")
         var facts = VaultReadFacts(category: category, holder: holder, born: born, form: kind,
                                    dated: fileDate(path) ?? yearOf(path),
+                                   validUntil: category == .insurance ? termEnd(path, page: page) : nil,
                                    details: details,
                                    sources: [VaultSource(path: path, role: card ? "ID card" : "Account paper",
                                                          rank: card ? IDRank.card : IDRank.letter)])
@@ -255,6 +256,16 @@ extension VaultReading {
         }
         let title = issuer.map { "\($0) · \(kind)" } ?? kind
         return VaultFind(title: title, value: value, note: sentence([holder].compactMap { $0 }), facts: facts)
+    }
+
+    /// When a policy's term ends, as its file's name says it ("GEICO ID Cards - Jul 2026-Jan
+    /// 2027.pdf") or else its page prints it ("Policy Period 07/20/2026 to 01/20/2027"): the last
+    /// day of its last month, so a policy in force is never taken for one that has ended.
+    static func termEnd(_ path: String, page: PrintedPage) -> Date? {
+        guard let term = PolicyTerms.namedPaper((path as NSString).lastPathComponent)?.term
+                ?? PolicyTerms.printedTerm(onPage: page.text.lowercased()) else { return nil }
+        let next = PolicyTerms.Month(index: term.end.index + 1)
+        return VaultReading.calendarDate(year: next.year, month: next.month, day: 1)?.addingTimeInterval(-86_400)
     }
 
     // MARK: From the folder
@@ -479,12 +490,23 @@ extension VaultReading {
         return nil
     }
 
-    /// The card a number goes on: a loan's on Loans & Mortgage; under Health, Health & Medical;
-    /// a utility's or a phone's on Utilities & Phone; the rest on Other.
+    /// The card a number goes on: a loan's or a mortgage's on Loans & Mortgage, though a cover
+    /// sheet filed under Insurance prints it (VT53), and a car's loan on Vehicles; under Health,
+    /// Health & Medical, visitor insurance too (SU); a policy number filed under Insurance or
+    /// Vehicles on Insurance, and any other number under Insurance, a billing account say, on
+    /// Other; under Vehicles, a car's VIN, plate or lease on Vehicles; a utility's or a phone's on
+    /// Utilities & Phone; the rest on Other. A VIN is a car's wherever it is filed: an insurer's
+    /// ID card prints the car's.
     static func accountCategory(_ path: String, kind: String, under roots: [String] = []) -> VaultCategory {
+        if kind == "VIN" { return .vehicles }
         let folders = Set(VaultReadPlan.place(of: path, under: roots).map { $0.lowercased() })
-        if kind == "Loan number" || folders.contains("mortgage") { return .loans }
+        let vehicles = folders.contains("vehicles") || folders.contains("vehicle") || folders.contains("cars")
+        let insurance = folders.contains { $0 == "insurance" || $0.hasSuffix(" insurance") }
+        if folders.contains("mortgage") || (kind == "Loan number" && !vehicles) { return .loans }
         if folders.contains("health") { return .health }
+        if kind == "Policy number" && (insurance || vehicles) { return .insurance }
+        if insurance { return .other }
+        if vehicles { return .vehicles }
         if folders.contains("utilities") || folders.contains("phone") || folders.contains("internet") { return .utilities }
         return .other
     }

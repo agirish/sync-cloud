@@ -10,7 +10,7 @@ import Testing
         #expect(kinds.count == Set(kinds).count)
         #expect(Set(kinds) == Set(VaultCategory.allCases))
         #expect(VaultCategory.mainView == [.passport, .usVisa, .i94, .uscisCase, .driversLicense, .ssn, .pan, .aadhaar,
-                                           .voterID, .health, .utilities, .loans, .other])
+                                           .voterID, .health, .utilities, .loans, .insurance, .vehicles, .other])
         for category in VaultCategory.allCases { #expect(category.spec.category == category) }
     }
 
@@ -31,6 +31,8 @@ import Testing
             .health: ("Health & Medical", "Health or medical ID", "heart", nil, "health", "Member ID"),
             .utilities: ("Utilities & Phone", "Utility or phone account", "bolt", nil, "home", "Account number"),
             .loans: ("Loans & Mortgage", "Loan or mortgage account", "house", nil, "home", "Account number"),
+            .insurance: ("Insurance", "Insurance policy", "shield", nil, "insurance", "Policy number"),
+            .vehicles: ("Vehicles", "Vehicle ID or account", "car.side", nil, "insurance", "Number"),
             .other: ("Other", "Other ID", "number", nil, "home", "Number"),
         ]
         for category in VaultCategory.allCases {
@@ -144,7 +146,7 @@ import Testing
     }
 
     @Test func onlyAnAccountsKindCanChange() {
-        let accounts: [VaultCategory] = [.health, .utilities, .loans, .other]
+        let accounts: [VaultCategory] = [.health, .utilities, .loans, .insurance, .vehicles, .other]
         #expect(VaultKinds.changeable == accounts)
         #expect(VaultReading.accountCategories == Set(accounts))
         for category in VaultCategory.allCases {
@@ -152,15 +154,17 @@ import Testing
             // An account's paper is never named in People's "On …", an identity paper's always is.
             #expect((category.spec.paper == nil) == accounts.contains(category))
         }
-        // A utility's or a loan's account read with no name is the household's; a member ID is not.
-        #expect(VaultKindSpec.all.filter(\.isHouseholdsWhenNameless).map(\.category) == [.utilities, .loans])
+        // A utility's, a loan's, a policy's or a car's number read with no name is the household's;
+        // a member ID is not.
+        #expect(VaultKindSpec.all.filter(\.isHouseholdsWhenNameless).map(\.category)
+                == [.utilities, .loans, .insurance, .vehicles])
     }
 
     @Test func theAppsGroupsKeepTheirNamesAndColors() {
-        #expect(VaultGroups.default.order == ["travel", "legal", "health", "home", VaultGroups.contact])
+        #expect(VaultGroups.default.order == ["travel", "legal", "health", "home", "insurance", VaultGroups.contact])
         #expect(VaultGroups.default.order.map(VaultGroups.default.name)
-                == ["Travel & Immigration", "Legal & IDs", "Health", "Home & Money", "Contact"])
-        #expect(VaultGroups.default.order.map { VaultColors.appGroups[$0] } == [.blue, .violet, .rose, .green, .clay])
+                == ["Travel & Immigration", "Legal & IDs", "Health", "Home & Money", "Insurance & Vehicles", "Contact"])
+        #expect(VaultGroups.default.order.map { VaultColors.appGroups[$0] } == [.blue, .violet, .rose, .green, .teal, .clay])
     }
 
     @Test func aKindTheHouseholdMadeIsDrawnWithItsOwnNameAndATag() {

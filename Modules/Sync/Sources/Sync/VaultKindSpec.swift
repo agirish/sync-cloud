@@ -73,6 +73,8 @@ public struct VaultKindSpec: Sendable {
         case .health: return .health
         case .utilities: return .utilities
         case .loans: return .loans
+        case .insurance: return .insurance
+        case .vehicles: return .vehicles
         case .other: return .other
         }
     }
@@ -261,6 +263,21 @@ public struct VaultKindSpec: Sendable {
         goodUntil: nil, endedWord: "Ran out ", idLabel: { facts, _ in facts?.form ?? "Account number" },
         which: accountWhich, place: noCountry, weighing: nil, newest: markedExpired)
 
+    /// A policy, by its policy number: home, auto, umbrella. A policy names no one, so with no
+    /// name read it is the household's. Visitor insurance stays on Health & Medical (SU).
+    static let insurance = VaultKindSpec(
+        category: .insurance, title: "Insurance", singular: "Insurance policy", symbol: "shield",
+        paper: nil, hidesEnding: false, printed: nil, homes: [], group: "insurance", isAccount: true, isHouseholdsWhenNameless: true,
+        goodUntil: nil, endedWord: "Ended ", idLabel: { facts, _ in facts?.form ?? "Policy number" },
+        which: accountWhich, place: noCountry, weighing: nil, newest: markedExpired)
+
+    /// A car's numbers: its VIN, plate, and its lease or loan account.
+    static let vehicles = VaultKindSpec(
+        category: .vehicles, title: "Vehicles", singular: "Vehicle ID or account", symbol: "car.side",
+        paper: nil, hidesEnding: false, printed: nil, homes: [], group: "insurance", isAccount: true, isHouseholdsWhenNameless: true,
+        goodUntil: nil, endedWord: "Ran out ", idLabel: { facts, _ in facts?.form ?? "Number" },
+        which: accountWhich, place: noCountry, weighing: nil, newest: markedExpired)
+
     static let other = VaultKindSpec(
         category: .other, title: "Other", singular: "Other ID", symbol: "number",
         paper: nil, hidesEnding: false, printed: nil, homes: [], group: "home", isAccount: true, isHouseholdsWhenNameless: false,
@@ -281,6 +298,7 @@ public struct VaultGroupSpec: Sendable {
         VaultGroupSpec(id: "legal", name: "Legal & IDs", tint: .violet),
         VaultGroupSpec(id: "health", name: "Health", tint: .rose),
         VaultGroupSpec(id: "home", name: "Home & Money", tint: .green),
+        VaultGroupSpec(id: "insurance", name: "Insurance & Vehicles", tint: .teal),
         VaultGroupSpec(id: VaultGroups.contact, name: "Contact", tint: .clay),
     ]
 }
