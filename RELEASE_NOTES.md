@@ -5,6 +5,108 @@ User-facing changes, newest first. For the full commit history see the
 
 ---
 
+## v7.3 — DRAFT, not released
+
+> What is on `main` since v7.2. It may still change before v7.3 is cut, and nothing here is
+> installable from a release yet.
+
+**Finder's file verbs, and safer moves, deletes and undo.** v7.3 adds the verbs Finder has on a
+file's right-click menu that SyncCloud lacked: Open, Open With, Duplicate, Compress, Expand and
+Share…. The right-click menu is regrouped into short sections. A move the system refuses no longer
+deletes the original, a permanent delete is offered only where there is no Trash, and one-way sync's
+Stop reaches a copy waiting for a download.
+
+Requires **macOS 26**, unchanged from v7.2.
+
+### Before you update
+
+- **⌘D is Duplicate**, as in Finder. View ▸ Differences List moves to ⇧⌘D.
+- **⌘↓ is File ▸ Open**: it opens a file in its own app, and still opens a folder into a new column
+  in Columns view. Go ▸ Open Selected Folder is gone.
+- **The right-click menu moved three things.** Open in Edit is the first line of Open With. Ask
+  Claude About This, File with Claude and Hide from Claude share a Claude submenu. Refresh leaves a
+  row's menu; the pane's background menu and File ▸ Rescan (⌘R) still refresh.
+
+### Finder's verbs
+
+- **Open and Open With**, on the right-click menu and in File ▸. Open hands each file to its own
+  app, as a double-click does in Finder; a Keynote file, an app or another package opens the same
+  way. Open With lists the default app first, then every app that opens all the selected files,
+  then Other…, and opens them in the one you pick just this once. A text file whose default app is
+  SyncCloud opens in Edit.
+- **Duplicate (⌘D)** makes a copy of each selected item beside it, named as Finder names one:
+  “Report copy.pdf”, then “Report copy 2.pdf”. It shows its progress, with Cancel, like any copy.
+  One ⌘Z puts the copies in the Trash, unless you have changed one since.
+- **Compress and Expand.** Compress makes a .zip beside the selected items, as Finder does:
+  “Report.pdf.zip” for one, “Archive.zip” for several. Expand, on a .zip, unzips it beside it: an
+  archive holding one item gives that item back under its own name, and one holding several gives
+  a folder named for the archive. Nothing half-made appears while either runs. A zip that had to
+  leave out a folder it couldn't read keeps the rest and says so. ⌘Z takes back what either made,
+  unless you have changed it since.
+- **Share…**, on the right-click menu and in File ▸, opens the Mac's share sheet for the selected
+  items: AirDrop, Mail, Messages and the rest.
+- **Compare offers Share…, but not Duplicate, Compress or Expand**: a copy there would be a
+  difference on one side only. Compress, Expand and Share… are grayed out for a file that is only
+  in the cloud: download it first.
+- **A shorter right-click menu**, in sections: open, look, tools, change, clipboard, send, compare
+  and Trash. Copy Path sits under Copy.
+
+### Moving, deleting and undo
+
+- **A refused move never deletes the original.** A move on one disk that the system refused, for
+  permission or because the item was in use, fell back to copying it and then deleting the original
+  for good. It now fails and leaves the item where it was. A move across disks whose original the
+  Trash refuses is put back.
+- **A permanent delete is offered only on a disk with no Trash.** v7.2 offered one after any Trash
+  failure it didn't recognize, such as a cloud provider's own error, where trying again would have
+  trashed the file. Those failures can now be tried again instead.
+- **Undoing a large sync is one operation.** ⌘Z reversed it file by file, with a refresh of both
+  panes and log lines for each file; it now refreshes once.
+- **⌘Z waits while a reorganization is being applied.** Every undo whose change the reorganization
+  reads, the Ask Claude PDF card's Undo among them, is refused with a banner until it is done,
+  rather than racing its moves.
+- **The folder picker makes its new folder with the move.** Create & Move Here and Create & Copy
+  Here, and Choose a Folder… in Organize's Lens, make the folder only as the files go in: a refused
+  move leaves no empty folder behind, and one ⌘Z takes back the files and the folder together.
+- **New Folder offers a free name**, “untitled folder 2” where “untitled folder” exists, and asks
+  again for a taken name rather than failing after the dialog closes. Edit's ⌘N refuses “:” and
+  names too long for the disk.
+- **Delete counts a folder and an item inside it once.**
+- **A filing that fails removes the empty account or year folders it made.**
+- **An applied reorganization with swaps or renames in a chain** no longer reports that its check
+  failed: the check now replays the steps and compares the end result.
+- **An Ask Claude plan that changes only a name's case asks the disk first.** On a case-sensitive
+  disk it replaced a different file of that name.
+- **A filing's copies into other accounts go through the same safe copy as every other copy**, so
+  one cut short no longer leaves a truncated statement in place.
+
+### One-way sync
+
+- **Stop ends a wait for a download.** A copy, a replace or a hash could wait up to ten minutes for
+  an offloaded iCloud file to download, and Stop didn't reach it. The step is left for the next
+  sync.
+- **An offloaded iCloud package holds back only itself.** One package offloaded from this Mac held
+  every removal in every folder until it came back; it now waits alone, shown as a file whose
+  contents weren't read.
+- **Move to SyncCloud Removed checks first** that iCloud's folder is still gone, and refuses if it
+  is back or can't be read.
+- **An answer that didn't go through says why on its row**: “Didn’t go through:” and the reason, on
+  the rows offering that button, until an answer goes through or the rows go. A Removed move that
+  left files behind says how many.
+
+### Around the app
+
+- **Cloud-only folders under load.** On a busy Mac, a scan could give up on a cloud-only folder
+  that answered at once, and enough folders whose provider never answers could stall every later
+  read for good. Each folder's listing now has a thread of its own.
+
+### Known limitations
+
+- Compress zips items from one folder at a time.
+- Expand opens .zip files only.
+
+---
+
 ## v7.2
 
 **The Vault, and statements filed by their account number.** v7.2 adds the Vault, a panel that reads

@@ -135,6 +135,63 @@
 
 <div class="timeline">
 
+  <article class="rel draft">
+    <div class="rel-head"><span class="v">v7.3</span><span class="tag draft">In development</span></div>
+    <p class="lede"><b>Finder's file verbs, and safer moves, deletes and undo.</b> v7.3 adds the verbs Finder has on a file's right-click menu that SyncCloud lacked: Open, Open With, Duplicate, Compress, Expand and Share…. The right-click menu is regrouped into short sections. A move the system refuses no longer deletes the original, a permanent delete is offered only where there is no Trash, and one-way sync's Stop reaches a copy waiting for a download. Requires <b>macOS 26</b>, unchanged from v7.2.</p>
+    <div class="grp">
+      <h3>Before you update</h3>
+      <ul class="flist">
+        <li><span class="ic">&#9888;</span><span><b>⌘D is Duplicate</b>, as in Finder. View ▸ Differences List moves to ⇧⌘D.</span></li>
+        <li><span class="ic">&#9888;</span><span><b>⌘↓ is File ▸ Open</b>: it opens a file in its own app, and still opens a folder into a new column in Columns view. Go ▸ Open Selected Folder is gone.</span></li>
+        <li><span class="ic">&#9888;</span><span><b>The right-click menu moved three things.</b> Open in Edit is the first line of Open With. Ask Claude About This, File with Claude and Hide from Claude share a Claude submenu. Refresh leaves a row's menu; the pane's background menu and File ▸ Rescan (⌘R) still refresh.</span></li>
+      </ul>
+    </div>
+    <div class="grp">
+      <h3>Finder's verbs</h3>
+      <ul class="flist">
+        <li><span class="ic">&#128193;</span><span><b>Open and Open With</b>, on the right-click menu and in File ▸. Open hands each file to its own app, as a double-click does in Finder; a Keynote file, an app or another package opens the same way. Open With lists the default app first, then every app that opens all the selected files, then Other…, and opens them in the one you pick just this once. A text file whose default app is SyncCloud opens in Edit.</span></li>
+        <li><span class="ic">&#128193;</span><span><b>Duplicate (⌘D)</b> makes a copy of each selected item beside it, named as Finder names one: “Report copy.pdf”, then “Report copy 2.pdf”. It shows its progress, with Cancel, like any copy. One ⌘Z puts the copies in the Trash, unless you have changed one since.</span></li>
+        <li><span class="ic">&#128193;</span><span><b>Compress and Expand.</b> Compress makes a .zip beside the selected items, as Finder does: “Report.pdf.zip” for one, “Archive.zip” for several. Expand, on a .zip, unzips it beside it: an archive holding one item gives that item back under its own name, and one holding several gives a folder named for the archive. Nothing half-made appears while either runs. A zip that had to leave out a folder it couldn't read keeps the rest and says so. ⌘Z takes back what either made, unless you have changed it since.</span></li>
+        <li><span class="ic">&#128193;</span><span><b>Share…</b>, on the right-click menu and in File ▸, opens the Mac's share sheet for the selected items: AirDrop, Mail, Messages and the rest.</span></li>
+        <li><span class="ic">&#128193;</span><span><b>Compare offers Share…, but not Duplicate, Compress or Expand</b>: a copy there would be a difference on one side only. Compress, Expand and Share… are grayed out for a file that is only in the cloud: download it first.</span></li>
+        <li><span class="ic">&#128193;</span><span><b>A shorter right-click menu</b>, in sections: open, look, tools, change, clipboard, send, compare and Trash. Copy Path sits under Copy.</span></li>
+      </ul>
+    </div>
+    <div class="grp">
+      <h3>Moving, deleting and undo</h3>
+      <ul class="flist">
+        <li><span class="ic">&#8630;</span><span><b>A refused move never deletes the original.</b> A move on one disk that the system refused, for permission or because the item was in use, fell back to copying it and then deleting the original for good. It now fails and leaves the item where it was. A move across disks whose original the Trash refuses is put back.</span></li>
+        <li><span class="ic">&#8630;</span><span><b>A permanent delete is offered only on a disk with no Trash.</b> v7.2 offered one after any Trash failure it didn't recognize, such as a cloud provider's own error, where trying again would have trashed the file. Those failures can now be tried again instead.</span></li>
+        <li><span class="ic">&#8630;</span><span><b>Undoing a large sync is one operation.</b> ⌘Z reversed it file by file, with a refresh of both panes and log lines for each file; it now refreshes once.</span></li>
+        <li><span class="ic">&#8630;</span><span><b>⌘Z waits while a reorganization is being applied.</b> Every undo whose change the reorganization reads, the Ask Claude PDF card's Undo among them, is refused with a banner until it is done, rather than racing its moves.</span></li>
+        <li><span class="ic">&#8630;</span><span><b>The folder picker makes its new folder with the move.</b> Create &amp; Move Here and Create &amp; Copy Here, and Choose a Folder… in Organize's Lens, make the folder only as the files go in: a refused move leaves no empty folder behind, and one ⌘Z takes back the files and the folder together.</span></li>
+        <li><span class="ic">&#8630;</span><span><b>New Folder offers a free name</b>, “untitled folder 2” where “untitled folder” exists, and asks again for a taken name rather than failing after the dialog closes. Edit's ⌘N refuses “:” and names too long for the disk.</span></li>
+        <li><span class="ic">&#8630;</span><span><b>Delete counts a folder and an item inside it once.</b></span></li>
+        <li><span class="ic">&#8630;</span><span><b>A filing that fails removes the empty account or year folders it made.</b></span></li>
+        <li><span class="ic">&#8630;</span><span><b>An applied reorganization with swaps or renames in a chain</b> no longer reports that its check failed: the check now replays the steps and compares the end result.</span></li>
+        <li><span class="ic">&#8630;</span><span><b>An Ask Claude plan that changes only a name's case asks the disk first.</b> On a case-sensitive disk it replaced a different file of that name.</span></li>
+        <li><span class="ic">&#8630;</span><span><b>A filing's copies into other accounts go through the same safe copy as every other copy</b>, so one cut short no longer leaves a truncated statement in place.</span></li>
+      </ul>
+    </div>
+    <div class="grp">
+      <h3>One-way sync</h3>
+      <ul class="flist">
+        <li><span class="ic">&#8644;</span><span><b>Stop ends a wait for a download.</b> A copy, a replace or a hash could wait up to ten minutes for an offloaded iCloud file to download, and Stop didn't reach it. The step is left for the next sync.</span></li>
+        <li><span class="ic">&#8644;</span><span><b>An offloaded iCloud package holds back only itself.</b> One package offloaded from this Mac held every removal in every folder until it came back; it now waits alone, shown as a file whose contents weren't read.</span></li>
+        <li><span class="ic">&#8644;</span><span><b>Move to SyncCloud Removed checks first</b> that iCloud's folder is still gone, and refuses if it is back or can't be read.</span></li>
+        <li><span class="ic">&#8644;</span><span><b>An answer that didn't go through says why on its row</b>: “Didn’t go through:” and the reason, on the rows offering that button, until an answer goes through or the rows go. A Removed move that left files behind says how many.</span></li>
+      </ul>
+    </div>
+    <div class="grp">
+      <h3>Around the app</h3>
+      <ul class="flist">
+        <li><span class="ic">&#9000;</span><span><b>Cloud-only folders under load.</b> On a busy Mac, a scan could give up on a cloud-only folder that answered at once, and enough folders whose provider never answers could stall every later read for good. Each folder's listing now has a thread of its own.</span></li>
+      </ul>
+    </div>
+    <p class="known"><b>Known limitations.</b> Compress zips items from one folder at a time. Expand opens .zip files only.</p>
+    <p class="chlog">Changes so far: <a href="https://github.com/agirish/sync-cloud/compare/v7.2...main">v7.2...main</a></p>
+  </article>
+
   <article class="rel">
     <div class="rel-head"><span class="v">v7.2</span><span class="tag latest">Latest</span></div>
     <p class="lede"><b>The Vault, and statements filed by their account number.</b> v7.2 adds the Vault, a panel that reads the IDs you get asked for from your documents and keeps them sealed on this Mac behind Touch ID. To File reads a statement's account number and files it into that account's folder, by year, under one name style, and Organize ▸ Missing lists the statements each account folder lacks. Ask Claude sends your screen only with a question that needs it, the pane bar's buttons are bigger, and Settings is roomier, with a tenth tab for the Vault. Requires <b>macOS 26</b>, unchanged from v7.1. </p>
