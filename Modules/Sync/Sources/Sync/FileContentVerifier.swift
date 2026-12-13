@@ -46,7 +46,8 @@ public enum FileContentVerifier {
     ///     digest. `nil` always reads and hashes.
     /// - Returns: Hex string of the hash, or `nil` if the path is a directory, missing,
     ///   cloud-only, or the read fails or is cancelled.
-    public static func sha256Hex(
+    /// Tests only; the app reads ``hashOutcome(filePath:fileManager:cache:)``.
+    static func sha256Hex(
         filePath path: String,
         fileManager: FileManaging = FileManager.default,
         cache: ContentHashCache? = nil

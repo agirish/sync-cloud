@@ -113,7 +113,7 @@ public struct OneWaySyncLister: Sendable {
             guard !Self.isNeverListed(name) else { continue }
             let url = parent.appendingPathComponent(name)
             var info = stat()
-            guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR, !isPackage(url) else { continue }
+            guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR, !OneWaySyncDisk.isPackage(url) else { continue }
             let isSharedFolder = isShared(url)
             if isSharedFolder { shared.append(name) }
             let managed = side == .dropbox && Self.dropboxManagedNames.contains(name)
@@ -170,7 +170,7 @@ public struct OneWaySyncLister: Sendable {
                 switch info.st_mode & S_IFMT {
                 case S_IFLNK:
                     if !folderExcluded { skipped.append(OneWaySyncSkippedItem(path: path, reason: "a symlink")) }
-                case S_IFDIR where isPackage(url) && isDataless(url, info.st_flags):
+                case S_IFDIR where OneWaySyncDisk.isPackage(url) && isDataless(url, info.st_flags):
                     // An offloaded package: its size can't be read without reading inside it. In
                     // iCloud it waits alone; Dropbox keeps every file on this Mac, so one there
                     // leaves the folder not fully listed.
@@ -182,7 +182,7 @@ public struct OneWaySyncLister: Sendable {
                     } else {
                         complete = false
                     }
-                case S_IFDIR where isPackage(url):
+                case S_IFDIR where OneWaySyncDisk.isPackage(url):
                     if Self.liveLibraryExtensions.contains((name as NSString).pathExtension.lowercased()) {
                         if !folderExcluded { skipped.append(OneWaySyncSkippedItem(path: path, reason: "a live library")) }
                         continue
@@ -226,10 +226,6 @@ public struct OneWaySyncLister: Sendable {
 
     private func names(in path: String) -> [String] {
         ((try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []).sorted()
-    }
-
-    private func isPackage(_ url: URL) -> Bool {
-        (try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.isPackageKey]).isPackage) == true
     }
 
     private func folderItem(_ path: String, info: stat, excluded: Bool) -> OneWaySyncItem {
@@ -295,7 +291,7 @@ public enum OneWaySyncContents {
                     if childKind == .file, !add(full, to: &hasher, isCancelled: isCancelled) { return nil }
                 }
             }
-            return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+            return HexEncoding.string(hasher.finalize())
         }
         guard dataless else { return read() }
         // Downloaded inside a coordinated read, only to compare, then offloaded again. Stop gives

@@ -169,7 +169,7 @@ private extension LockedBox where Value == (tier: FilingClassifierTier?, snippet
         await manager.findFilingSuggestions(folder: root.appendingPathComponent("Downloads"), providerRoot: root)
         #expect(manager.filingSuggestions.count == 2)
 
-        await manager.applyRecommendedFiling(manager.batchEligibleFilingSuggestions)
+        await manager.applyFilingBatch(manager.filingSuggestions.map(FilingCardItem.single))
 
         // The unrecognized file stays put and stays in the list.
         #expect(FileManager.default.fileExists(atPath: junkPath.path))
@@ -258,14 +258,14 @@ private extension LockedBox where Value == (tier: FilingClassifierTier?, snippet
                              providerRoot: root.path),
         ]
         manager.publishFilingSuggestions(cards)
-        let batch = manager.batchEligibleFilingSuggestions
+        let batch = manager.filingSuggestions.filter(\.isMatched)
         #expect(batch.count == 2, "the fixture needs both cards batch-eligible")
 
-        await manager.applyRecommendedFiling(batch)
+        await manager.applyFilingBatch(batch.map(FilingCardItem.single))
 
         #expect(FileManager.default.fileExists(atPath: bills.appendingPathComponent("invoice.pdf").path))
         let banner = try #require(manager.banner)
-        #expect(banner.message.contains("Filed 1 file") && banner.message.contains("1 was already in its folder"),
+        #expect(banner.message.contains("Filed 1 file") && banner.message.contains("1 was already in place"),
                 "the file already in its folder went uncounted: \(banner.message)")
 
         // Only files already home: still a word, not silence.
@@ -275,8 +275,8 @@ private extension LockedBox where Value == (tier: FilingClassifierTier?, snippet
                                     providerRoot: root.path)
         manager.banner = nil
         manager.publishFilingSuggestions([only])
-        await manager.applyRecommendedFiling(manager.batchEligibleFilingSuggestions)
-        #expect(manager.banner?.message == "1 file was already in its folder — nothing to move.")
+        await manager.applyFilingBatch(manager.filingSuggestions.map(FilingCardItem.single))
+        #expect(manager.banner?.message == "1 file already in place — nothing to move.")
     }
 
     /// The engine side of the same rule: a case-variant of the file's own parent must not even be
@@ -327,9 +327,9 @@ private extension LockedBox where Value == (tier: FilingClassifierTier?, snippet
         let undo = UndoManager()
         manager.undoManager = undo
         await manager.findFilingSuggestions(folder: root.appendingPathComponent("Downloads"), providerRoot: root)
-        #expect(manager.filingSuggestions.filter { $0.isBatchEligible }.count == 2)
+        #expect(manager.filingSuggestions.filter { $0.isMatched }.count == 2)
 
-        await manager.applyRecommendedFiling(manager.batchEligibleFilingSuggestions)
+        await manager.applyFilingBatch(manager.filingSuggestions.map(FilingCardItem.single))
         #expect(!FileManager.default.fileExists(atPath: ford.path))
         #expect(!FileManager.default.fileExists(atPath: toyota.path))
 
@@ -358,8 +358,9 @@ private extension LockedBox where Value == (tier: FilingClassifierTier?, snippet
         #expect(scan?.best?.path.hasSuffix("Documents/Vehicles/Ford/Insurance") == true)
         #expect(scan?.best?.reasons.first?.contains("read from the file") == true)
         #expect(scan?.isBatchEligible == false)     // but content-derived → not batch-eligible
+        #expect(scan?.isMatched == false)           // …so File All leaves it for a click of its own
 
-        await manager.applyRecommendedFiling(manager.batchEligibleFilingSuggestions)
+        await manager.applyFilingBatch(manager.filingSuggestions.map(FilingCardItem.single))
         #expect(FileManager.default.fileExists(atPath: srcPath.path))   // the batch did NOT move it
     }
 

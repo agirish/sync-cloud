@@ -3,7 +3,7 @@ import Testing
 import Foundation
 @testable import Sync
 
-/// Re-entrancy for the blind "File recommended" batch (`applyRecommendedFiling`).
+/// Re-entrancy for the File All batch (`applyFilingBatch`).
 ///
 /// Every sibling pass that writes files owns an in-flight latch: `isBulkSyncRunning` (`syncAll`,
 /// `bulkCopyDifferencesLeftToRight`), `isApplyingRenames` (`applyRenamePlans`), `mergingGroupIDs`
@@ -11,15 +11,15 @@ import Foundation
 /// round-trips). `isVerifyAllRunning` is a different pass's guard and says nothing about a second
 /// batch.
 ///
-/// The overlap is one gesture away: `fileAllButton` is disabled only while a scan runs, its
-/// confirmation is an `NSAlert` whose modal run loop lets the first batch's `Task` keep going, and
-/// both invocations file the same captured `batch`. A second run finds every source already moved,
+/// The overlap is one gesture away: the File All sheet's button is one click from a second one
+/// while the first batch waits on the file-operation queue, and both invocations file the same
+/// ticked cards. A second run finds every source already moved,
 /// fails `performFiling`'s source-exists guard, and reports "Couldn't file this item; it was left
 /// in place" about files that were filed.
 @Suite @MainActor struct FilingBatchReentrancyTests {
 
-    /// Two loose files, each with a high-confidence filename-derived home — the only kind the
-    /// blind batch touches. Built by hand rather than scanned so eligibility is a property of the
+    /// Two loose files, each with a high-confidence filename-derived home: Matched, the kind File
+    /// All files. Built by hand rather than scanned so eligibility is a property of the
     /// fixture and not of the router's current scoring.
     private func fixture(_ name: String) throws -> (root: URL, suggestions: [FilingSuggestion]) {
         let root = try makeCanonicalTempRoot(prefix: "FilingBatchReentrancy-\(name)")
@@ -35,8 +35,8 @@ import Foundation
                                                 modificationDate: nil, candidates: [dest],
                                                 providerRoot: root.path))
         }
-        #expect(suggestions.allSatisfy { $0.isBatchEligible },
-                "the fixture is not batch-eligible, so this suite would never enter the batch at all")
+        #expect(suggestions.allSatisfy { $0.isMatched },
+                "the fixture is not Matched, so this suite would never enter the batch at all")
         return (root, suggestions)
     }
 
@@ -76,12 +76,12 @@ import Foundation
         async let first: Void = { @MainActor in
             _ = entered.next()
             firstSawLatch.value = m.isFilingBatchRunning
-            await m.applyRecommendedFiling(suggestions)
+            await m.applyFilingBatch(suggestions.map(FilingCardItem.single))
         }()
         async let second: Void = { @MainActor in
             _ = entered.next()
             secondSawLatch.value = m.isFilingBatchRunning
-            await m.applyRecommendedFiling(suggestions)
+            await m.applyFilingBatch(suggestions.map(FilingCardItem.single))
         }()
         // Both invocations have entered, and one is inside its first move, queued behind the park.
         // Waited for, not pumped: a fixed count of main-actor turns under load can outlast the
@@ -109,7 +109,7 @@ import Foundation
                 "exactly one invocation should have found the other already running, but they saw \(sawLatch) — they never overlapped, so this test proved nothing")
     }
 
-    /// The release covers the no-move exit too. `applyRecommendedFiling` returns early, above both
+    /// The release covers the no-move exit too. `applyFilingBatch` returns early, above both
     /// banner assignments, when the batch produced no moves. Fails if the release moves out of its
     /// `defer` to after the banner: the latch leaks and "File all" is disabled for the session.
     @Test func aBatchThatMovedNothingStillReleasesTheLatch() async throws {
@@ -126,14 +126,17 @@ import Foundation
                 path: URL(fileURLWithPath: s.filePath).deletingLastPathComponent().path,
                 confidence: .high, reasons: ["name"], newSegments: [])])
         }
-        try #require(inPlace.allSatisfy { $0.isBatchEligible })
-        await m.applyRecommendedFiling(inPlace)
-        try #require(m.banner?.message.hasSuffix("already in their folders — nothing to move.") == true,
+        try #require(inPlace.allSatisfy { $0.isMatched })
+        // Listed as the sheet showed them: the batch files only cards the list still holds.
+        m.filingSuggestions = inPlace
+        await m.applyFilingBatch(inPlace.map(FilingCardItem.single))
+        m.filingSuggestions = suggestions
+        try #require(m.banner?.message.hasSuffix("already in place — nothing to move.") == true,
                      "the fixture took a move's banner path, so it is not the no-move exit: \(m.banner?.message ?? "none")")
         #expect(!m.isFilingBatchRunning, "a batch that moved nothing kept the latch")
 
         // …and the session is not disabled: a real batch still files.
-        await m.applyRecommendedFiling(suggestions)
+        await m.applyFilingBatch(suggestions.map(FilingCardItem.single))
         #expect(filed(root, "Toyota Policy.pdf"),
                 "the next batch was refused by a latch the no-move exit never released")
         #expect(filed(root, "Toyota Registration.pdf"))
@@ -151,17 +154,17 @@ import Foundation
         let m = FileSyncManager()
         m.filingSuggestions = suggestions
 
-        await m.applyRecommendedFiling([])
+        await m.applyFilingBatch([])
         #expect(!m.isFilingBatchRunning)
 
         m.isVerifyAllRunning = true
-        await m.applyRecommendedFiling(suggestions)
+        await m.applyFilingBatch(suggestions.map(FilingCardItem.single))
         #expect(m.banner?.severity == .warning)
         #expect(!m.isFilingBatchRunning)
         m.isVerifyAllRunning = false
 
         // Proof the two refusals above did not simply disarm the batch: it still files.
-        await m.applyRecommendedFiling(suggestions)
+        await m.applyFilingBatch(suggestions.map(FilingCardItem.single))
         #expect(filed(root, "Toyota Policy.pdf"))
         #expect(filed(root, "Toyota Registration.pdf"))
     }
@@ -179,7 +182,7 @@ import Foundation
         var shown: [String] = []
         let watch = m.$currentError.sink { if let e = $0 { shown.append(e.message) } }
         defer { watch.cancel() }
-        await m.applyRecommendedFiling(suggestions)
+        await m.applyFilingBatch(suggestions.map(FilingCardItem.single))
         let error = try #require(m.currentError)
         #expect(error.message == "Couldn’t file 2 files: “Toyota Policy.pdf”, “Toyota Registration.pdf”. They were left in place.")
         #expect(shown == [error.message], "alerts raised: \(shown)")
@@ -204,7 +207,7 @@ import Foundation
             await m.enqueueFileOperation { await parkUntilReleased(gate, timedOut: gateTimedOut) }
         }
         await waitUntil("the park claimed the queue") { m.activeFileOperationsCount > 0 }
-        let batch = Task { @MainActor in await m.applyRecommendedFiling(suggestions) }
+        let batch = Task { @MainActor in await m.applyFilingBatch(suggestions.map(FilingCardItem.single)) }
         await waitUntil("the first file queued behind the park") { m.activeFileOperationsCount >= 2 }
         let progress = try #require(m.activeProgress, "the batch shows no progress, so nothing offers Stop")
         #expect(progress.isCancellable)
@@ -228,7 +231,7 @@ import Foundation
         m.filingSuggestions = suggestions
         let running = Progress(totalUnitCount: 10)
         m.activeProgress = running
-        await m.applyRecommendedFiling(suggestions)
+        await m.applyFilingBatch(suggestions.map(FilingCardItem.single))
         #expect(m.activeProgress === running, "the batch took the running copy's Stop")
         #expect(filed(root, "Toyota Policy.pdf") && filed(root, "Toyota Registration.pdf"))
         m.activeProgress = nil

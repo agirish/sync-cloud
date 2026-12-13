@@ -16,7 +16,7 @@ import Foundation
         #expect(sites.count == 3, "premise: the picker's commit, its Other… and its new folder each record")
         for site in sites {
             let opener = lines[site - 1].trimmingCharacters(in: .whitespaces)
-            #expect((opener.hasPrefix("pending.onCommit(") || opener.hasPrefix("makeAndFile(")) && opener.hasSuffix(") {"),
+            #expect((opener.hasPrefix("pending.onCommit(") || opener.hasPrefix("pending.onCommitIntoNewFolder(")) && opener.hasSuffix(") {"),
                     "line \(site + 1) records a recent outside the commit's landed callback: \(opener)")
         }
     }

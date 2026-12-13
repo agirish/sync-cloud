@@ -32,4 +32,18 @@ extension FileSyncManager {
         }
         return nil
     }
+
+    /// Whether something already has `name` in `parent`: a folder, a file or a link, a dangling
+    /// one included (read without following it), as the volume compares names. Every New Folder
+    /// and rename prompt asks this, so a name one calls free the other doesn't call taken.
+    public nonisolated static func itemNameIsTaken(_ name: String, in parent: String,
+                                                   fileManager fm: FileManaging) -> Bool {
+        entryExists(atPath: (parent as NSString).appendingPathComponent(name), fileManager: fm)
+    }
+
+    /// Whether anything sits at `path`, a dangling link included: what "keep both" asks before it
+    /// numbers a name. `fileExists` alone follows the link, says free, and the move then fails on it.
+    nonisolated static func entryExists(atPath path: String, fileManager fm: FileManaging) -> Bool {
+        fm.fileExists(atPath: path) || (try? fm.attributesOfItem(atPath: path)) != nil
+    }
 }

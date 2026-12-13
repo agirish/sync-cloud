@@ -53,7 +53,7 @@ import Events
     }
 
     private func apply(_ changes: [AskClaudePlan.Change], hidden: Set<String> = []) async -> AskClaudePlanOutcome {
-        await manager.applyPlan(Array(changes.enumerated()).map { (id: $0.offset, change: $0.element) },
+        await manager.applyAskClaudePlan(Array(changes.enumerated()).map { (id: $0.offset, change: $0.element) },
                                 actionName: "File \(changes.count) Items", isHidden: { hidden.contains($0) },
                                 protected: [dir + "/Documents"])
     }
@@ -66,7 +66,7 @@ import Events
         try write("Downloads/Scan 0043.pdf", "pve")
         try write("Documents/Taxes/2025 Allway 1099-INT.pdf", "the filed one")
         let before = tree()
-        let out = await manager.applyPlan([(id: 0, change: .move(from: dir + "/Downloads/Scan 0042.pdf", toFolder: dir + "/Documents/Taxes")),
+        let out = await manager.applyAskClaudePlan([(id: 0, change: .move(from: dir + "/Downloads/Scan 0042.pdf", toFolder: dir + "/Documents/Taxes")),
                                            (id: 1, change: .move(from: dir + "/Downloads/Scan 0043.pdf", toFolder: dir + "/Documents/Taxes")),
                                            (id: 2, change: .move(from: dir + "/Downloads/JAL Ticket.pdf", toFolder: dir + "/Documents/Taxes"))],
                                           names: [0: "2025 Allway 1099-INT.pdf", 1: "10. Oct 2025.pdf"], actionName: "Move",

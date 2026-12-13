@@ -170,6 +170,33 @@ import Testing
         #expect(m.automationDryRun == nil)
     }
 
+    /// Another filing batch holds ``FileSyncManager/isFilingBatchRunning``: the run is refused,
+    /// moves nothing, says why, and leaves the latch to its holder. Fails if automation filing
+    /// stops checking the latch every other filing batch holds.
+    @Test func filingIsRefusedWhileAnotherFilingBatchRuns() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir) }
+        try write("a.pdf", in: dir)
+        let m = makeManager(rules: [
+            AutomationRule(name: "PDFs", conditions: [.kindIs(.pdf)], destinationTemplate: "Filed")
+        ])
+        await m.runAutomationDryRun(root: dir, providerName: nil, now: now)
+        let actionable = try #require(m.automationDryRun).rows.filter { $0.destinationDir != nil }
+        try #require(actionable.count == 1)
+
+        m.isFilingBatchRunning = true
+        let refused = await m.applyAutomationFiling(rows: actionable)
+        #expect(refused.filed == 0 && refused.failed == 0)
+        #expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent("a.pdf").path),
+                "the file moved while another filing held the latch")
+        #expect(m.banner?.message.contains("Another filing is still running") == true)
+        #expect(m.isFilingBatchRunning, "the refusal released a latch it never took")
+
+        // Released, the same rows file, and the run leaves the latch free behind it.
+        m.isFilingBatchRunning = false
+        #expect(await m.applyAutomationFiling(rows: actionable).filed == 1)
+        #expect(!m.isFilingBatchRunning)
+    }
+
     @Test func filingKeepsBothOnNameCollision() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir) }
         try write("report.pdf", in: dir)

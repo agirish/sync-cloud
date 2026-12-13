@@ -1011,30 +1011,6 @@ import EventsTestSupport
         #expect(policy.isOn("/f/a.md"))
     }
 
-    /// The destination picker's New Folder tells the host it made one before the transfer is asked
-    /// about, so the host lists it even if the transfer is declined. Read from the source: the
-    /// picker is a view no test can press.
-    @Test func thePickerTellsTheHostAboutANewFolderBeforeTheTransfer() throws {
-        let code = try SourceText.fileExplorer("DestinationPicker.swift")
-        // Both ways a folder is made (New Folder, and a suggested folder not made yet) go through
-        // `makeFolder`, which tells the host before it returns; each commits only after it returns.
-        let maker = code[try #require(code.range(of: "private func makeFolder(named name: String, in parent: String) -> String? {")).upperBound...]
-        let told = try #require(maker.range(of: "onFolderCreated(created)"))
-        let returned = try #require(maker.range(of: "return created"))
-        #expect(told.lowerBound < returned.lowerBound)
-        // Both go through `commitIntoNewFolder`, which, with no host to make the folder with its
-        // transfer, makes it and commits only after it returns.
-        let create = code[try #require(code.range(of: "private func createFolderAndCommit() {")).upperBound...]
-        #expect(create.range(of: "commitIntoNewFolder(named: name, in: newFolderParent)") != nil)
-        let suggested = code[try #require(code.range(of: "private func commit() {")).upperBound...]
-        #expect(suggested.range(of: "commitIntoNewFolder(named: name, in: parent)") != nil)
-        let route = code[try #require(code.range(of: "static func commitIntoNewFolder(")).upperBound...]
-        // Bound by `guard let`: a call whose nil result were ignored would commit after a failure.
-        let made = try #require(route.range(of: "guard let created = make(name, parent) else { return }"))
-        let commit = try #require(route.range(of: "commit(created)"))
-        #expect(made.lowerBound < commit.lowerBound)
-    }
-
     /// The first edit to a Windows file says it converted it, once, on the status line where
     /// "Reloaded — changed elsewhere" goes.
     @Test func convertingAFileToLFIsSaidOnTheStatusLine() async throws {

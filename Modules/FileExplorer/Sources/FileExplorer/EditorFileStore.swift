@@ -394,7 +394,7 @@ public enum EditorFileStore {
         let fileManager = FileManager.default
         let destination = URL(fileURLWithPath: path)
         let staged = destination.deletingLastPathComponent()
-            .appendingPathComponent(".tmp_\(UUID().uuidString)")
+            .appendingPathComponent(OrphanSweeper.newTempName())
         var installed = false
         defer { if !installed { try? fileManager.removeItem(at: staged) } }
 
@@ -504,10 +504,10 @@ public enum EditorFileStore {
         }
 
         let staged = destination.deletingLastPathComponent()
-            .appendingPathComponent(".tmp_\(UUID().uuidString)")
+            .appendingPathComponent(OrphanSweeper.newTempName())
         // Named up front so the sweep can find it even when `replaceItem` throws: a throw returns
         // no URL, and a backup made just before the failure would be unreachable.
-        let backupName = ".rollback_\(UUID().uuidString)"
+        let backupName = OrphanSweeper.newRollbackName()
         let backupPath = destination.deletingLastPathComponent().appendingPathComponent(backupName)
         var installed = false
         // The staged file is swept unless it became the destination, and the backup is swept

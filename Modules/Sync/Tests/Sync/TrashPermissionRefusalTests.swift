@@ -322,6 +322,43 @@ import Testing
         #expect(logged.contains("synccloud-trash-retry"), "the log line does not name where it is")
     }
 
+    /// The shared step the merge, ⌘Z and Ask Claude's plans use: one refusal is retried by
+    /// re-registering, a mid-transfer item is never renamed, and a park that can't be undone is
+    /// thrown as its own error rather than reported as trashed or untouched.
+    @Test func theSharedTrashStepRetriesSkipsAndReportsAPark() throws {
+        let fm = MockFileManager()
+        fm.trashRefusedUntilMovedIn = true
+        fm.virtualDisk["/docs/r.pdf"] = .file(100)
+        let landed = try FileSyncManager.trashRetryingRefusal(URL(fileURLWithPath: "/docs/r.pdf"),
+                                                              fileManager: fm, midTransfer: { _ in false })
+        #expect(landed != nil, "the re-registered item was not trashed")
+        #expect(fm.virtualDisk["/docs/r.pdf"] == nil)
+
+        let busy = MockFileManager()
+        busy.trashRefusedUntilMovedIn = true
+        busy.virtualDisk["/docs/u.pdf"] = .file(100)
+        #expect(throws: (any Error).self) {
+            try FileSyncManager.trashRetryingRefusal(URL(fileURLWithPath: "/docs/u.pdf"),
+                                                     fileManager: busy, midTransfer: { _ in true })
+        }
+        #expect(busy.movedInto.isEmpty, "an item mid-transfer was renamed")
+        #expect(busy.virtualDisk["/docs/u.pdf"] != nil)
+
+        let stuck = MockFileManager()
+        stuck.trashRefusedUntilMovedIn = true
+        stuck.virtualDisk["/docs/p.pdf"] = .file(100)
+        stuck.failMoveToPathsOnce = ["/docs/p.pdf"]      // the park lands; the move back does not
+        do {
+            try FileSyncManager.trashRetryingRefusal(URL(fileURLWithPath: "/docs/p.pdf"),
+                                                     fileManager: stuck, midTransfer: { _ in false })
+            Issue.record("a park that couldn't be undone was reported as trashed")
+        } catch let parked as FileSyncManager.ParkedByTrashRetry {
+            #expect(parked.original.path == "/docs/p.pdf")
+            #expect(stuck.virtualDisk[parked.parked.path] != nil, "the error names a path that holds nothing")
+            #expect(parked.localizedDescription.hasPrefix("“p.pdf” was renamed"))
+        }
+    }
+
     /// A folder is re-registered the same way: duplicate groups are often folders, and "Trash the
     /// other copy" is offered over them.
     @MainActor

@@ -2,9 +2,9 @@ import Testing
 import Foundation
 @testable import FileExplorer
 
-/// Every picker the Lens opens hands its New Folder to the filing (`onCommitIntoNewFolder`). Without
-/// it the picker makes the folder first, outside the filing: past ⌘Z, and left behind, empty, when
-/// the filing is refused.
+/// Every picker the Lens opens hands its New Folder to the filing (`onCommitIntoNewFolder`, which
+/// the picker requires), and the filing makes it: undoable, and never left behind, empty, by a
+/// refused filing.
 @Suite struct LensPickerNewFolderWiringTests {
 
     @Test func everyLensPickerLetsTheFilingMakeItsNewFolder() throws {

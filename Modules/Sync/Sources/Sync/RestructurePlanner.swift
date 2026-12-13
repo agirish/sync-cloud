@@ -308,11 +308,10 @@ public enum RestructurePlanner {
     /// traversal, not blank. The sheet's custom-name field, the refine proposal filter and the
     /// derivation all ask it, so they can't drift, and `.invalidTargetName` backstops anything that
     /// arrives another way. Colons count as separators: Finder shows `:` as `/`, and HFS paths
-    /// treat it as one.
+    /// treat it as one. The app's rule for any name, ``FileSyncManager/validateItemName(_:)``, so a
+    /// name too long for the disk is refused here, not at the rename.
     public static func isValidTargetName(_ name: String) -> Bool {
-        let trimmed = name.trimmingCharacters(in: .whitespaces)
-        return !trimmed.isEmpty && trimmed != "." && trimmed != ".."
-            && !trimmed.contains("/") && !trimmed.contains(":")
+        FileSyncManager.validateItemName(name) == nil
     }
 
     /// Every distinct child folder name across the members, disk-cased and sorted: the editor's row

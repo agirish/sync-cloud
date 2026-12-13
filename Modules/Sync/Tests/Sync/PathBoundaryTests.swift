@@ -228,4 +228,29 @@ struct PathBoundaryTests {
         // The volume root is unaffected — it is a root, and a real one.
         #expect(PathBoundary.join(root: "/", relative: "Users/u") == "/Users/u")
     }
+
+    /// The lexical trio the file operations use: at-or-inside, strictly inside, and the rename of
+    /// a folder carried to its contents. A sibling sharing a string prefix is outside, one
+    /// trailing slash on the root is ignored, an empty root claims nothing, and no link table is
+    /// consulted.
+    @Test func lexicalContainmentAndRepointing() {
+        #expect(PathBoundary.isAtOrInside("/a/b", "/a/b"))
+        #expect(PathBoundary.isAtOrInside("/a/b/c", "/a/b/"))
+        #expect(!PathBoundary.isAtOrInside("/a/bc", "/a/b"), "a sibling that shares a prefix")
+        #expect(!PathBoundary.isAtOrInside("/a/b", ""), "an empty root claims nothing")
+        #expect(PathBoundary.isAtOrInside("x/y", "x"), "relative keys")
+
+        #expect(PathBoundary.isInside("/a/b/c", "/a/b"))
+        #expect(!PathBoundary.isInside("/a/b", "/a/b"), "the root itself is not inside itself")
+        #expect(!PathBoundary.isInside("/a/bc", "/a/b"))
+
+        #expect(PathBoundary.repointed("/a/b", from: "/a/b", to: "/z") == "/z")
+        #expect(PathBoundary.repointed("/a/b/c/d", from: "/a/b", to: "/z") == "/z/c/d")
+        #expect(PathBoundary.repointed("/a/bc", from: "/a/b", to: "/z") == nil)
+
+        // No link table: a path under a linked folder's real home is not inside the root.
+        let links: PathBoundary.LinkedFolders = ["/icloud": ["Documents": "/home/Documents"]]
+        #expect(PathBoundary.contains("/home/Documents/x", under: "/icloud", links: links))
+        #expect(!PathBoundary.isAtOrInside("/home/Documents/x", "/icloud"))
+    }
 }

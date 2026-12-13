@@ -75,7 +75,7 @@ extension FileSyncManager {
                 guard fm.fileExists(atPath: src.path) else { continue }
                 var dst = src.deletingLastPathComponent().appendingPathComponent(item.sanitizedName)
                 // NEVER overwrite: if a file already occupies the safe name, keep both by uniquifying.
-                if fm.fileExists(atPath: dst.path) {
+                if FileSyncManager.entryExists(atPath: dst.path, fileManager: fm) {
                     dst = FileSyncManager.generateUniqueURL(for: dst, fileManager: fm)
                 }
                 // Defensive: the scan already skips sanitized == current, but a uniquify could in

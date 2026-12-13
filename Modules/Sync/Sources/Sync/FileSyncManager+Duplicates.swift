@@ -212,7 +212,7 @@ extension FileSyncManager {
         // sentence rather than "Hashing 0 candidates…".
         updateScan(\.duplicateScanLifecycle, epoch: epoch,
                    status: total == 0 ? "Looking for candidates…"
-                                      : "Hashing \(total) candidate\(total == 1 ? "" : "s")…")
+                                      : "Hashing \(CountedNoun.phrase(total, "candidate"))…")
         duplicateScanProgress = total > 0 ? (completed: 0, total: total) : nil
         // One @Published write per whole percent (`ProgressPublishGate`). Two gates in series,
         // because each fails alone at the other's end: the `% 50` floor keeps a small scan quiet (a
@@ -286,7 +286,7 @@ extension FileSyncManager {
                 // Named subject: on an empty pane this line is the only thing on screen, and
                 // "Reading 61 documents…" answers neither where nor why.
                 updateScan(\.duplicateScanLifecycle, epoch: epoch,
-                           status: "Reading \(documentTotal) document\(documentTotal == 1 ? "" : "s") in “\(root.lastPathComponent)”…")
+                           status: "Reading \(CountedNoun.phrase(documentTotal, "document")) in “\(root.lastPathComponent)”…")
                 duplicateScanProgress = (completed: 0, total: documentTotal)
                 textFingerprints = await Self.fingerprintDocuments(
                     documentPaths, fileManager: fileManager, cache: documentCache,
@@ -989,7 +989,7 @@ extension FileSyncManager {
             // before.
             banner = .success("Reclaimed \(Self.formatBytes(bytes))", undoable: outcome.isUndoable).reporting(run: outcome.runId)
         }
-        Logger.shared.info("Duplicates: removed \(paths.count) redundant copy(ies) of “\(group.keeper.name)”, reclaimed \(Self.formatBytes(bytes))")
+        Logger.shared.info("Duplicates: removed \(CountedNoun.phrase(paths.count, "redundant copy", plural: "redundant copies")) of “\(group.keeper.name)”, reclaimed \(Self.formatBytes(bytes))")
         return true
     }
 
@@ -1438,7 +1438,7 @@ extension FileSyncManager {
             // only bring back the copies whose Trash location is known.
             let isUndoable = outcome.isUndoable
             if done.count == eligible.count, refused == 0, outcome.declined == 0 {
-                banner = .success("Reclaimed \(Self.formatBytes(bytes)) from \(done.count) group\(done.count == 1 ? "" : "s")",
+                banner = .success("Reclaimed \(Self.formatBytes(bytes)) from \(CountedNoun.phrase(done.count, "group"))",
                                   undoable: isUndoable).reporting(run: outcome.runId)
             } else {
                 // Partial (refused groups, a declined fallback, a cancelled dialog): claim only
@@ -1455,10 +1455,10 @@ extension FileSyncManager {
                     clauses.append("\(refusedAfterPartialRemoval) group\(refusedAfterPartialRemoval == 1 ? " was" : "s were") refused at the last check after part of \(refusedAfterPartialRemoval == 1 ? "it" : "them") had already been removed")
                 }
                 if drifted > 0 {
-                    clauses.append("\(drifted) group\(drifted == 1 ? "" : "s") changed since the scan and \(drifted == 1 ? "was" : "were") left alone")
+                    clauses.append("\(CountedNoun.phrase(drifted, "group")) changed since the scan and \(drifted == 1 ? "was" : "were") left alone")
                 }
                 if refusedForMissingBaseline > 0 {
-                    clauses.append("\(refusedForMissingBaseline) group\(refusedForMissingBaseline == 1 ? "" : "s") couldn’t be fully checked and \(refusedForMissingBaseline == 1 ? "was" : "were") left alone")
+                    clauses.append("\(CountedNoun.phrase(refusedForMissingBaseline, "group")) couldn’t be fully checked and \(refusedForMissingBaseline == 1 ? "was" : "were") left alone")
                 }
                 if refusedForHoldingKeeper > 0 {
                     clauses.append("\(refusedForHoldingKeeper) group\(refusedForHoldingKeeper == 1 ? " holds a copy" : "s hold copies") another group keeps and \(refusedForHoldingKeeper == 1 ? "was" : "were") left alone")
@@ -1988,20 +1988,20 @@ extension FileSyncManager {
                 // `invalidateUndoableBanner` reads the flag, not the sentence, to retire the offer,
                 // and a "press ⌘Z" that outlives its step would reverse the next operation.
                 banner = .warning(totalFolded > 0
-                    ? "Merge of “\(group.name)” canceled — nothing was trashed, so every copy is still on disk. The \(totalFolded) file\(totalFolded == 1 ? "" : "s") already folded into \(group.keeper.name) can be undone with ⌘Z; the group stays listed and a retry skips what landed."
+                    ? "Merge of “\(group.name)” canceled — nothing was trashed, so every copy is still on disk. The \(CountedNoun.phrase(totalFolded, "file")) already folded into \(group.keeper.name) can be undone with ⌘Z; the group stays listed and a retry skips what landed."
                     : "Merge of “\(group.name)” canceled — nothing was copied or trashed. The group stays listed.",
                                   undoable: totalFolded > 0, log: .warn)
             } else if stoppedDuringTrash {
                 // Stopped while the copies went to the Trash: the folds stand, and so do the copies
                 // the trash had not reached.
-                banner = .warning("Merge of “\(group.name)” stopped — \(totalFolded) file\(totalFolded == 1 ? "" : "s") folded into \(group.keeper.name), and the copies not yet moved to the Trash are still on disk. The group stays listed and a retry skips what landed.",
+                banner = .warning("Merge of “\(group.name)” stopped — \(CountedNoun.phrase(totalFolded, "file")) folded into \(group.keeper.name), and the copies not yet moved to the Trash are still on disk. The group stays listed and a retry skips what landed.",
                                   undoable: offersUndo, log: .warn).reporting(run: trashRun)
             } else if let drifted = driftedCopies.first {
                 banner = .warning("“\(drifted)” changed since it was scanned — it was left in place. Rescan before merging.",
                                   undoable: offersUndo, log: .warn).reporting(run: trashRun)
             } else if declinedCopies > 0 {
                 // The fold itself succeeded; the copies are still here because the user said so.
-                banner = .warning("Merged “\(group.name)” — folded \(totalFolded) file\(totalFolded == 1 ? "" : "s") into \(group.keeper.name), but \(declinedCopies == 1 ? "the redundant copy can’t" : "\(declinedCopies) redundant copies can’t") be moved to the Trash and you chose not to delete \(declinedCopies == 1 ? "it" : "them") permanently. \(declinedCopies == 1 ? "It stays" : "They stay") on disk and the group stays listed.",
+                banner = .warning("Merged “\(group.name)” — folded \(CountedNoun.phrase(totalFolded, "file")) into \(group.keeper.name), but \(declinedCopies == 1 ? "the redundant copy can’t" : "\(declinedCopies) redundant copies can’t") be moved to the Trash and you chose not to delete \(declinedCopies == 1 ? "it" : "them") permanently. \(declinedCopies == 1 ? "It stays" : "They stay") on disk and the group stays listed.",
                                   undoable: offersUndo, log: .warn).reporting(run: trashRun)
             } else if totalFolded > 0 {
                 banner = .warning("Merged part of “\(group.name)” — some copies were left in place. Review and retry.",
@@ -2024,7 +2024,7 @@ extension FileSyncManager {
         // reclaim paths answer this through `DeleteOutcome.isUndoable`; the merge registers by
         // hand, so it asks itself (`offersUndo`).
         let registeredUndo = offersUndo
-        banner = .success("Merged “\(group.name)” — folded \(totalFolded) file\(totalFolded == 1 ? "" : "s") into \(group.keeper.name).",
+        banner = .success("Merged “\(group.name)” — folded \(CountedNoun.phrase(totalFolded, "file")) into \(group.keeper.name).",
                           undoable: registeredUndo).reporting(run: trashRun)
         Logger.shared.info("Duplicates: merged “\(group.name)” — folded \(totalFolded) file(s) into \(group.keeper.name)")
         if copyUndoWithheld {

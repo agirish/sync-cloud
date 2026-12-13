@@ -27,6 +27,13 @@ public enum OrphanSweeper {
     private static let tempPrefix = ".tmp_"
     private static let rollbackPrefix = ".rollback_"
 
+    /// A fresh staging name, `.tmp_<UUID>`: the one spelling every stager uses, so the sweep
+    /// reaps exactly what they make.
+    public static func newTempName() -> String { tempPrefix + UUID().uuidString }
+
+    /// A fresh replacement-backup name, `.rollback_<UUID>`, which the sweep never reaps.
+    public static func newRollbackName() -> String { rollbackPrefix + UUID().uuidString }
+
     /// True when `name` is exactly the app's staging pattern (see the type's note): ".tmp_" + UUID.
     public static func isTempArtifactName(_ name: String) -> Bool {
         hasUUIDSuffix(name, prefix: tempPrefix)

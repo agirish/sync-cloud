@@ -33,7 +33,7 @@ extension FileSyncManager {
             case .learningFolders:
                 return "Phase 1 · learning your folders…"
             case .readingContent(let n):
-                return "Phase 2 · reading \(n) document\(n == 1 ? "" : "s") — suggestions still improving"
+                return "Phase 2 · reading \(CountedNoun.phrase(n, "document")) — suggestions still improving"
             case .findingHomes:
                 return "Phase 3 · finding the best homes — suggestions still improving"
             case .lookingForDifferent:
@@ -48,7 +48,7 @@ extension FileSyncManager {
             switch self {
             case .scanningFolder(let name): return "scanning \(name)"
             case .learningFolders: return "learning the folder taxonomy"
-            case .readingContent(let n): return "reading \(n) document\(n == 1 ? "" : "s")"
+            case .readingContent(let n): return "reading \(CountedNoun.phrase(n, "document"))"
             case .findingHomes: return "finding the best homes"
             case .lookingForDifferent: return "looking for a different folder"
             }
@@ -1419,7 +1419,8 @@ extension FileSyncManager {
         return true
     }
 
-    public func clearFilingRejections() {
+    /// Tests only.
+    func clearFilingRejections() {
         filingRejections = []
         filingWordRejections = []
     }
@@ -1947,119 +1948,6 @@ extension FileSyncManager {
         return parent(destination.path) == parent(best.path) && destination.reasons == best.reasons
     }
 
-    /// Every suggestion eligible for the blind batch (a confident home derived from the filename),
-    /// unfiltered: the honest "all of them" scope. The Organize lens doesn't pass this; its button
-    /// scopes to what the search left on screen (see `applyRecommendedFiling`).
-    public var batchEligibleFilingSuggestions: [FilingSuggestion] {
-        filingSuggestions.filter { $0.isBatchEligible }
-    }
-
-    /// Files the batch-eligible suggestions among `scope` into their suggested homes.
-    ///
-    /// `scope` is required, as for `applyRecommendedDuplicates`: a search can narrow the list, so
-    /// recomputing targets from the unfiltered `filingSuggestions` would move files the button never
-    /// counted and the user couldn't see. The button's count and the array iterated are one value.
-    /// Eligibility is still re-checked, so a caller can't make this file an unsure suggestion.
-    public func applyRecommendedFiling(_ scope: [FilingSuggestion]) async {
-        // Verify All's exclusion guard, in the write direction (as in `syncFile`): filing moves
-        // files Verify All may be hashing.
-        if refusedDuringVerifyAll("Wait for Verify All to finish before filing") { return }
-        let batch = scope.filter { $0.isBatchEligible }
-        guard !batch.isEmpty else { return }
-        // The in-flight latch every sibling write pass has. `isVerifyAllRunning` is another pass's
-        // guard and says nothing about a second "File all", which is one gesture away: the button
-        // is disabled only while a scan runs, its `NSAlert` confirmation's modal loop keeps the
-        // main actor turning while the first batch waits on the file-operation queue, and both
-        // calls file the same captured `scope`. The second would find every source already moved
-        // and report "Couldn't file N files" for files that were filed.
-        //
-        // Refused silently: the user pressed the same button twice, and the first press is still
-        // running and will report for both.
-        //
-        // The sibling shape (`isBulkSyncRunning`, `isApplyingRenames`, `mergingGroupIDs`): refuse
-        // at entry, latch, release in a `defer` on every exit.
-        guard !isFilingBatchRunning else { return }
-        isFilingBatchRunning = true
-        defer { isFilingBatchRunning = false }
-        var moves: [MoveItemState] = []
-        // What the log names: each file, the folder it landed in and what chose it. Batch filing
-        // writes no per-file line, so these are the only record of where each one went.
-        var filed: [FilingBatchLog.Filed] = []
-        var failures = 0
-        // Counted, not dropped: its card leaves the list like a filed one, so a banner leaving it
-        // out would count fewer files than went.
-        var alreadyHome = 0
-        var scored: [FilingScorecard.Record] = []
-        var applied: [MoveItemState] = []
-        var filedHere: [(suggestion: FilingSuggestion, destination: FilingDestination, move: MoveItemState)] = []
-        var failed: [FilingFailure] = []
-        let progress = beginFilingProgress(batch.count)
-        var stoppedBefore = 0
-        for (index, s) in batch.enumerated() {
-            // Stop ends the batch between files; what moved stays moved, under one ⌘Z.
-            if progress.isCancelled { stoppedBefore = batch.count - index; break }
-            defer { progress.completedUnitCount = Int64(index + 1) }
-            guard let dest = s.best else { continue }
-            switch await performFiling(s, to: dest, presents: false) {
-            case .moved(let move, let renumbered):
-                applied += renumbered + [move]
-                filedHere.append((s, dest, move))
-                filingScorecard.settle([s.filePath])
-            case .noMoveNeeded: alreadyHome += 1
-            case .failed(let reason):
-                failures += 1
-                failed.append(FilingFailure(name: s.fileName, path: s.filePath, reason: reason))
-            }
-        }
-        endFilingProgress(progress, stoppedBefore: stoppedBefore)
-        presentFilingFailures(failed)
-        let stopped = Self.filingStoppedPhrase(stoppedBefore)
-        // Named where each file is once the batch is done: a later statement can renumber an
-        // earlier one (``fileHomes(_:fileOnce:exceptCopiesTo:)`` does the same).
-        let undoMoves = Self.undoOrder(applied)
-        let now = Dictionary(undoMoves.map { ($0.from.path, $0.to) }, uniquingKeysWith: { a, _ in a })
-        for (s, dest, move) in filedHere {
-            let to = now[move.from.path] ?? move.to
-            moves.append((from: move.from, to: to, overwritten: move.overwritten))
-            if let offer = s.firstOffer { scored.append(FilingScorecard.record(offer, landedFile: to.path)) }
-            filed.append(FilingBatchLog.Filed(fileName: s.fileName, landedAs: to.lastPathComponent,
-                                              folder: to.deletingLastPathComponent().path,
-                                              source: FilingBatchLog.source(of: dest)))
-        }
-        let home = alreadyHome == 0 ? ""
-            : "\(alreadyHome) \(alreadyHome == 1 ? "was" : "were") already in \(alreadyHome == 1 ? "its folder" : "their folders")"
-        guard !moves.isEmpty else {
-            // Still one summary line: a batch that moved nothing is otherwise only a banner.
-            if failures > 0 || alreadyHome > 0 {
-                Logger.shared.info(FilingBatchLog.recommendedSummary(filed: [], failures: failures,
-                                                                     alreadyHome: alreadyHome))
-            }
-            if failures > 0 {
-                banner = .warning("Couldn’t file \(failures) file\(failures == 1 ? "" : "s")\(home.isEmpty ? "" : "; \(home)")\(stopped).", log: .warn)
-            } else if stoppedBefore > 0 {
-                banner = .warning("Filing stopped before anything moved", log: .info)
-            } else if alreadyHome > 0 {
-                banner = .success("\(alreadyHome) file\(alreadyHome == 1 ? " was" : "s were") already in "
-                    + "\(alreadyHome == 1 ? "its folder" : "their folders") — nothing to move.")
-            }
-            return
-        }
-        filingScorecard.append(scored)
-        // One undo action reverts the whole batch, so ⌘Z is honest.
-        registerMoveUndo(items: undoMoves, actionName: "File \(CountedNoun.phrase(moves.count, "Item"))", fileManager: fileManager)
-        let n = moves.count
-        for line in FilingBatchLog.lines(operation: "Filing batch", filed: filed,
-                                         summary: FilingBatchLog.recommendedSummary(filed: filed, failures: failures,
-                                                                                    alreadyHome: alreadyHome)) {
-            Logger.shared.info(line)
-        }
-        let filedText = "Filed \(n) file\(n == 1 ? "" : "s")" + (home.isEmpty ? "" : "; \(home)")
-        banner = failures > 0
-            ? .warning("\(filedText); \(failures) couldn’t be filed\(stopped)", undoable: true, log: .warn)
-            : stoppedBefore > 0 ? .warning(filedText + stopped, undoable: true, log: .info)
-            : .success(filedText, undoable: true)
-    }
-
     /// Removes a suggestion without moving anything ("Not here" / leave it).
     public func dismissFilingSuggestion(_ suggestion: FilingSuggestion) {
         filingSuggestions.removeAll { $0.id == suggestion.id }
@@ -2194,7 +2082,7 @@ extension FileSyncManager {
                                                      profile: profile, fileManager: fm)
                     let renumbered = try Self.renumber(landing.renumbers, in: destFolder, fileManager: fm)
                     var dst = destFolder.appendingPathComponent(landing.name)
-                    if fm.fileExists(atPath: dst.path) {
+                    if FileSyncManager.entryExists(atPath: dst.path, fileManager: fm) {
                         dst = FileSyncManager.generateUniqueURL(for: dst, fileManager: fm)
                     }
                     do {
@@ -2395,7 +2283,7 @@ public enum FilingBatchLog {
         return out
     }
 
-    /// The "File recommended" batch's closing line.
+    /// A filing batch's closing line.
     public static func recommendedSummary(filed: [Filed], failures: Int, alreadyHome: Int) -> String {
         let folders = Set(filed.map(\.folder)).count
         return "Filing batch: \(filed.count) file(s) filed into \(folders) folder(s)"

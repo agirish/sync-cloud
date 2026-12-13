@@ -39,8 +39,9 @@ extension FileSyncManager {
     /// item's turn comes, so an earlier copy in the batch counts as taken.
     /// - Returns: The items that were copied.
     @discardableResult
-    public func duplicateItems(_ nodes: [FileNode], fileManager fm: FileManaging = FileManager.default,
+    public func duplicateItems(_ nodes: [FileNode], fileManager fm: FileManaging? = nil,
                                receipt: SyncRunReceipt? = nil) async -> [FileNode] {
+        let fm = fm ?? fileManager
         let items = nodes.pruneNestedNodes()
         guard !items.isEmpty else { return [] }
         // The folder every copy lands under, for the transfer's one up-front stat of its root.

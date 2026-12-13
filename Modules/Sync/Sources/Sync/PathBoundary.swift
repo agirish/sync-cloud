@@ -149,6 +149,24 @@ public enum PathBoundary {
         return String(path.dropFirst(base.count + 1))
     }
 
+    /// Whether `path` is `root` itself or inside it, by the prefix math alone: no table of linked
+    /// folders. For paths already in one spelling (canonical, or keys relative to one root), where
+    /// a link can't stand between them. An empty root claims nothing.
+    public static func isAtOrInside(_ path: String, _ root: String) -> Bool {
+        lexicalRelativize(path, under: root) != nil
+    }
+
+    /// Whether `path` is strictly inside `root`: ``isAtOrInside(_:_:)`` without `root` itself.
+    public static func isInside(_ path: String, _ root: String) -> Bool {
+        lexicalRelativize(path, under: root).map { !$0.isEmpty } ?? false
+    }
+
+    /// `path` with `old` at its head replaced by `new`, when it is `old` or inside it; else nil.
+    /// The rename of a folder, carried to the paths below it.
+    public static func repointed(_ path: String, from old: String, to new: String) -> String? {
+        lexicalRelativize(path, under: old).map { joinRelative(new, $0) }
+    }
+
     /// Whether `path` is `root` itself or inside it: `relativize` as a containment test, for scope
     /// filters that only need the boolean.
     public static func contains(_ path: String, under root: String,

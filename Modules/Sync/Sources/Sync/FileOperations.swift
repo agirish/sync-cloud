@@ -7,8 +7,9 @@ extension FileSyncManager {
     /// Copies the given nodes from one pane to the other (left → right or right → left). Resolves collisions via `collisionResolver`.
     /// - Returns: The nodes that were successfully copied (may be fewer if user skips or errors occur).
     @discardableResult
-    public func copyItems(nodes: [FileNode], fromLeft: Bool, leftRoot: String, rightRoot: String, fileManager fm: FileManaging = FileManager.default,
+    public func copyItems(nodes: [FileNode], fromLeft: Bool, leftRoot: String, rightRoot: String, fileManager fm: FileManaging? = nil,
                           receipt: SyncRunReceipt? = nil) async -> [FileNode] {
+        let fm = fm ?? fileManager
         let placed = panePlacements(of: nodes, fromLeft: fromLeft, leftRoot: leftRoot, rightRoot: rightRoot)
         return await transferItems(
             nodes: nodes,
@@ -30,8 +31,9 @@ extension FileSyncManager {
     /// Moves the given nodes to the opposite pane (removes from source). Collisions handled via `collisionResolver`.
     /// - Returns: The nodes that were successfully moved.
     @discardableResult
-    public func moveItems(nodes: [FileNode], fromLeft: Bool, leftRoot: String, rightRoot: String, fileManager fm: FileManaging = FileManager.default,
+    public func moveItems(nodes: [FileNode], fromLeft: Bool, leftRoot: String, rightRoot: String, fileManager fm: FileManaging? = nil,
                           receipt: SyncRunReceipt? = nil) async -> [FileNode] {
+        let fm = fm ?? fileManager
         let placed = panePlacements(of: nodes, fromLeft: fromLeft, leftRoot: leftRoot, rightRoot: rightRoot)
         return await transferItems(
             nodes: nodes,
@@ -65,8 +67,9 @@ extension FileSyncManager {
     /// Copies multiple files to a specific absolute destination directory path.
     /// - Returns: Nodes that were successfully copied.
     @discardableResult
-    public func copyItems(nodes: [FileNode], toPath destinationPath: String, fileManager fm: FileManaging = FileManager.default,
+    public func copyItems(nodes: [FileNode], toPath destinationPath: String, fileManager fm: FileManaging? = nil,
                           receipt: SyncRunReceipt? = nil) async -> [FileNode] {
+        let fm = fm ?? fileManager
         // Expand once and use it for both the root-existence guard and the per-item targets, so a
         // "~/…" caller's targets match the path the guard stats.
         let expandedDestination = (destinationPath as NSString).expandingTildeInPath
@@ -84,8 +87,9 @@ extension FileSyncManager {
     /// Moves multiple files to a specific absolute destination directory path, removing them from their origin.
     /// - Returns: Nodes that were successfully moved.
     @discardableResult
-    public func moveItems(nodes: [FileNode], toPath destinationPath: String, fileManager fm: FileManaging = FileManager.default,
+    public func moveItems(nodes: [FileNode], toPath destinationPath: String, fileManager fm: FileManaging? = nil,
                           receipt: SyncRunReceipt? = nil) async -> [FileNode] {
+        let fm = fm ?? fileManager
         // Same single expansion as copyItems(toPath:); a misdirected move would also remove the
         // sources.
         let expandedDestination = (destinationPath as NSString).expandingTildeInPath
@@ -600,18 +604,25 @@ extension FileSyncManager {
                     if Self.mergeLeftNothing(in: source, fileManager: fm) {
                         let emptied = source.path
                         do {
-                            var trashedURL: NSURL?
-                            try fm.trashItem(at: source, resultingItemURL: &trashedURL)
+                            let trashedURL = try Self.trashRetryingRefusal(source, fileManager: fm)
                             // Recorded, so ⌘Z puts this folder back with its tags, icon and
                             // dates, rather than `createDirectory` making a new empty one. As a
                             // move to its Trash location it goes through the move-undo's guards: the
                             // recorded identity refuses another folder that took its name in the
                             // Trash, and an emptied Trash falls back to a new folder.
-                            if let trashedURL = trashedURL as URL? {
+                            if let trashedURL {
                                 trashedMergeSources.append((node: currentNode, before: firstChildIndex,
                                                             item: (from: source, to: trashedURL, overwritten: nil)))
                             }
                             _ = await MainActor.run { Logger.shared.info("Merge moved everything out of \(emptied) — the emptied folder went to the Trash") }
+                        } catch let parked as ParkedByTrashRetry {
+                            // Renamed by the retry and not renamed back: said in full, as the
+                            // folder now sits under another name.
+                            let reason = parked.localizedDescription
+                            _ = await MainActor.run { [weak self] in
+                                Logger.shared.error("Merge moved everything out of \(emptied): \(reason)")
+                                self?.present(parked.alert, logged: false)
+                            }
                         } catch {
                             // A volume with no Trash: the folder stays, empty. Never a permanent
                             // delete; it may still hold a `.DS_Store`, and keeping it costs nothing.
@@ -797,7 +808,7 @@ extension FileSyncManager {
                 // emptied folder sits inside its parent's, which is the one item.
                 let trashedSources = result.trashedMergeSources.map { $0.item.from.path }
                 let moved = transferred.isEmpty
-                    ? trashedSources.filter { path in !trashedSources.contains { path.hasPrefix($0 + "/") } }.count
+                    ? trashedSources.filter { path in !trashedSources.contains { PathBoundary.isInside(path, $0) } }.count
                     : transferred.count
                 // A folder made for this move goes with it in the same ⌘Z: registered first, so
                 // it runs last, once the items are on their way out of it.
@@ -939,7 +950,7 @@ extension FileSyncManager {
         let base = "New Folder With Items"
         var name = base
         var n = 2
-        while fm.fileExists(atPath: (parent as NSString).appendingPathComponent(name)) {
+        while itemNameIsTaken(name, in: parent, fileManager: fm), n < 10_000 {
             name = "\(base) \(n)"
             n += 1
         }
@@ -955,11 +966,12 @@ extension FileSyncManager {
     /// - Returns: The new folder's path and what moved into it, or nil when the folder wasn't made.
     @discardableResult
     public func moveIntoNewFolder(_ nodes: [FileNode], named name: String, in parent: String,
-                                  fileManager fm: FileManaging = FileManager.default,
+                                  fileManager fm: FileManaging? = nil,
                                   receipt: SyncRunReceipt? = nil,
                                   undoActionName: String = newFolderWithSelectionActionName,
                                   confirms: Bool = false) async -> (folder: String, moved: [FileNode])? {
-        await transferIntoNewFolder(nodes, named: name, in: parent, isMove: true, fileManager: fm,
+        let fm = fm ?? fileManager
+        return await transferIntoNewFolder(nodes, named: name, in: parent, isMove: true, fileManager: fm,
                                     receipt: receipt, undoActionName: undoActionName, confirms: confirms)
     }
 
@@ -971,9 +983,10 @@ extension FileSyncManager {
     ///   made.
     @discardableResult
     public func copyIntoNewFolder(_ nodes: [FileNode], named name: String, in parent: String,
-                                  fileManager fm: FileManaging = FileManager.default,
+                                  fileManager fm: FileManaging? = nil,
                                   receipt: SyncRunReceipt? = nil,
                                   undoActionName: String) async -> (folder: String, copied: [FileNode])? {
+        let fm = fm ?? fileManager
         guard let made = await transferIntoNewFolder(nodes, named: name, in: parent, isMove: false, fileManager: fm,
                                                      receipt: receipt, undoActionName: undoActionName, confirms: true)
         else { return nil }
@@ -992,35 +1005,8 @@ extension FileSyncManager {
             banner = .refusal(refusal, log: .info)
             return nil
         }
-        if let reason = Self.validateItemName(name) {
-            presentRefusal(SyncError(title: "Couldn’t Create Folder", message: reason, path: parent))
-            return nil
-        }
-        let parentPath = parent.isEmpty ? "" : URL(fileURLWithPath: (parent as NSString).expandingTildeInPath).path
-        guard !parentPath.isEmpty else {
-            present(.createFolderFailed(reason: FileOperationError.destinationRootUnavailable.localizedDescription, path: parent))
-            return nil
-        }
-        let folder = URL(fileURLWithPath: parentPath).appendingPathComponent(name)
-        let error = await enqueueFileOperation { () -> Error? in
-            do {
-                guard fm.fileExists(atPath: parentPath) else { throw FileOperationError.destinationRootUnavailable }
-                if fm.fileExists(atPath: folder.path) {
-                    throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteFileExistsError,
-                                  userInfo: [NSLocalizedDescriptionKey: "An item named “\(name)” already exists."])
-                }
-                try fm.createDirectory(at: folder, withIntermediateDirectories: false)
-                return nil
-            } catch {
-                return error
-            }
-        }
-        if let error {
-            present(.createFolderFailed(reason: error.localizedDescription, path: parent))
-            return nil
-        }
+        guard let folder = await makeNewFolder(named: name, in: parent, fileManager: fm) else { return nil }
         Logger.shared.info("Created folder \(name) at \(parent) to \(isMove ? "move" : "copy") \(nodes.count) item(s) into")
-        noteOwnWrite(atPath: folder.path)
         let moved = await transferItems(
             nodes: nodes,
             isMove: isMove,
@@ -1050,7 +1036,8 @@ extension FileSyncManager {
     }
 
     /// Renames a specific file or folder on disk.
-    public func renameItem(at path: String, to newName: String, fileManager fm: FileManaging = FileManager.default) async {
+    public func renameItem(at path: String, to newName: String, fileManager fm: FileManaging? = nil) async {
+        let fm = fm ?? fileManager
         await renameItem(
             at: path,
             to: newName,
@@ -1123,49 +1110,54 @@ extension FileSyncManager {
         }
     }
     
-    /// Creates a new empty directory on disk. Returns whether this call made it: false when it
-    /// was refused, failed, or the name was already taken.
-    @discardableResult
-    public func createFolder(named name: String, in path: String, fileManager fm: FileManaging = FileManager.default) async -> Bool {
-        if refusedDuringVerifyAll("Wait for Verify All to finish before making a folder") { return false }
+    /// Makes the empty folder `name` in `parent`, for New Folder and for a transfer into a new
+    /// folder: the name checked, then, in the file-operation queue, the parent before any I/O and
+    /// the name not taken (a dangling link takes it too). Every refusal and failure is said.
+    /// Returns the folder, noted as this app's own write, or nil.
+    private func makeNewFolder(named name: String, in parent: String, fileManager fm: FileManaging) async -> URL? {
         if let reason = Self.validateItemName(name) {
-            presentRefusal(SyncError(title: "Couldn’t Create Folder", message: reason, path: path))
-            return false
+            presentRefusal(SyncError(title: "Couldn’t Create Folder", message: reason, path: parent))
+            return nil
         }
         // As in transferItems, an empty parent path (a provider gone from settings) stays empty:
         // URL(fileURLWithPath: "") would resolve against the process CWD.
-        let parentPath = path.isEmpty
-            ? ""
-            : URL(fileURLWithPath: (path as NSString).expandingTildeInPath).path
+        let parentPath = parent.isEmpty ? "" : URL(fileURLWithPath: (parent as NSString).expandingTildeInPath).path
         guard !parentPath.isEmpty else {
-            present(.createFolderFailed(reason: FileOperationError.destinationRootUnavailable.localizedDescription, path: path))
-            return false
+            present(.createFolderFailed(reason: FileOperationError.destinationRootUnavailable.localizedDescription, path: parent))
+            return nil
         }
-        let createdURL = URL(fileURLWithPath: parentPath).appendingPathComponent(name)
-
+        let folder = URL(fileURLWithPath: parentPath).appendingPathComponent(name)
         let error = await enqueueFileOperation { () -> Error? in
             do {
                 // One stat before any I/O, as in transferItems: a vanished parent (provider
                 // unmounted) fails cleanly rather than with a raw file-system error.
-                guard fm.fileExists(atPath: parentPath) else {
-                    throw FileOperationError.destinationRootUnavailable
+                guard fm.fileExists(atPath: parentPath) else { throw FileOperationError.destinationRootUnavailable }
+                if Self.itemNameIsTaken(name, in: parentPath, fileManager: fm) {
+                    throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteFileExistsError,
+                                  userInfo: [NSLocalizedDescriptionKey: "An item named “\(name)” already exists."])
                 }
-                if fm.fileExists(atPath: createdURL.path) {
-                    throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteFileExistsError, userInfo: [NSLocalizedDescriptionKey : "An item named “\(name)” already exists."])
-                }
-                try fm.createDirectory(at: createdURL, withIntermediateDirectories: false)
+                try fm.createDirectory(at: folder, withIntermediateDirectories: false)
                 return nil
-            } catch let createError {
-                return createError
+            } catch {
+                return error
             }
         }
-        
-        if let err = error {
-            present(.createFolderFailed(reason: err.localizedDescription, path: path))
-            return false
+        if let error {
+            present(.createFolderFailed(reason: error.localizedDescription, path: parent))
+            return nil
         }
+        noteOwnWrite(atPath: folder.path)
+        return folder
+    }
+
+    /// Creates a new empty directory on disk. Returns whether this call made it: false when it
+    /// was refused, failed, or the name was already taken.
+    @discardableResult
+    public func createFolder(named name: String, in path: String, fileManager fm: FileManaging? = nil) async -> Bool {
+        let fm = fm ?? fileManager
+        if refusedDuringVerifyAll("Wait for Verify All to finish before making a folder") { return false }
+        guard let createdURL = await makeNewFolder(named: name, in: path, fileManager: fm) else { return false }
         Logger.shared.info("Created folder \(name) at \(path)")
-        noteOwnWrite(atPath: createdURL.path)
         self.registerCreateFolderUndo(url: createdURL, fileManager: fm)
         // In History, in the registration's own turn.
         recordSyncHistory([SyncHistoryRecord(runId: UUID(), action: .newFolder, sourcePath: createdURL.path)])
@@ -1395,6 +1387,53 @@ extension FileSyncManager {
         }
     }
 
+    /// What ``trashRetryingRefusal(_:fileManager:)`` throws when its retry left the item renamed
+    /// beside where it was: its sentence says so wherever a caller shows `localizedDescription`,
+    /// and ``alert`` is the full explanation for a caller that presents one.
+    struct ParkedByTrashRetry: LocalizedError {
+        let original: URL
+        let parked: URL
+        var errorDescription: String? {
+            "“\(original.lastPathComponent)” was renamed “\(parked.lastPathComponent)” in the same folder to "
+                + "get past a Trash refusal and couldn’t be renamed back. Nothing was deleted."
+        }
+        var alert: SyncError {
+            .trashParkedAndNotRestored(originalPath: original.path, parkedPath: parked.path)
+        }
+    }
+
+    /// Moves `url` to the Trash, retrying a permission refusal once by re-registering it in place
+    /// (``trashAfterReregistering(_:fileManager:)``): the ladder for trashing a user's item.
+    /// No retry for an item its provider is transferring (`midTransfer`). `deleteItems` runs its
+    /// own, which also asks the system Trash service between the two. The app's own debris (staging
+    /// leftovers, a replaced file's backup, a retired survey) is trashed plainly. Throws the Trash's own error when it still
+    /// refuses, so a caller's ``isNoTrashFailure(_:)`` reads it as before, or
+    /// ``ParkedByTrashRetry`` when the retry left the item parked beside where it was. Returns where it landed, when the platform says.
+    @discardableResult
+    nonisolated static func trashRetryingRefusal(
+        _ url: URL, fileManager fm: FileManaging,
+        midTransfer: (URL) -> Bool = FileSyncManager.midCloudTransfer) throws -> URL? {
+        var trashed: NSURL?
+        do {
+            try fm.trashItem(at: url, resultingItemURL: &trashed)
+            return trashed as URL?
+        } catch {
+            // No rename while the provider is moving the item's bytes, as in `deleteItems`: a
+            // rename mid-sync invites a delete-and-create, and not trying costs only a refusal the
+            // user can retry.
+            guard isPermissionRefusal(error), !midTransfer(url) else { throw error }
+            switch trashAfterReregistering(url, fileManager: fm) {
+            case .trashed(let landed):
+                Logger.shared.info("Trash: \(url.path) reached the Trash after being re-registered by a move in place")
+                return landed
+            case .parkedAndNotRestored(let parked):
+                throw ParkedByTrashRetry(original: url, parked: parked)
+            case .untouched:
+                throw error
+            }
+        }
+    }
+
     /// The domain and code of an error and everything under it (``LogError/codeChain(_:)``), then
     /// its sentence, for the log.
     nonisolated static func trashFailureDiagnosis(_ error: Error) -> String {
@@ -1521,11 +1560,12 @@ extension FileSyncManager {
     ///   `activeProgress` is the write lock, the capsule and the ⌘Z gate at once. Named, not
     ///   remembered: restoring whatever was replaced could revive a finished run's lock forever.
     @discardableResult
-    public func deleteItems(at paths: [String], fileManager fm: FileManaging = FileManager.default,
+    public func deleteItems(at paths: [String], fileManager fm: FileManaging? = nil,
                             reportsNothingToDo: Bool = false,
                             removalGate: (@Sendable ([String]) async -> Set<String>)? = nil,
                             restoreUndoHandback: (([URL], [URL?]) -> Void)? = nil,
                             resumingProgress: Progress? = nil) async -> DeleteOutcome {
+        let fm = fm ?? fileManager
         // Verify All's exclusion, as in syncFile: a delete mid-verify could remove a file as it's
         // hashed.
         if refusedDuringVerifyAll("Wait for Verify All to finish before deleting items") { return DeleteOutcome() }

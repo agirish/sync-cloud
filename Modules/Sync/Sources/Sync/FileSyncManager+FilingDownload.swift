@@ -18,7 +18,7 @@ extension FileSyncManager {
     /// Asked for, never part of a scan: the scan places a cloud-only file by name because reading
     /// it would download it, and this click says "download them".
     ///
-    /// `scope` is the rows on screen, as with ``applyRecommendedFiling(_:)``, so the button's count
+    /// `scope` is the rows on screen, as with ``applyFilingBatch(_:destinations:)``, so the button's count
     /// and the files fetched agree. Waits up to ``filingDownloadWait``; a file still on its way stays
     /// marked and is named in the banner, so a second click picks it up. Routes with
     /// ``routeWithPage(_:text:providerRoot:index:)``, Read Scan's pass, so it needs the survey's
@@ -144,7 +144,7 @@ extension FileSyncManager {
     /// What a Download and Read says when it finishes. Static so the wording can be asserted.
     nonisolated static func downloadAndReadBanner(asked: Int, landed: Int, homed: Int,
                                                   stillDownloading: Int, refused: Int) -> OperationBanner {
-        func files(_ n: Int) -> String { "\(n) file\(n == 1 ? "" : "s")" }
+        func files(_ n: Int) -> String { CountedNoun.phrase(n, "file") }
         guard landed > 0 else {
             if stillDownloading > 0 {
                 return .warning("\(files(stillDownloading)) still downloading — try Download and Read again in a moment.", log: .warn)

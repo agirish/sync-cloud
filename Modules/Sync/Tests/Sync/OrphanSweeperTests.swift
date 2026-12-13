@@ -37,6 +37,15 @@ import EventsTestSupport
         #expect(!OrphanSweeper.isTempArtifactName(".rollback_\(UUID().uuidString)"))
     }
 
+    /// The names the stagers make are the names the sweep knows: a staging name it would reap, a
+    /// backup it never does. Fails if a stager's spelling and the sweep's drift apart.
+    @Test func theNamesStagersMakeAreTheNamesTheSweepKnows() {
+        let temp = OrphanSweeper.newTempName(), rollback = OrphanSweeper.newRollbackName()
+        #expect(OrphanSweeper.isTempArtifactName(temp) && !OrphanSweeper.isRollbackBackupName(temp))
+        #expect(OrphanSweeper.isRollbackBackupName(rollback) && !OrphanSweeper.isTempArtifactName(rollback))
+        #expect(temp != OrphanSweeper.newTempName(), "each name is fresh")
+    }
+
     // MARK: - Candidate selection from pane trees
 
     @Test func testRecentTempArtifactIsKept() {

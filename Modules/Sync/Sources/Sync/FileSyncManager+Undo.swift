@@ -366,11 +366,8 @@ extension FileSyncManager {
     /// such lock.
     nonisolated static func liftCopiedLock(_ item: CopyUndoItemState,
                                            fileManager fm: FileManaging) -> [FileAttributeKey: Any] {
-        guard item.copiedLock,
-              let attributes = try? fm.attributesOfItem(atPath: item.destination.path) else { return [:] }
-        var lock: [FileAttributeKey: Any] = [:]
-        if (attributes[.immutable] as? Bool) == true { lock[.immutable] = true }
-        if (attributes[.appendOnly] as? Bool) == true { lock[.appendOnly] = true }
+        guard item.copiedLock else { return [:] }
+        let lock = lockAttributes(of: item.destination, fileManager: fm)
         guard !lock.isEmpty,
               (try? fm.setAttributes([.immutable: false, .appendOnly: false],
                                      ofItemAtPath: item.destination.path)) != nil else { return [:] }
@@ -397,6 +394,12 @@ extension FileSyncManager {
         run: UndoRunLog,
         on target: FileSyncManager
     ) async {
+        // Not left in place: the Trash retry renamed it and couldn't rename it back. Said in full.
+        if let parked = error as? ParkedByTrashRetry {
+            Logger.shared.error("Undo (\(actionName)): \(destination.path) — \(parked.localizedDescription)")
+            await MainActor.run { target.present(parked.alert, logged: false) }
+            return
+        }
         let name = destination.lastPathComponent
         let busy = isTransientTrashFailure(error)
         let logMessage = "Undo (\(actionName)): couldn't move \"\(name)\" at \(destination.path) to the Trash — \(busy ? "transient" : "unrecognised") failure, left in place for a retry instead of escalating to a permanent delete — \(trashFailureDiagnosis(error))"
@@ -622,8 +625,9 @@ extension FileSyncManager {
     /// batches start each walk as its copy lands (`startCopyIdentityWalk`) and register through
     /// `registerCopyUndo(pendingItems:)`.
     @discardableResult
-    func registerCopyUndo(items: [CopyItemState], actionName: String, fileManager fm: FileManaging = FileManager.default) -> Task<Void, Never> {
-        registerCopyUndo(items.map { item in
+    func registerCopyUndo(items: [CopyItemState], actionName: String, fileManager fm: FileManaging? = nil) -> Task<Void, Never> {
+        let fm = fm ?? fileManager
+        return registerCopyUndo(items.map { item in
             (item, { FileSyncManager.recordedCopyIdentity(at: item.destination, fileManager: fm) })
         }, actionName: actionName, fileManager: fm)
     }
@@ -632,8 +636,9 @@ extension FileSyncManager {
     /// (`PendingCopyItemState`). Same contract as `registerCopyUndo(items:)`; only when each identity
     /// is read differs: per item as it lands, not after the batch.
     @discardableResult
-    func registerCopyUndo(pendingItems: [PendingCopyItemState], actionName: String, fileManager fm: FileManaging = FileManager.default) -> Task<Void, Never> {
-        registerCopyUndo(pendingItems.map { item in
+    func registerCopyUndo(pendingItems: [PendingCopyItemState], actionName: String, fileManager fm: FileManaging? = nil) -> Task<Void, Never> {
+        let fm = fm ?? fileManager
+        return registerCopyUndo(pendingItems.map { item in
             ((source: item.source, destination: item.destination, overwritten: item.overwritten), { await item.identity.value })
         }, actionName: actionName, fileManager: fm)
     }
@@ -716,7 +721,8 @@ extension FileSyncManager {
     func registerMoveUndo(items: [MoveItemState], mergeEmptiedFolders: Set<URL> = [],
                           redirectedIntoTrash: Set<URL> = [], landedIdentities: [URL: ItemIdentity] = [:],
                           actionName: String,
-                          fileManager fm: FileManaging = FileManager.default) -> Task<Void, Never> {
+                          fileManager fm: FileManaging? = nil) -> Task<Void, Never> {
+        let fm = fm ?? fileManager
         // Snapshot each moved item now, so the handler refuses to move back something that is no
         // longer it. Shallow on purpose: a move-undo moves the item, so an edit inside travels with
         // it and nothing is lost, and a deep identity would refuse for no reason. Shallow still
@@ -762,7 +768,8 @@ extension FileSyncManager {
     /// `trashedItems[i]` is where `urls[i]` went in the Trash, or nil if it wasn't trashed (then
     /// there is nothing to restore and it's dropped). Backup identities are read off the main actor.
     @discardableResult
-    func registerRestoreItems(urls: [URL], trashedItems: [URL?], actionName: String, fileManager fm: FileManaging = FileManager.default) -> Task<Void, Never> {
+    func registerRestoreItems(urls: [URL], trashedItems: [URL?], actionName: String, fileManager fm: FileManaging? = nil) -> Task<Void, Never> {
+        let fm = fm ?? fileManager
         let pairs: [(original: URL, trashed: URL)] = zip(urls, trashedItems).compactMap { original, trashed in
             trashed.map { (original: original, trashed: $0) }
         }
@@ -777,7 +784,8 @@ extension FileSyncManager {
         }
     }
 
-    func registerCopyUndo(stateResolver: AsyncValueResolver<[CopyUndoItemState]>, actionName: String, fileManager fm: FileManaging = FileManager.default) {
+    func registerCopyUndo(stateResolver: AsyncValueResolver<[CopyUndoItemState]>, actionName: String, fileManager fm: FileManaging? = nil) {
+        let fm = fm ?? fileManager
         invalidateUndoableBanner()
         let confirmPermanentDelete = permanentDeleteConfirmer
         undoManager?.registerUndo(withTarget: self) { target in
@@ -935,10 +943,12 @@ extension FileSyncManager {
                             }
                             let liftedLock = FileSyncManager.liftCopiedLock(item, fileManager: fm)
                             do {
-                                try fm.trashItem(at: item.destination, resultingItemURL: nil)
+                                try FileSyncManager.trashRetryingRefusal(item.destination, fileManager: fm)
                             } catch {
-                                // Left as it was found: the lock goes back on a copy that stays.
-                                FileSyncManager.relock(item.destination, liftedLock, fileManager: fm)
+                                // Left as it was found: the lock goes back on a copy that stays,
+                                // under the name the Trash retry parked it at if it did.
+                                FileSyncManager.relock((error as? ParkedByTrashRetry)?.parked ?? item.destination,
+                                                       liftedLock, fileManager: fm)
                                 // Anything but a volume with no Trash stays retryable, never a
                                 // permanent-delete prompt (as in deleteItems): a retry may trash
                                 // it recoverably.
@@ -1037,7 +1047,8 @@ extension FileSyncManager {
         undoManager?.setActionName(actionName)
     }
     
-    func registerCopyRedo(paramResolver: AsyncValueResolver<[CopyRedoParam]>, actionName: String, fileManager fm: FileManaging = FileManager.default) {
+    func registerCopyRedo(paramResolver: AsyncValueResolver<[CopyRedoParam]>, actionName: String, fileManager fm: FileManaging? = nil) {
+        let fm = fm ?? fileManager
         invalidateUndoableBanner()
         undoManager?.registerUndo(withTarget: self) { target in
             guard !target.undoReplayBlockedByLanding(actionName) else { return }
@@ -1112,7 +1123,8 @@ extension FileSyncManager {
     /// since a later item can write into an earlier one. A renumbering cascade (`03→04`, `02→03`)
     /// chains; the rename pass and filing register it through `undoOrder`, last move first, so
     /// each link's old name is free by its turn.
-    func registerMoveUndo(stateResolver: AsyncValueResolver<[MoveUndoItemState]>, actionName: String, fileManager fm: FileManaging = FileManager.default) {
+    func registerMoveUndo(stateResolver: AsyncValueResolver<[MoveUndoItemState]>, actionName: String, fileManager fm: FileManaging? = nil) {
+        let fm = fm ?? fileManager
         invalidateUndoableBanner()
         undoManager?.registerUndo(withTarget: self) { target in
             guard !target.undoReplayBlockedByLanding(actionName) else { return }
@@ -1284,7 +1296,8 @@ extension FileSyncManager {
         undoManager?.setActionName(actionName)
     }
 
-    func registerMoveRedo(paramResolver: AsyncValueResolver<[MoveRedoParam]>, actionName: String, fileManager fm: FileManaging = FileManager.default) {
+    func registerMoveRedo(paramResolver: AsyncValueResolver<[MoveRedoParam]>, actionName: String, fileManager fm: FileManaging? = nil) {
+        let fm = fm ?? fileManager
         invalidateUndoableBanner()
         undoManager?.registerUndo(withTarget: self) { target in
             guard !target.undoReplayBlockedByLanding(actionName) else { return }
@@ -1428,7 +1441,8 @@ extension FileSyncManager {
         undoManager?.setActionName(actionName)
     }
     
-    func registerCreateFolderUndo(url: URL, fileManager fm: FileManaging = FileManager.default) {
+    func registerCreateFolderUndo(url: URL, fileManager fm: FileManaging? = nil) {
+        let fm = fm ?? fileManager
         invalidateUndoableBanner()
         let confirmPermanentDelete = permanentDeleteConfirmer
         undoManager?.registerUndo(withTarget: self) { target in
@@ -1477,7 +1491,7 @@ extension FileSyncManager {
                     return
                 }
                 do {
-                    try fm.trashItem(at: url, resultingItemURL: nil)
+                    try FileSyncManager.trashRetryingRefusal(url, fileManager: fm)
                     logger.info("Undo (New Folder): moved the empty folder \(url.path) to the Trash")
                 } catch {
                     // Anything but a volume with no Trash stays retryable, as in deleteItems and
@@ -1514,7 +1528,8 @@ extension FileSyncManager {
         undoManager?.setActionName("New Folder")
     }
     
-    func registerCreateFolderRedo(url: URL, fileManager fm: FileManaging = FileManager.default) {
+    func registerCreateFolderRedo(url: URL, fileManager fm: FileManaging? = nil) {
+        let fm = fm ?? fileManager
         invalidateUndoableBanner()
         undoManager?.registerUndo(withTarget: self) { target in
             guard !target.undoReplayBlockedByLanding("New Folder") else { return }
@@ -1541,7 +1556,8 @@ extension FileSyncManager {
     /// never trashed. Called only from `registerRestoreItems`. Each item is re-identified just before
     /// it is trashed, and a replacement at the path is refused. A path that is gone is skipped
     /// silently; the count line covers it.
-    func registerTrashItems(itemsResolver: AsyncValueResolver<[TrashRedoItemState]>, actionName: String, fileManager fm: FileManaging = FileManager.default) {
+    func registerTrashItems(itemsResolver: AsyncValueResolver<[TrashRedoItemState]>, actionName: String, fileManager fm: FileManaging? = nil) {
+        let fm = fm ?? fileManager
         invalidateUndoableBanner()
         undoManager?.registerUndo(withTarget: self) { target in
             guard !target.undoReplayBlockedByLanding(actionName) else { return }
@@ -1573,16 +1589,17 @@ extension FileSyncManager {
                                     at: url, actionName: actionName, verdict: verdict, run: run, on: target)
                                 continue
                             }
-                            var t: NSURL?
                             do {
-                                try fmLocal.trashItem(at: url, resultingItemURL: &t)
-                                if let trashed = t as? URL {
+                                if let trashed = try FileSyncManager.trashRetryingRefusal(url, fileManager: fmLocal) {
                                     trashedItems.append((original: url, trashedBackup: trashed,
                                                          backupIdentity: FileSyncManager.backupIdentity(trashed, fileManager: fmLocal)))
                                 }
                             } catch {
                                 // Was silent: the summary said "trashed 3 of 4" with no path or reason.
                                 notTrashed += 1
+                                if let parked = error as? ParkedByTrashRetry {
+                                    await MainActor.run { target.present(parked.alert, logged: false) }
+                                }
                                 if run.admit(.error, kind: "couldn’t be moved to the Trash", name: url.path) {
                                     logger.error("Redo (\(actionName)): FAILED to move \(url.path) to the Trash — "
                                                  + "\(FileSyncManager.trashFailureDiagnosis(error))")
@@ -1603,7 +1620,8 @@ extension FileSyncManager {
     /// Registers the undo of a delete, which restores each item from the Trash. The redo list is
     /// resolved after the restore loop, from successful restores only, so a redo never trashes an
     /// occupant that refused a restore.
-    func registerRestoreItems(stateResolver: AsyncValueResolver<[RestoreItemState]>, actionName: String, fileManager fm: FileManaging = FileManager.default) {
+    func registerRestoreItems(stateResolver: AsyncValueResolver<[RestoreItemState]>, actionName: String, fileManager fm: FileManaging? = nil) {
+        let fm = fm ?? fileManager
         invalidateUndoableBanner()
         undoManager?.registerUndo(withTarget: self) { target in
             guard !target.undoReplayBlockedByLanding(actionName) else { return }

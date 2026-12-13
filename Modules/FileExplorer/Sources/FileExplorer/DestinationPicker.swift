@@ -52,13 +52,13 @@ public struct PendingDestination: Identifiable {
     /// Makes the folder `name` in `parent` and files into it, for the picker's New Folder and its
     /// suggested folder not made yet, so the folder is the transfer's own: undoable and in
     /// History, and for a move or copy (`moveIntoNewFolder`, `copyIntoNewFolder`) made only once
-    /// its checks pass and taken back with it by one ⌘Z. Without it the card makes the folder itself, then commits.
-    public let onCommitIntoNewFolder: ((_ name: String, _ parent: String, _ landed: @escaping Landed) -> Void)?
+    /// its checks pass and taken back with it by one ⌘Z. The card never makes a folder itself.
+    public let onCommitIntoNewFolder: (_ name: String, _ parent: String, _ landed: @escaping Landed) -> Void
 
     public init(request: DestinationRequest,
                 onCommit: @escaping (_ destination: String, _ landed: @escaping Landed) -> Void,
                 onOther: @escaping () -> String?,
-                onCommitIntoNewFolder: ((_ name: String, _ parent: String, _ landed: @escaping Landed) -> Void)? = nil) {
+                onCommitIntoNewFolder: @escaping (_ name: String, _ parent: String, _ landed: @escaping Landed) -> Void) {
         self.request = request
         self.onCommit = onCommit
         self.onOther = onOther
@@ -108,13 +108,9 @@ public struct DestinationPicker: View {
     /// Hands off to the system panel for a destination outside the provider.
     let onChooseOther: () -> Void
     let onCancel: () -> Void
-    /// Makes a new folder and files into it in one step (`PendingDestination.onCommitIntoNewFolder`),
-    /// or nil, when the card makes the folder itself and then commits.
-    let onCommitIntoNewFolder: ((_ name: String, _ parent: String) -> Void)?
-    /// A folder the picker's New Folder made itself (no `onCommitIntoNewFolder`), told the moment
-    /// it exists, whatever happens to the transfer after it. A declined transfer refreshes no pane,
-    /// so without this the new folder would go unlisted.
-    let onFolderCreated: (String) -> Void
+    /// Makes a new folder and files into it in one step (`PendingDestination.onCommitIntoNewFolder`):
+    /// the transfer makes the folder, undoably, and a refused one leaves none behind.
+    let onCommitIntoNewFolder: (_ name: String, _ parent: String) -> Void
 
     // The whole Appearance model, read the same way every other surface reads it, so the picker
     // follows Clear / Frosted / Solid, the hue and the tint without a second opinion.
@@ -157,8 +153,8 @@ public struct DestinationPicker: View {
     /// Names among the selection that already exist in the highlighted folder, recomputed whenever
     /// the destination moves so the count matches the folder the footer names.
     @State private var collidingNames: [String] = []
-    /// Why the last folder the picker tried to make was not made, until the pick changes, so a
-    /// failed Create and Move doesn't leave Move looking dead.
+    /// Why New Folder's name was refused, until the pick changes, so a refused Create and Move
+    /// doesn't leave Move looking dead.
     @State private var failure: String?
 
     public init(request: DestinationRequest, availableSize: CGSize, recents: [String],
@@ -167,10 +163,8 @@ public struct DestinationPicker: View {
                 onCommit: @escaping (String) -> Void,
                 onChooseOther: @escaping () -> Void,
                 onCancel: @escaping () -> Void,
-                onCommitIntoNewFolder: ((_ name: String, _ parent: String) -> Void)? = nil,
-                onFolderCreated: @escaping (String) -> Void = { _ in }) {
+                onCommitIntoNewFolder: @escaping (_ name: String, _ parent: String) -> Void) {
         self.onCommitIntoNewFolder = onCommitIntoNewFolder
-        self.onFolderCreated = onFolderCreated
         self.request = request
         self.availableSize = availableSize
         self.recents = recents
@@ -1189,83 +1183,29 @@ public struct DestinationPicker: View {
         let name = (highlighted as NSString).lastPathComponent
         // Made since the card opened (by another window, or by hand): there is nothing to make.
         guard !FileManager.default.fileExists(atPath: highlighted) else { onCommit(highlighted); return }
-        commitIntoNewFolder(named: name, in: parent)
+        onCommitIntoNewFolder(name, parent)
     }
 
     private func createFolderAndCommit() {
         let name = newFolderName.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty, FileSyncManager.validateItemName(name) == nil, canMakeFolder else { return }
-        // Said here, with the card still open, as the card's own make said it: a host that makes
-        // the folder with its transfer would refuse after the card closed, or (the Lens) file into
-        // the folder already there.
+        // Said here, with the card still open: the host makes the folder with its transfer, and
+        // would refuse after the card closed, or (the Lens) file into the folder already there.
         if let taken = Self.takenNameRefusal(named: name, in: newFolderParent,
                                              parentName: displayName(of: newFolderParent)) {
             failure = taken
             return
         }
         newFolderName = ""
-        commitIntoNewFolder(named: name, in: newFolderParent)
+        onCommitIntoNewFolder(name, newFolderParent)
     }
 
     /// Why New Folder can't make `name` in `parent` because something has that name there (a
     /// folder, a file or a link, as the volume compares names), or nil.
     nonisolated static func takenNameRefusal(named name: String, in parent: String, parentName: String,
                                              fileManager fm: FileManager = .default) -> String? {
-        let path = (parent as NSString).appendingPathComponent(name)
-        guard (try? fm.attributesOfItem(atPath: path)) != nil else { return nil }
+        guard FileSyncManager.itemNameIsTaken(name, in: parent, fileManager: fm) else { return nil }
         return "An item named “\(name)” already exists in “\(parentName)”."
-    }
-
-    private func commitIntoNewFolder(named name: String, in parent: String) {
-        Self.commitIntoNewFolder(named: name, in: parent, hostMakesIt: onCommitIntoNewFolder,
-                                 make: { makeFolder(named: $0, in: $1) }, commit: onCommit)
-    }
-
-    /// Files into a folder not made yet. A host that makes the folder with its transfer does both,
-    /// and nothing is made here: a folder made first, outside the transfer, would be left behind,
-    /// empty and past ⌘Z, by a transfer refused after it. Otherwise `make` makes it and `commit`
-    /// files into it.
-    static func commitIntoNewFolder(named name: String, in parent: String,
-                                    hostMakesIt: ((_ name: String, _ parent: String) -> Void)?,
-                                    make: (_ name: String, _ parent: String) -> String?,
-                                    commit: (String) -> Void) {
-        if let hostMakesIt {
-            hostMakesIt(name, parent)
-            return
-        }
-        guard let created = make(name, parent) else { return }
-        commit(created)
-    }
-
-    /// Makes `name` in `parent` and tells the host, whatever happens to the transfer after it.
-    private func makeFolder(named name: String, in parent: String) -> String? {
-        switch Self.makeFolder(named: name, in: parent, parentName: displayName(of: parent)) {
-        case .failure(let message):
-            failure = message.text
-            return nil
-        case .success(let created):
-            onFolderCreated(created)
-            return created
-        }
-    }
-
-    /// What the card says when its folder can't be made: the reason, not a silent no-op.
-    struct FolderFailure: Error, Equatable { let text: String }
-
-    /// Makes `name` in `parent` on disk: its path, or the sentence the card shows instead.
-    nonisolated static func makeFolder(named name: String, in parent: String,
-                                       parentName: String) -> Result<String, FolderFailure> {
-        let created = (parent as NSString).appendingPathComponent(name)
-        do {
-            try FileManager.default.createDirectory(
-                at: URL(fileURLWithPath: created), withIntermediateDirectories: false
-            )
-        } catch {
-            Logger.shared.warning("Could not create “\(name)” in \(parent): \(error.localizedDescription)")
-            return .failure(FolderFailure(text: "Couldn’t make “\(name)” in “\(parentName)”: \(error.localizedDescription)"))
-        }
-        Logger.shared.info("Created “\(name)” from the destination picker")
-        return .success(created)
     }
 
     // MARK: - Helpers

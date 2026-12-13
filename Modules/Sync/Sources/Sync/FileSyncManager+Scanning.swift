@@ -66,6 +66,11 @@ enum LoadOutcome {
 }
 
 extension FileSyncManager {
+
+    /// Hard ceiling on a walk's depth, the tree walk's and the diff engine's alike: a backstop for
+    /// a cycle the identity check misses, or any pathological nesting. Folders at the cap come
+    /// back with no children, as the shallow pass's do.
+    nonisolated static let treeDepthCap = 64
     
     // MARK: - Core Scanning Operations
 
@@ -1200,10 +1205,8 @@ extension FileSyncManager {
                     self.symlinkTargetKeySet = Set(targetKeys)
                 }
 
-                /// Hard ceiling on recursion depth — a backstop for a cycle the identity check
-                /// misses (or any pathological nesting). Directories at the cap come back with
-                /// `children: []`, same as the shallow-pass cap.
-                static let hardDepthCap = 64
+                /// Hard ceiling on recursion depth (``FileSyncManager/treeDepthCap``).
+                static let hardDepthCap = FileSyncManager.treeDepthCap
 
                 /// Sibling directory subtrees fan out across cores at the first two levels that
                 /// have siblings, each recursing sequentially below; more only adds task overhead.

@@ -40,8 +40,8 @@ extension FileSyncManager {
             guard changed || documentsRead > 0 || documentsUnavailable > 0 else {
                 return "Everything learned here is up to date."
             }
-            var parts = ["\(foldersChanged) folder\(foldersChanged == 1 ? "" : "s") changed"]
-            parts.append("\(documentsRead) document\(documentsRead == 1 ? "" : "s") read")
+            var parts = ["\(CountedNoun.phrase(foldersChanged, "folder")) changed"]
+            parts.append("\(CountedNoun.phrase(documentsRead, "document")) read")
             if documentsRelocated > 0 { parts.append("\(documentsRelocated) followed a move") }
             if documentsDropped > 0 { parts.append("\(documentsDropped) left the tree") }
             if documentsUnavailable > 0 { parts.append("\(documentsUnavailable) not downloaded yet") }

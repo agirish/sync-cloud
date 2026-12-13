@@ -17,10 +17,7 @@ extension FileSyncManager {
     @discardableResult
     public func applyFilingBatch(_ items: [FilingCardItem],
                                  destinations: [String: FilingDestination] = [:]) async -> Int {
-        guard !isVerifyAllRunning else {
-            banner = .refusal("Wait for Verify All to finish before filing", log: .info)
-            return 0
-        }
+        if refusedDuringVerifyAll("Wait for Verify All to finish before filing") { return 0 }
         // As the list stands now: a card re-answered while the sheet was open (Refine, Download
         // and Read, a rescan) files only if it is still Matched to the same home the sheet showed.
         let listed = Dictionary(filingSuggestions.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -35,7 +32,7 @@ extension FileSyncManager {
             }
             return 0
         }
-        // The same latch as a group card's File N and the old File All: the sheet's button is one
+        // The same latch as a group card's File N and a move out of an archive: the sheet's button is one
         // click from a second one while the first batch waits on the file-operation queue.
         guard !isFilingBatchRunning else {
             banner = .refusal("Another filing is still running — try again when it finishes", log: .info)

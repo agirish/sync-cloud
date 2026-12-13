@@ -296,14 +296,5 @@ import FileExplorer
         #expect(images.contains("if !files.isEmpty || madeFolder != nil { Task { await refreshEditorRail() } }"))
     }
 
-    // MARK: Gap 4 — the destination picker's New Folder is listed even when the transfer is not made
-
-    @Test func aFolderThePickerMadeIsListedWhateverTheTransferDoes() throws {
-        let call = try CallArguments(of: "DestinationPicker(", in: normalizedCode(macAppCode("ContentView.swift")))
-        #expect(call.passes("onFolderCreated",
-                            "{ rereadPanesAfterEditorWrite($0, writer: \"The destination picker made\", comparesInCompare: false) }"),
-                "in Compare the picker's folder starts a rescan the transfer's own refresh supersedes")
-    }
-
     // MARK: Helpers
 }

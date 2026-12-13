@@ -543,10 +543,11 @@ public struct AskClaudePlan: Codable, Equatable, Sendable {
     public static func folderNameProblem(_ name: String) -> String? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return "A folder needs a name." }
-        if trimmed.contains("/") || trimmed.contains(":") { return "A folder name can’t contain “:” or “/”." }
-        if trimmed.hasPrefix(".") { return "A name starting with “.” would hide the folder." }
-        if trimmed.utf8.count > 255 { return "That name is too long for a folder." }
-        return nil
+        // Ask Claude's own rule on top of the app's: a folder it makes is one he can see.
+        if trimmed.hasPrefix("."), trimmed != ".", trimmed != ".." {
+            return "A name starting with “.” would hide the folder."
+        }
+        return FileSyncManager.validateItemName(name)
     }
 
     /// Renames the new folder row `id` makes (TE327). Moves into it, folders made inside it and

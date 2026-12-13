@@ -263,7 +263,12 @@ extension FileSyncManager {
         var counter = 2
         var newURL = url
 
-        while fileManager.fileExists(atPath: newURL.path) || isReserved(newURL.path) {
+        // A dangling link takes the name too (``itemNameIsTaken(_:in:fileManager:)``): `fileExists`
+        // follows it and says free, and the write would fail on the link.
+        var tries = 0
+        while (entryExists(atPath: newURL.path, fileManager: fileManager) || isReserved(newURL.path)),
+              tries < 10_000 {
+            tries += 1
             let newFilename = "\(filename) \(counter)"
             if extensionStr.isEmpty {
                 newURL = directory.appendingPathComponent(newFilename)
@@ -310,6 +315,8 @@ extension FileSyncManager {
         let recovered: URL?
         // Why the Trash refused, for the line below; nil when it took the backup.
         var refusal: String?
+        // A plain `trashItem`, not ``trashRetryingRefusal(_:fileManager:)``: a refused backup stays
+        // where `recovered` says it is, and a retry that parked it would leave it somewhere else.
         do {
             try fileManager.trashItem(at: backupURL, resultingItemURL: &trashedURL)
         } catch {
@@ -450,7 +457,7 @@ extension FileSyncManager {
         try validateFileOperation(source: sourceURL, destination: destinationURL, caseSensitiveVolume: caseSensitiveVolume)
 
         let targetDirectory = destinationURL.deletingLastPathComponent()
-        let tempURL = targetDirectory.appendingPathComponent(".tmp_\(UUID().uuidString)")
+        let tempURL = targetDirectory.appendingPathComponent(OrphanSweeper.newTempName())
 
         defer { removeStaging(tempURL, fileManager: fileManager) }
 
@@ -464,7 +471,7 @@ extension FileSyncManager {
             let backupURL = try fileManager.installReplacement(
                 at: destinationURL,
                 withItemAt: tempURL,
-                backupItemName: ".rollback_\(UUID().uuidString)"
+                backupItemName: OrphanSweeper.newRollbackName()
             )
             restoreLock(lock, on: destinationURL, fileManager: fileManager)
             return finalizeBackup(backupURL, replacing: destinationURL, fileManager: fileManager)
@@ -545,7 +552,7 @@ extension FileSyncManager {
             // untouched and nothing at the destination, as Finder refuses it: copying and then
             // removing the original would turn a refusal into a deletion.
             let targetDirectory = destinationURL.deletingLastPathComponent()
-            let tempURL = targetDirectory.appendingPathComponent(".tmp_\(UUID().uuidString)")
+            let tempURL = targetDirectory.appendingPathComponent(OrphanSweeper.newTempName())
 
             defer { removeStaging(tempURL, fileManager: fileManager) }
 
@@ -618,7 +625,7 @@ extension FileSyncManager {
         crossVolume: Bool
     ) throws -> URL? {
         let targetDirectory = destinationURL.deletingLastPathComponent()
-        let tempURL = targetDirectory.appendingPathComponent(".tmp_\(UUID().uuidString)")
+        let tempURL = targetDirectory.appendingPathComponent(OrphanSweeper.newTempName())
         // The staged temp is swept on every exit except one: when the replace and the move-back
         // both fail after the source was consumed, the temp holds the only copy of the source and
         // must survive. Sweeping it would destroy the source outright, bypassing the Trash.
@@ -645,7 +652,7 @@ extension FileSyncManager {
             backupURL = try fileManager.installReplacement(
                 at: destinationURL,
                 withItemAt: tempURL,
-                backupItemName: ".rollback_\(UUID().uuidString)"
+                backupItemName: OrphanSweeper.newRollbackName()
             )
         } catch {
             // The replace failed with the destination intact, but a same-volume rename already put
@@ -762,7 +769,7 @@ extension FileSyncManager {
         guard let staleBackup = try? fileManager.installReplacement(
             at: destinationURL,
             withItemAt: backupURL,
-            backupItemName: ".rollback_\(UUID().uuidString)"
+            backupItemName: OrphanSweeper.newRollbackName()
         ) else {
             // The revert failed: the destination may hold the new content while the source is still
             // on disk. Log loudly; this is the one place a replace can leave the panes inconsistent
@@ -810,7 +817,9 @@ extension FileSyncManager {
         return false
     }
 
-    private nonisolated static func volumeIdentifier(near url: URL) -> NSObjectProtocol? {
+    /// The volume `url` is on, asked of it or the nearest folder above it that answers (a path not
+    /// there yet is judged by where it would land). Nil when nothing does.
+    nonisolated static func volumeIdentifier(near url: URL) -> NSObjectProtocol? {
         var current = url.standardizedFileURL
         while true {
             if let id = (try? current.resourceValues(forKeys: [.volumeIdentifierKey]))?.volumeIdentifier {
@@ -895,7 +904,7 @@ extension FileSyncManager {
 
     /// The Finder lock on the item at `url` itself, not a link's target (`attributesOfItem` reads
     /// the entry). Empty when it isn't locked or can't be read.
-    private nonisolated static func lockAttributes(of url: URL, fileManager: FileManaging) -> StagedLock {
+    nonisolated static func lockAttributes(of url: URL, fileManager: FileManaging) -> StagedLock {
         guard let attributes = try? fileManager.attributesOfItem(atPath: url.path) else { return [:] }
         var lock: StagedLock = [:]
         if (attributes[.immutable] as? Bool) == true { lock[.immutable] = true }

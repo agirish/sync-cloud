@@ -120,7 +120,7 @@ import Testing
     @MainActor
     @Test func refiningActsOnTheListItWasHandedNotTheWholeQueue() async throws {
         // A search can narrow the rows, and the button counts those rows. Sending more would bill
-        // for files the user couldn't see; `applyRecommendedFiling` follows the same rule.
+        // for files the user couldn't see; `applyFilingBatch` follows the same rule.
         let root = try fixture("scope", looseFiles: 3)
         defer { try? FileManager.default.removeItem(at: root) }
         let asked = Asked()

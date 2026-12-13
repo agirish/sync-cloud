@@ -400,7 +400,7 @@ public extension OneWaySyncBinding {
         } else {
             return nil
         }
-        return SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        return HexEncoding.string(SHA256.hash(data: bytes))
     }
 
     static func volumeUUID(of path: String) -> String? {

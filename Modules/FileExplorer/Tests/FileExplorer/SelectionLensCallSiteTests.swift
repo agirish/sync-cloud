@@ -337,7 +337,7 @@ import Sync
             request: DestinationRequest(sourcePaths: [dir.appendingPathComponent("a.txt").path], firstItemName: "a.txt",
                                         isMove: true, providerRoot: dir.path, providerName: "Projects", openAt: dir.path),
             availableSize: CGSize(width: 700, height: 540), recents: [],
-            onCommit: { _ in }, onChooseOther: {}, onCancel: {})
+            onCommit: { _ in }, onChooseOther: {}, onCancel: {}, onCommitIntoNewFolder: { _, _ in })
             .defaultAppStorage(defaults)
         let size = CGSize(width: 640, height: 480)
         let fill = Pixel.near(LiquidGlassHue.blue.accentFillColor)

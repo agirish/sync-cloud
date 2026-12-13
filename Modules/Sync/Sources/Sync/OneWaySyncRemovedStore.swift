@@ -118,7 +118,7 @@ public struct OneWaySyncRemovedStore: Sendable {
                 guard let kind = OneWaySyncDisk.kind(at: url.path), kind != .symlink else { continue }
                 if let origin = Self.origin(at: url.path) {
                     found.append(item(at: url, path: path, origin: origin))
-                } else if kind == .file || isPackage(url) {
+                } else if kind == .file || OneWaySyncDisk.isPackage(url) {
                     guard !CloudAppStatusModel.isNeverUploaded(name: name) else { continue }
                     found.append(item(at: url, path: path, origin: unrecordedOrigin(path)))
                 } else {
@@ -132,10 +132,6 @@ public struct OneWaySyncRemovedStore: Sendable {
 
     func item(at url: URL, path: String, origin: OneWaySyncRemovedItem.Origin) -> OneWaySyncRemovedItem {
         OneWaySyncRemovedItem(path: path, origin: origin, size: (try? OneWaySyncDisk.state(at: url.path).size) ?? 0)
-    }
-
-    func isPackage(_ url: URL) -> Bool {
-        (try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.isPackageKey]).isPackage) == true
     }
 
     /// What an item's place in the store says: the date folder and the Dropbox path below it.
@@ -274,7 +270,8 @@ public struct OneWaySyncRemovedStore: Sendable {
     }
 
     /// The items as *Choose Items to Empty…* lists them.
-    public func itemsToEmpty(_ order: EmptyOrder) -> [OneWaySyncRemovedItem] {
+    /// Tests only; the sheet orders its own copy with ``ordered(_:_:)``.
+    func itemsToEmpty(_ order: EmptyOrder) -> [OneWaySyncRemovedItem] {
         Self.ordered(items(), order)
     }
 

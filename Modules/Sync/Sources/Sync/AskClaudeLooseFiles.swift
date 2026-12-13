@@ -232,7 +232,7 @@ public enum AskClaudeLooseFiles {
     /// as filing's own move names it.
     public static func landingName(for name: String, in folder: String, fileManager fm: FileManager = .default) -> String {
         let target = URL(fileURLWithPath: folder).appendingPathComponent(name)
-        guard fm.fileExists(atPath: target.path) else { return name }
+        guard FileSyncManager.entryExists(atPath: target.path, fileManager: fm) else { return name }
         return FileSyncManager.generateUniqueURL(for: target, fileManager: fm).lastPathComponent
     }
 }

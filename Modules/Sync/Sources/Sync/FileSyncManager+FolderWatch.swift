@@ -55,7 +55,8 @@ extension FileSyncManager {
     }
 
     /// Stops watching and clears both flags: with nothing watching, nothing can be claimed.
-    public func disableFolderWatching() {
+    /// Tests only.
+    func disableFolderWatching() {
         folderWatcher?.stop()
         folderWatcher = nil
         for isLeft in [true, false] {

@@ -66,10 +66,10 @@ extension FileSyncManager {
         return plans
     }
 
-    /// The one way to put plans on screen from outside the module, as with
-    /// `publishFilingSuggestions`: `renamePlans` is `internal(set)` so the only producer is the
-    /// planner over a fresh walk, and `FileExplorer`'s render tests still need a lens with results.
-    public func publishRenamePlans(_ plans: [RenamePlan]) {
+    /// Tests only: puts plans on screen without a walk, for `FileExplorer`'s render tests, which
+    /// need a lens with results. `renamePlans` is `internal(set)`, so in the app the only producer is
+    /// the planner over a fresh walk.
+    func publishRenamePlans(_ plans: [RenamePlan]) {
         renamePlans = plans
     }
 
@@ -422,7 +422,7 @@ extension FileSyncManager {
                         // so this guard asks the same helper. When the probe can't answer it says
                         // "folds case", the safe direction: at worst this hands the move to
                         // `safeMoveItem`, which refuses a genuinely occupied destination.
-                        if fm.fileExists(atPath: dst.path),
+                        if Self.entryExists(atPath: dst.path, fileManager: fm),
                            !Self.isCaseOnlyRenaming(source: src, destination: dst,
                                                     caseSensitiveVolume: caseSensitive) {
                             dst = FileSyncManager.generateUniqueURL(for: dst, fileManager: fm)
@@ -557,7 +557,7 @@ extension FileSyncManager {
     /// to look.
     static func renameOutcome(renamed: Int, stale: Int, failed: Int,
                               abandoned: Int = 0, stranded: Int = 0) -> String {
-        func files(_ n: Int) -> String { "\(n) file\(n == 1 ? "" : "s")" }
+        func files(_ n: Int) -> String { CountedNoun.phrase(n, "file") }
         var tail = ""
         if abandoned > 0 {
             tail = stranded > 0

@@ -3846,7 +3846,7 @@ private final class OffersADownload: AskClaudeToolRunning {
         #expect(plan.title == "File 7 Loose Files", "new folders aren't counted as files")
         let manager = FileSyncManager.scratch()
         manager.undoManager = UndoManager()
-        let applied = await manager.applyPlan(plan.runnable.map { (id: $0.id, change: $0.change) }, actionName: plan.title,
+        let applied = await manager.applyAskClaudePlan(plan.runnable.map { (id: $0.id, change: $0.change) }, actionName: plan.title,
                                               isHidden: { _ in false }, protected: [])
         #expect(applied.rows[boarding.id] == .done("Moved"), "\(applied.rows)")
         #expect(FileManager.default.fileExists(atPath: dir + "/Documents/Travel/2026/Oct/Boarding.pdf"))

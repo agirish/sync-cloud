@@ -37,8 +37,9 @@ extension FileSyncManager {
     /// so is up, which a success message must not replace.
     /// - Returns: The zip's path, or nil when none was made.
     @discardableResult
-    public func compressItems(_ nodes: [FileNode], fileManager fm: FileManaging = FileManager.default,
+    public func compressItems(_ nodes: [FileNode], fileManager fm: FileManaging? = nil,
                               receipt: SyncRunReceipt? = nil) async -> String? {
+        let fm = fm ?? fileManager
         let items = nodes.pruneNestedNodes()
         guard let parent = Self.newFolderWithSelectionParent(items) else { return nil }
         if refusedDuringVerifyAll("Wait for Verify All to finish before compressing items") { return nil }
@@ -63,8 +64,9 @@ extension FileSyncManager {
     /// Recorded in Sync History as an `.expand` record, the run's id on `receipt`.
     /// - Returns: The folder's path, or nil when none was made.
     @discardableResult
-    public func expandArchive(_ node: FileNode, fileManager fm: FileManaging = FileManager.default,
+    public func expandArchive(_ node: FileNode, fileManager fm: FileManaging? = nil,
                               receipt: SyncRunReceipt? = nil) async -> String? {
+        let fm = fm ?? fileManager
         guard Self.isExpandableArchive(node) else { return nil }
         if refusedDuringVerifyAll("Wait for Verify All to finish before expanding an archive") { return nil }
         let parent = (node.id as NSString).deletingLastPathComponent
@@ -192,7 +194,7 @@ extension FileSyncManager {
     /// by a crash or force-quit leaves what the orphan sweep (`OrphanSweeper`) takes to the Trash.
     /// A ".zip" on the end would hide it from the sweep for good.
     nonisolated static func stagingURL(in parent: URL) -> URL {
-        parent.appendingPathComponent(".tmp_\(UUID().uuidString)")
+        parent.appendingPathComponent(OrphanSweeper.newTempName())
     }
 
     private nonisolated static func archiveNameTaken(_ name: String) -> Error {
@@ -303,13 +305,13 @@ extension FileSyncManager {
                     case .changed: return .changed
                     case .indeterminate: return .unreadable
                     }
-                    var trashed: NSURL?
+                    let trashed: URL?
                     do {
-                        try fm.trashItem(at: item, resultingItemURL: &trashed)
+                        trashed = try FileSyncManager.trashRetryingRefusal(item, fileManager: fm)
                     } catch {
                         return FileSyncManager.isNoTrashFailure(error) ? .noTrash : .trashRefused(error)
                     }
-                    return (trashed as URL?).map { .trashed($0) } ?? .failed("The Trash didn’t say where it put it.")
+                    return trashed.map { .trashed($0) } ?? .failed("The Trash didn’t say where it put it.")
                 }
                 switch outcome {
                 case .trashed(let url):

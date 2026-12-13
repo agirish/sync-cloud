@@ -121,11 +121,11 @@ extension FileSyncManager {
         // In the file-operation queue, behind anything already moving files in or out of it.
         let moveError: Error? = await enqueueFileOperation {
             do {
-                try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try FileManager.default.moveItem(at: from, to: to)
+                try fm.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: nil)
+                try fm.moveItem(at: from, to: to)
                 return nil
             } catch {
-                Self.removeIfEmpty(parents)
+                Self.removeIfEmpty(parents, fileManager: fm)
                 return error
             }
         }
@@ -153,7 +153,7 @@ extension FileSyncManager {
             // Nothing filed: the account goes back where it was, in the queue, so the move isn't
             // left without a ⌘Z; said so if it can't.
             let backError: Error? = await enqueueFileOperation {
-                do { try FileManager.default.moveItem(at: to, to: from); Self.removeIfEmpty(parents); return nil } catch { return error }
+                do { try fm.moveItem(at: to, to: from); Self.removeIfEmpty(parents, fileManager: fm); return nil } catch { return error }
             }
             if let backError {
                 Logger.shared.warning("Filing: filed nothing, and \(to.path) could not go back into \(offer.archiveName) at \(from.path): \(LogError.describe(backError))")

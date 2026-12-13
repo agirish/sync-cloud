@@ -182,9 +182,15 @@ public enum OneWaySyncDisk {
         return nil
     }
 
+    /// Whether the folder at `url` is a package (an app, a `.rtfd`), copied and kept as one item.
+    /// Asked through a fresh URL: a URL caches its resource values.
+    static func isPackage(_ url: URL) -> Bool {
+        (try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.isPackageKey]).isPackage) == true
+    }
+
     /// Whether `path` is `folder` or inside it, both canonical.
     static func isWithin(_ path: String, _ folder: String) -> Bool {
-        path == folder || path.hasPrefix(folder.hasSuffix("/") ? folder : folder + "/")
+        PathBoundary.isAtOrInside(path, folder)
     }
 
     public enum Kind: Equatable, Sendable {

@@ -327,8 +327,9 @@ public struct FilingSuggestion: Identifiable, Sendable, Equatable {
     /// Whether this document is already somewhere in the tree.
     public var isAlreadyFiled: Bool { !alreadyFiledAt.isEmpty }
     public var hasConfidentHome: Bool { (best?.confidence ?? .low) >= .medium }
-    /// Eligible for the blind "File recommended" batch: a `.high` home derived from the filename
-    /// (not content, not the LLM). Content and AI homes still get a per-file "File here" but aren't
+    /// Safe to move unseen: a `.high` home derived from the filename (not content, not the LLM).
+    /// The provenance rule, pinned by tests; To File's Matched section and its File All sheet
+    /// use ``isMatched``, which also takes an account read from page 1. Content and AI homes still get a per-file "File here" but aren't
     /// auto-filed: a less verifiable signal shouldn't move files unseen, and the on-device model
     /// can be confidently wrong.
     ///

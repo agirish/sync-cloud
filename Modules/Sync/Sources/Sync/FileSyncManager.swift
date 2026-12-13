@@ -181,7 +181,7 @@ public class FileSyncManager: ObservableObject {
     /// manual ⌘Z, a mixed delete, a manager swap) from "no sync run yet", so a fresh launch's
     /// refusal doesn't claim history changed since a last sync run.
     private(set) var hasArmedRunPairingThisSession = false
-    /// The Ask Claude card whose Apply tops the undo stack (`applyPlan`); cleared by every undo
+    /// The Ask Claude card whose Apply tops the undo stack (`applyAskClaudePlan`); cleared by every undo
     /// registration (`invalidateUndoableBanner`) and every undo or redo (`invalidateRunUndoPairing`).
     var planUndoToken: UUID?
 
@@ -725,9 +725,9 @@ public class FileSyncManager: ObservableObject {
     /// only copy, so the guard has one place to break.
     @Published public internal(set) var filingRefineInFlight: UUID?
 
-    /// True while a "File recommended" batch, a card's filing or a move out of an archive is
-    /// running: the latch behind ``applyRecommendedFiling(_:)``, ``applyFilingBatch(_:)``,
-    /// `fileFilingGroup` and `moveOutOfArchiveThenFile`, shaped like `isBulkSyncRunning` and `isApplyingRenames`.
+    /// True while a File All batch, a card's filing or a move out of an archive is running: the
+    /// latch behind ``applyFilingBatch(_:destinations:)``, `fileFilingGroup`,
+    /// `moveOutOfArchiveThenFile` and ``applyAutomationFiling(rows:)``, shaped like `isBulkSyncRunning` and `isApplyingRenames`.
     ///
     /// Internal and not published: the button isn't disabled by it, so nothing observes it. It
     /// lets the re-entrancy test assert that its second call really overlapped the first;

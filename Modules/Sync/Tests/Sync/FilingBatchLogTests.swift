@@ -68,11 +68,11 @@ import EventsTestSupport
 
         let manager = FileSyncManager()
         await manager.findFilingSuggestions(folder: root.appendingPathComponent("Downloads"), providerRoot: root)
-        let eligible = manager.batchEligibleFilingSuggestions
+        let eligible = manager.filingSuggestions.filter(\.isMatched)
         try #require(eligible.count == 1, "the fixture's file should have a confident, name-derived home")
 
         let log = LogCapture()
-        await manager.applyRecommendedFiling(eligible)
+        await manager.applyFilingBatch(eligible.map(FilingCardItem.single))
         let mine = await log.entries.map(\.message).filter { $0.contains(root.path) || $0.hasPrefix("Filing batch: ") }
 
         let folder = root.appendingPathComponent("Documents/Toyota Policy").path

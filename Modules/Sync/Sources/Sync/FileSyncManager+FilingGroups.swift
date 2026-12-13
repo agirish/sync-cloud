@@ -78,7 +78,7 @@ extension FileSyncManager {
         let folderName = ((typed?.path ?? folder ?? group.destination.path) as NSString).lastPathComponent
         guard !moves.isEmpty else {
             if failures > 0 {
-                banner = .warning("Couldn’t file \(failures) file\(failures == 1 ? "" : "s") into \(folderName)\(Self.filingStoppedPhrase(run.stoppedBefore)).", log: .warn)
+                banner = .warning("Couldn’t file \(CountedNoun.phrase(failures, "file")) into \(folderName)\(Self.filingStoppedPhrase(run.stoppedBefore)).", log: .warn)
             } else if run.stoppedBefore > 0 {
                 banner = .warning("Filing stopped before anything moved", log: .info)
             } else if alreadyHome > 0 {
@@ -114,7 +114,7 @@ extension FileSyncManager {
         }
         let n = moves.count
         let home = alreadyHome == 0 ? "" : "; \(alreadyHome) \(alreadyHome == 1 ? "was" : "were") already there"
-        let text = "Filed \(n) file\(n == 1 ? "" : "s") → \(folderName)" + home + Self.copiedPhrase(copied)
+        let text = "Filed \(CountedNoun.phrase(n, "file")) → \(folderName)" + home + Self.copiedPhrase(copied)
         let stopped = Self.filingStoppedPhrase(run.stoppedBefore)
         banner = failures > 0
             ? .warning("\(text); \(failures) couldn’t be filed and stay listed\(stopped)", undoable: true, log: .warn)

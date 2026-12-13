@@ -417,7 +417,7 @@ extension FileSyncManager {
         let company = (hint.split(separator: "/").map(String.init).first { seg in
             !words.isDisjoint(with: AccountIndex.words(seg))
         }) ?? words.sorted()[0]
-        var reason = "\(top.value) file\(top.value == 1 ? "" : "s") here \(top.value == 1 ? "is" : "are") named for \(company), as the folder it came from is"
+        var reason = "\(CountedNoun.phrase(top.value, "file")) here \(top.value == 1 ? "is" : "are") named for \(company), as the folder it came from is"
         var account: FilingAccount?
         if let hinted = AccountProposal.typeAndDigits(inHint: hint),
            f.matchingNumbers.contains(where: { $0.ending == hinted.digits }) {

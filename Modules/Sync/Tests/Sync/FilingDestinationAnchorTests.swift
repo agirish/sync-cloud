@@ -131,8 +131,8 @@ import Foundation
 
     /// The batch path, which automations drive, must refuse a vanished anchor too, leaving every
     /// file in place. "Nothing moved" is only evidence of a refusal if these suggestions would
-    /// otherwise be filed, so the live case, differing ONLY in the anchor, files them: an ineligible
-    /// batch (wrong confidence, `fromContent`, `fromAI`) would move nothing for unrelated reasons.
+    /// otherwise be filed, so the live case, differing ONLY in the anchor, files them: a batch with
+    /// no destination would move nothing for unrelated reasons.
     @MainActor
     @Test(arguments: [false, true])
     func theRecommendedBatchAlsoRefusesAVanishedAnchor(anchorLive: Bool) async throws {
@@ -152,10 +152,10 @@ import Foundation
         }
         let manager = FileSyncManager()
         manager.filingSuggestions = suggestions
-        let allEligible = suggestions.allSatisfy { $0.isBatchEligible }
-        #expect(allEligible, "the batch must be eligible to begin with")
+        let allMatched = suggestions.allSatisfy { $0.isMatched }
+        #expect(allMatched, "every file must have a destination to begin with")
 
-        await manager.applyRecommendedFiling(suggestions)
+        await manager.applyFilingBatch(suggestions.map(FilingCardItem.single))
 
         if anchorLive {
             let filed = anchor.appendingPathComponent("Toyota")

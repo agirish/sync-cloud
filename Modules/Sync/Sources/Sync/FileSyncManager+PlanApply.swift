@@ -124,7 +124,7 @@ extension FileSyncManager {
         let caseSensitive = volumeSupportsCaseSensitiveNames(for: URL(fileURLWithPath: folder))
         func inside(_ p: String, _ f: String) -> Bool {
             let (p, f) = caseSensitive ? (p, f) : (p.lowercased(), f.lowercased())
-            return p == f || p.hasPrefix(f + "/")
+            return PathBoundary.isAtOrInside(p, f)
         }
         let standard = { (s: String) in URL(fileURLWithPath: s).standardizedFileURL.path }
         let resolved = { (s: String) in URL(fileURLWithPath: s).resolvingSymlinksInPath().path }
@@ -134,16 +134,8 @@ extension FileSyncManager {
     /// Both paths are on one volume, so a move is a rename: quick and fully undoable.
     /// A path not there yet is judged by the nearest folder above it that is.
     nonisolated static func onSameDisk(_ a: String, _ b: String) -> Bool {
-        func volume(_ path: String) -> NSObjectProtocol? {
-            var current = URL(fileURLWithPath: path).standardizedFileURL
-            while true {
-                if let id = (try? current.resourceValues(forKeys: [.volumeIdentifierKey]))?.volumeIdentifier { return id }
-                let up = current.deletingLastPathComponent()
-                if up.path == current.path { return nil }
-                current = up
-            }
-        }
-        guard let va = volume(a), let vb = volume(b) else { return false }
+        guard let va = volumeIdentifier(near: URL(fileURLWithPath: a)),
+              let vb = volumeIdentifier(near: URL(fileURLWithPath: b)) else { return false }
         return va.isEqual(vb)
     }
 
@@ -153,7 +145,7 @@ extension FileSyncManager {
     /// nothing is deleted outright. Every change is a History record, a new folder included.
     /// `names` are the names moves land under instead of their own, by row (TE328): one step
     /// renames and moves, and Undo puts the file back under its old name.
-    public func applyPlan(_ rows: [(id: Int, change: AskClaudePlan.Change)], names: [Int: String] = [:], actionName: String,
+    public func applyAskClaudePlan(_ rows: [(id: Int, change: AskClaudePlan.Change)], names: [Int: String] = [:], actionName: String,
                           isHidden: (String) -> Bool, protected: Set<String>) async -> AskClaudePlanOutcome {
         var outcome = AskClaudePlanOutcome()
         // On every exit, the refusals at the door included: the summary, then each row that
@@ -212,7 +204,7 @@ extension FileSyncManager {
             var renamed: [(old: String, new: String)] = []
             func live(_ path: String) -> String {
                 renamed.reduce(path) { path, r in
-                    path == r.old ? r.new : path.hasPrefix(r.old + "/") ? r.new + path.dropFirst(r.old.count) : path
+                    PathBoundary.repointed(path, from: r.old, to: r.new) ?? path
                 }
             }
             for (id, card) in ordered {
@@ -250,7 +242,7 @@ extension FileSyncManager {
                         guard fm.fileExists(atPath: src.path) else { done.rows[id] = .refused("It isn’t there any more"); continue }
                         let landing = names[id] ?? src.lastPathComponent
                         var dst = URL(fileURLWithPath: toFolder).appendingPathComponent(landing)
-                        if fm.fileExists(atPath: dst.path) { dst = Self.generateUniqueURL(for: dst, fileManager: fm) }
+                        if Self.entryExists(atPath: dst.path, fileManager: fm) { dst = Self.generateUniqueURL(for: dst, fileManager: fm) }
                         var isFolder: ObjCBool = false
                         let isFile = fm.fileExists(atPath: src.path, isDirectory: &isFolder) && !isFolder.boolValue
                         let overwritten = try Self.safeMoveItem(at: src, to: dst, fileManager: fm,
@@ -278,9 +270,8 @@ extension FileSyncManager {
                             done.rows[id] = .refused(why)
                             continue
                         }
-                        var resulting: NSURL?
-                        try fm.trashItem(at: url, resultingItemURL: &resulting)
-                        done.trashed.append((original: url, trashed: resulting as URL?))
+                        let resulting = try Self.trashRetryingRefusal(url, fileManager: fm)
+                        done.trashed.append((original: url, trashed: resulting))
                         done.rows[id] = .done("Moved to Trash")
                     case .trashIfEmptied(let folders):
                         var went = 0
@@ -294,9 +285,8 @@ extension FileSyncManager {
                             // read counts as holding files.
                             guard fm.fileExists(atPath: url.path), Self.visibleFileCount(atPath: url.path, fm: fm) == 0 else { continue }
                             do {
-                                var resulting: NSURL?
-                                try fm.trashItem(at: url, resultingItemURL: &resulting)
-                                done.trashed.append((original: url, trashed: resulting as URL?))
+                                let resulting = try Self.trashRetryingRefusal(url, fileManager: fm)
+                                done.trashed.append((original: url, trashed: resulting))
                                 went += 1
                             } catch {
                                 failed.append((url.lastPathComponent, error.localizedDescription))
@@ -375,7 +365,7 @@ extension FileSyncManager {
         return outcome
     }
 
-    /// `applyPlan`'s log: one summary line, then each row that didn't run, capped at 20 with every
+    /// `applyAskClaudePlan`'s log: one summary line, then each row that didn't run, capped at 20 with every
     /// path past them named. A refusal is INFO, as the card's row already says it; a disk failure
     /// is ERROR, since the user asked for that change and it didn't happen, and makes the summary
     /// WARN, a command partly done.
@@ -412,7 +402,7 @@ extension FileSyncManager {
         guard let undoManager, undoManager.canUndo, planUndoToken == token, undoManager.undoActionName == name else { return nil }
         // Not its name, as Apply's line leaves out the title: Claude writes it, and it can name a
         // file in a folder the Vault reads.
-        Logger.shared.info("Ask Claude card: Undo of \(applied.count) change\(applied.count == 1 ? "" : "s")")
+        Logger.shared.info("Ask Claude card: Undo of \(CountedNoun.phrase(applied.count, "change"))")
         undoManager.undo()
         planUndoToken = nil
         return Task { @MainActor in

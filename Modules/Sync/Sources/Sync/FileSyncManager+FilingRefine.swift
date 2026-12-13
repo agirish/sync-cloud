@@ -10,8 +10,8 @@ import Foundation
 /// It is not a scan, in three ways. It walks nothing: the scan's cached taxonomy is what it reasons
 /// about. It never touches `filingScanLifecycle`, since flipping `isSuggestingFiles` would swap the
 /// lens to its scanning view and take the list off screen. And its scope is handed in, as with
-/// ``FileSyncManager/applyRecommendedFiling(_:)``: the pass is priced per file, so the count on the
-/// button and the array iterated must be one value.
+/// ``FileSyncManager/applyFilingBatch(_:destinations:)``: the pass is priced per file, so the count
+/// on the button and the array iterated must be one value.
 extension FileSyncManager {
 
     /// What a refine pass did, for the summary line beside the results. `classified` is what was
@@ -817,7 +817,7 @@ extension FileSyncManager {
                     + " reused from the cache"
                 text += changed == 0
                     ? ", and no home changed."
-                    : ", moving \(changed) home\(changed == 1 ? "" : "s")."
+                    : ", moving \(CountedNoun.phrase(changed, "home"))."
             }
             if filingRefineShowsBanner { banner = .warning(text + hiddenNote, log: .warn) }
             return summary
@@ -837,9 +837,9 @@ extension FileSyncManager {
         }
         if filingRefineShowsBanner {
             banner = .success((changed > 0
-                ? "Refined \(eligible.count) suggestion\(eligible.count == 1 ? "" : "s") — "
-                  + "\(changed) home\(changed == 1 ? "" : "s") changed."
-                : "Refined \(eligible.count) suggestion\(eligible.count == 1 ? "" : "s") — "
+                ? "Refined \(CountedNoun.phrase(eligible.count, "suggestion")) — "
+                  + "\(CountedNoun.phrase(changed, "home")) changed."
+                : "Refined \(CountedNoun.phrase(eligible.count, "suggestion")) — "
                   + (offered > 0 ? "no home changed." : "no better homes found."))
                 + Self.offeredNote(offered) + capNote + hiddenNote)
         }
@@ -874,13 +874,13 @@ extension FileSyncManager {
         }
         var text = lead + (reason.map { " " + $0 } ?? "")
         // Saved answers apply even when Claude was never reached, so "unchanged" is said only when true.
-        let savedMoved = " Saved answers moved \(changed) home\(changed == 1 ? "" : "s")."
+        let savedMoved = " Saved answers moved \(CountedNoun.phrase(changed, "home"))."
         guard result.started else {
             return text + (changed == 0 ? " Nothing was sent, and the suggestions are unchanged." : " Nothing was sent." + savedMoved)
         }
         if result.answered > 0 {
             text += " \(result.answered) of \(result.sent) answers arrived and were kept"
-                + (changed == 0 ? "." : ", moving \(changed) home\(changed == 1 ? "" : "s").")
+                + (changed == 0 ? "." : ", moving \(CountedNoun.phrase(changed, "home")).")
         } else {
             text += changed == 0 ? " Nothing came back, so the suggestions are unchanged." : " Nothing came back." + savedMoved
         }

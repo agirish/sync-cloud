@@ -247,7 +247,7 @@ public struct FileDiffEngine {
         // every link descended on the way here. Per branch, not global, like the tree walk's
         // `branchVisited`: two sibling links to one directory must each expand, or the cold scan
         // would report the second one's contents missing. It still breaks A→B→A cycles.
-        let symlinkDepthCap = 64   // mirrors TreeBuilder.hardDepthCap, bounding pathological symlink fan-out
+        let symlinkDepthCap = FileSyncManager.treeDepthCap   // as the tree walk, bounding pathological symlink fan-out
 
         func walk(_ rootURL: URL, prefix: String, branchVisited: Set<String>) throws {
             // A folder whose contents are not on this Mac is read through `DatalessFolderReads`,

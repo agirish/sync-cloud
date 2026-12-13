@@ -154,7 +154,7 @@ import Foundation
     }
 
     @MainActor
-    @Test func applyRecommendedFilingRefusedWhileVerifyAllInFlight() async throws {
+    @Test func applyFilingBatchRefusedWhileVerifyAllInFlight() async throws {
         let (manager, mockFM) = try makeFixture()
         let dest = FilingDestination(path: "/dst", confidence: .high, reasons: [], newSegments: [])
         let s = FilingSuggestion(filePath: "/src/f.txt", fileName: "f.txt", size: 1,
@@ -162,7 +162,7 @@ import Foundation
         manager.filingSuggestions = [s]
 
         manager.isVerifyAllRunning = true
-        await manager.applyRecommendedFiling(manager.batchEligibleFilingSuggestions)
+        await manager.applyFilingBatch(manager.filingSuggestions.map(FilingCardItem.single))
 
         #expect(manager.banner?.message == "Wait for Verify All to finish before filing")
         #expect(manager.banner?.severity == .warning)

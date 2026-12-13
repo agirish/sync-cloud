@@ -629,7 +629,7 @@ extension ContentView {
         let protected = Set(askClaudeSources.map(\.root))
         Task { @MainActor in
             let hidden = AskClaudePrivacy.Matcher(AskClaudePrivacy.hiddenFolders(in: .standard))
-            let outcome = await syncManager.applyPlan(rows, names: plan.newNames, actionName: plan.title,
+            let outcome = await syncManager.applyAskClaudePlan(rows, names: plan.newNames, actionName: plan.title,
                                                       isHidden: { hidden.isHidden($0) }, protected: protected)
             askClaudeChat.updatePlan(id) { $0.record(outcome) }
             // The files it moved leave Organize ▸ To File too, which may show them (TE342).

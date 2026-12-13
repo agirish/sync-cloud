@@ -372,7 +372,7 @@ import Testing
                                           providerRoot: root.path))
         }
         m.publishFilingSuggestions(cards)
-        await m.applyRecommendedFiling(m.filingSuggestions)
+        await m.applyFilingBatch(m.filingSuggestions.map(FilingCardItem.single))
         #expect(m.filingScorecard.records.count == before + 2)
         #expect(m.filingScorecard.records.suffix(2).map(\.verdict) == [.kept, .kept])
 

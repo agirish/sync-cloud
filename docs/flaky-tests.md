@@ -3872,7 +3872,8 @@ arrived in its own folder, so a stand-in pointed back at the real Trash fails by
 `FileManager.default` whatever the manager held; it now passes the one that created the folders,
 and so does `applyPlan`'s matching call. In the app that is `FileManager.default` either way —
 `MacApp/SyncCloudApp.swift` builds the manager with `FileSyncManager()` — so nothing changes
-there. `applyPlan` still registers its rename and move undo without one; neither ever trashes.
+there. `applyPlan` registered its rename and move undo without one (neither ever trashes); since
+the file-op methods default to the manager's own file manager, every undo they register uses it.
 
 **A correction, and the other packages.** The first trace put `silent.txt` and `trash-me.txt` on
 `DocumentSurveyRunTests`. They came from Dashboard's `FileActionHandlerOperationTests`, run by

@@ -131,7 +131,7 @@ extension FileSyncManager {
 
         /// The ledger sentence, derived from what happened.
         public var summary: String {
-            var parts = ["\(renamed) rename\(renamed == 1 ? "" : "s")",
+            var parts = ["\(CountedNoun.phrase(renamed, "rename"))",
                          "\(filesMoved) moved"]
             if foldersMovedWhole > 0 {
                 parts.append("\(foldersMovedWhole) folder"
@@ -145,7 +145,7 @@ extension FileSyncManager {
                     + "\(removedEmpty == 1 ? "" : "s") removed")
             }
             if collisions > 0 {
-                parts.append("\(collisions) name collision\(collisions == 1 ? "" : "s"), both kept")
+                parts.append("\(CountedNoun.phrase(collisions, "name collision")), both kept")
             }
             if !changedSince.isEmpty {
                 parts.append("\(changedSince.count) changed since, moved back")
@@ -279,10 +279,10 @@ extension FileSyncManager {
                 // so the rename-back would be refused as drift. A whole-folder rename can't lose
                 // content on undo, since everything inside travels with it.
                 registerRestructureRenameUndo(items: execution.renameItems,
-                                              actionName: actionName)
+                                              actionName: actionName, fileManager: fm)
             }
             if !execution.moveItems.isEmpty {
-                registerMoveUndo(items: execution.moveItems, actionName: actionName)
+                registerMoveUndo(items: execution.moveItems, actionName: actionName, fileManager: fm)
             }
             undo.endUndoGrouping()
             undo.setActionName(actionName)
@@ -900,7 +900,8 @@ extension FileSyncManager {
     /// at the moment of the action, no identity snapshot (the registration site says why). Items
     /// unwind in reverse, the only order that reverses a vacate-before-fill chain.
     func registerRestructureRenameUndo(items: [(from: URL, to: URL)], actionName: String,
-                                       fileManager fm: FileManaging = FileManager.default) {
+                                       fileManager fm: FileManaging? = nil) {
+        let fm = fm ?? fileManager
         invalidateUndoableBanner()
         undoManager?.registerUndo(withTarget: self) { target in
             guard !target.undoReplayBlockedByLanding(actionName) else { return }
@@ -940,7 +941,8 @@ extension FileSyncManager {
     }
 
     func registerRestructureRenameRedo(items: [(from: URL, to: URL)], actionName: String,
-                                       fileManager fm: FileManaging = FileManager.default) {
+                                       fileManager fm: FileManaging? = nil) {
+        let fm = fm ?? fileManager
         invalidateUndoableBanner()
         undoManager?.registerUndo(withTarget: self) { target in
             guard !target.undoReplayBlockedByLanding(actionName) else { return }
@@ -998,50 +1000,6 @@ extension FileSyncManager {
         var renameItems: [(from: URL, to: URL)] = []
         var moveItems: [(from: URL, to: URL, overwritten: URL?)] = []
         var createdURLs: [URL] = []
-    }
-
-    /// How many files sit anywhere beneath `path`; empty folders and OS noise don't count. The
-    /// removal step's "still empty": a drained folder holding only drained folders goes to the
-    /// Trash whole, so ``RestructureLedger/emptiedFolders(of:)`` can stay shallowest-only.
-    ///
-    /// nil when the walk couldn't see everything: an unopenable folder is unknown, never empty,
-    /// or the removal step would trash contents it never saw. Callers treat nil as "not empty".
-    nonisolated public static func visibleFileCount(atPath path: String,
-                                                    fm: FileManaging) -> Int? {
-        // Not `.skipsHiddenFiles`: it prunes hidden folders whole, so `Old/.git/…` would read
-        // "still empty" over a full repository. Hidden contents are content.
-        //
-        // Only OS noise is ignorable, not every dotted name. `.env`, `.gitignore` or an
-        // office lock file is real content; counted as empty, the folder would be trashed and its
-        // `create-dir` inverse would bring it back without them. The skipped names are
-        // `ItemIdentity.deepIdentityIgnoredNames`, as New Folder's undo uses; a directory among
-        // them (`.Trashes`) is skipped whole.
-        //
-        // A folder whose contents aren't on this Mac is asked for first, bounded. This runs in
-        // the file queue, and the enumerator would hang forever on a cloud-only folder whose app
-        // has stopped, wedging everything queued behind it. The root and every folder met are
-        // asked through `DatalessFolderReads` before the walk reads them (the enumerator descends
-        // on the next call); one that doesn't answer makes the count nil, so the folder is kept.
-        guard fm.waitForContentsBlocking(of: URL(fileURLWithPath: path)) else { return nil }
-        var sawError = false
-        guard let walker = fm.enumerator(at: URL(fileURLWithPath: path),
-                                         includingPropertiesForKeys: [.isDirectoryKey],
-                                         options: [],
-                                         errorHandler: { _, _ in sawError = true; return false })
-        else { return nil }
-        var files = 0
-        for case let url as URL in walker {
-            let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-            if ItemIdentity.deepIdentityIgnoredNames.contains(url.lastPathComponent) {
-                if isDir { walker.skipDescendants() }
-                continue
-            }
-            // `hasDirectoryPath` too: the enumerator's own word, since a test disk's folders answer
-            // no resource values.
-            if isDir || url.hasDirectoryPath, !fm.waitForContentsBlocking(of: url) { return nil }
-            if !isDir { files += 1 }
-        }
-        return sawError ? nil : files
     }
 
     /// One folder level's entry names: the listing the unlisted-file rule re-runs at the moment of
@@ -1142,8 +1100,10 @@ extension FileSyncManager {
         // The subtree half of "skipped whole": once a folder is vetoed, nothing moves out of any
         // folder beneath it, and nothing lands in it or beneath it, or the skip sentence's
         // "left untouched" would be false.
+        // `path == $0` first: these paths are relative to the provider root, and the root itself is
+        // `""`, which `isAtOrInside` (an empty root claims nothing) would never match.
         func vetoedAncestor(of path: String) -> String? {
-            vetoedSources.first { path == $0 || path.hasPrefix($0 + "/") }
+            vetoedSources.first { path == $0 || PathBoundary.isAtOrInside(path, $0) }
         }
         // A rename refused as drift refuses the merges headed into it too. Later actions name
         // the folder the rename would have made (`Form W2 → Form W-2`, then `Form-W2/*` into
@@ -1152,7 +1112,7 @@ extension FileSyncManager {
         // whose sentence is about a different refusal.
         var refusedRenameDestinations: Set<String> = []
         func refusedRename(covering path: String) -> String? {
-            refusedRenameDestinations.first { path == $0 || path.hasPrefix($0 + "/") }
+            refusedRenameDestinations.first { path == $0 || PathBoundary.isAtOrInside(path, $0) }
         }
         func refusedRenameSentence(_ item: String, _ covering: String) -> String {
             "\(item) was planned against \(covering)/ as the rename would have made it, and that "
@@ -1319,7 +1279,7 @@ extension FileSyncManager {
                 restoreParent(of: dst)
                 var destination = URL(fileURLWithPath: absolute(dst))
                 var performed = action
-                if fm.fileExists(atPath: destination.path) {
+                if FileSyncManager.entryExists(atPath: destination.path, fileManager: fm) {
                     // Keep both, never overwrite, and count it.
                     destination = FileSyncManager.generateUniqueURL(for: destination,
                                                                    fileManager: fm)
@@ -1425,7 +1385,7 @@ extension FileSyncManager {
                 }
                 do {
                     // To the Trash, never a hard delete, here and for an inverse's `create-dir`.
-                    try fm.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
+                    try Self.trashRetryingRefusal(URL(fileURLWithPath: path), fileManager: fm)
                     out.removedEmpty += 1
                     out.performed.append(action)
                 } catch {

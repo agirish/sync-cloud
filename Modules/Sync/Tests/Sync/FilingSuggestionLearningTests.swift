@@ -406,7 +406,7 @@ import Testing
         let folder = root.appendingPathComponent("TODO/Old Trip")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let m = Self.manager(root, folders: ["Immigration/Customs/USA/Shipments"])
-        let outcome = await m.applyPlan([(id: 0, change: .move(from: file.path, toFolder: shipments.path)),
+        let outcome = await m.applyAskClaudePlan([(id: 0, change: .move(from: file.path, toFolder: shipments.path)),
                                          (id: 1, change: .move(from: folder.path, toFolder: shipments.path))],
                                         actionName: "File", isHidden: { _ in false }, protected: [])
         #expect(outcome.doneCount == 2)

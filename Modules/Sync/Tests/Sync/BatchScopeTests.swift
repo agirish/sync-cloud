@@ -5,7 +5,7 @@ import Foundation
 /// Batch actions scope to the filtered set. Search narrows an Organize lens and the batch button
 /// counts what is left ("Trash all 3"), so the action must iterate that same set, never an
 /// unfiltered one: otherwise it trashes items the user couldn't see and didn't agree to.
-/// `applyRecommendedDuplicates` and `applyRecommendedFiling` take the scope as a required
+/// `applyRecommendedDuplicates` and `applyFilingBatch` take the scope as a required
 /// parameter; these tests pin that it is honoured.
 @Suite struct BatchScopeTests {
 
@@ -136,14 +136,14 @@ import Foundation
         let manager = FileSyncManager()
         await manager.findFilingSuggestions(folder: root.appendingPathComponent("Downloads"), providerRoot: root)
 
-        let eligible = manager.batchEligibleFilingSuggestions
+        let eligible = manager.filingSuggestions.filter(\.isMatched)
         try #require(eligible.count == 2, "both files should have a confident, name-derived home")
 
         // What a `toyota` search leaves on screen.
         let filtered = eligible.filter { $0.fileName.localizedCaseInsensitiveContains("toyota") }
         #expect(filtered.count == 1)
 
-        await manager.applyRecommendedFiling(filtered)
+        await manager.applyFilingBatch(filtered.map(FilingCardItem.single))
 
         // The searched-for file moved; the one the search hid did NOT.
         #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("Downloads/Toyota Policy.pdf").path))
@@ -164,7 +164,7 @@ import Foundation
         await manager.findFilingSuggestions(folder: root.appendingPathComponent("Downloads"), providerRoot: root)
         let before = manager.filingSuggestions.count
 
-        await manager.applyRecommendedFiling([])
+        await manager.applyFilingBatch([])
 
         #expect(FileManager.default.fileExists(atPath: source.path))
         #expect(manager.filingSuggestions.count == before)

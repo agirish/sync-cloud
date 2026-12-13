@@ -66,4 +66,32 @@ import Foundation
             for: URL(fileURLWithPath: "/dst/existing/child.txt"), fileManager: mockFM)
         #expect(mockFM.fileExists(atPath: "/dst/existing"))
     }
+
+    /// A dangling link is a taken name: `fileExists` follows it and says free, and a move onto it
+    /// then fails. Keep-both numbering and New Folder with Selection both step past it.
+    @Test func aDanglingLinkIsATakenName() {
+        let fm = MockFileManager()
+        fm.virtualDisk["/d/a.pdf"] = .file(1)
+        fm.danglingSymlinks = ["/d/a.pdf"]
+        #expect(FileSyncManager.generateUniqueURL(for: URL(fileURLWithPath: "/d/a.pdf"), fileManager: fm).path
+                == "/d/a 2.pdf")
+        #expect(FileSyncManager.entryExists(atPath: "/d/a.pdf", fileManager: fm))
+        fm.virtualDisk["/d/New Folder With Items"] = .file(1)
+        fm.danglingSymlinks.insert("/d/New Folder With Items")
+        #expect(FileSyncManager.newFolderWithSelectionName(in: "/d", fileManager: fm) == "New Folder With Items 2")
+    }
+
+    /// The planner's and Ask Claude's folder names follow the app's one rule, `validateItemName`;
+    /// Ask Claude adds only its own refusal of a hidden name.
+    @Test func folderNameRulesAreTheAppRule() {
+        let long = String(repeating: "é", count: 200)        // 400 UTF-16 units decomposed
+        for name in ["a/b", "..", long] {
+            #expect(!RestructurePlanner.isValidTargetName(name), "\(name.prefix(8)) passed the planner")
+            #expect(AskClaudePlan.folderNameProblem(name) != nil, "\(name.prefix(8)) passed Ask Claude")
+        }
+        #expect(AskClaudePlan.folderNameProblem("  ") == "A folder needs a name.")
+        #expect(AskClaudePlan.folderNameProblem(".hidden") == "A name starting with “.” would hide the folder.")
+        #expect(RestructurePlanner.isValidTargetName(".hidden"))
+        #expect(AskClaudePlan.folderNameProblem("2016 Taxes") == nil)
+    }
 }

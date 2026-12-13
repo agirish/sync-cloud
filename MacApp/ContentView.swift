@@ -2744,21 +2744,14 @@ struct ContentView: View {
                 }
             },
             onCancel: { pendingDestination = nil },
-            onCommitIntoNewFolder: pending.onCommitIntoNewFolder.map { makeAndFile in
-                { name, parent in
-                    let destination = (parent as NSString).appendingPathComponent(name)
-                    let recentsRoot = destinationRecentsRoot(for: destination, requestRoot: pending.request.providerRoot)
-                    makeAndFile(name, parent) {
-                        DestinationRecents.record(destination, providerRoot: recentsRoot)
-                    }
-                    pendingDestination = nil
+            onCommitIntoNewFolder: { name, parent in
+                let destination = (parent as NSString).appendingPathComponent(name)
+                let recentsRoot = destinationRecentsRoot(for: destination, requestRoot: pending.request.providerRoot)
+                pending.onCommitIntoNewFolder(name, parent) {
+                    DestinationRecents.record(destination, providerRoot: recentsRoot)
                 }
-            },
-            // A new folder the card made itself (no `onCommitIntoNewFolder`) is on disk whether or
-            // not the transfer after it goes ahead, so the pane showing its parent lists it now, as
-            // ⌘N's new file is listed. Not compared at once in Compare: the transfer refreshes and
-            // compares both panes itself, and a rescan now would only be superseded.
-            onFolderCreated: { rereadPanesAfterEditorWrite($0, writer: "The destination picker made", comparesInCompare: false) }
+                pendingDestination = nil
+            }
         )
         .contentSurface(hue: glassHue, tint: surfaceTint)
         // The level at face value, with a ground under the content — see `groundedGlassCard`, which

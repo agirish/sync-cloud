@@ -392,6 +392,14 @@ extension FileSyncManager {
         let logger = Logger.shared
         let actionable = rows.filter { $0.destinationDir != nil }
         guard !actionable.isEmpty else { return (0, 0) }
+        // The latch every filing batch holds (``isFilingBatchRunning``): a card's File N, File All
+        // or a move out of an archive running beside this run would race it for the same files.
+        guard !isFilingBatchRunning else {
+            banner = .refusal("Another filing is still running — try again when it finishes", log: .info)
+            return (0, 0)
+        }
+        isFilingBatchRunning = true
+        defer { isFilingBatchRunning = false }
 
         var moves: [MoveItemState] = []
         var records: [SyncHistoryRecord] = []
@@ -431,7 +439,7 @@ extension FileSyncManager {
                     }
                     try fm.createDirectory(at: destFolder, withIntermediateDirectories: true)
                     var dst = destFolder.appendingPathComponent(name)
-                    if fm.fileExists(atPath: dst.path) {
+                    if FileSyncManager.entryExists(atPath: dst.path, fileManager: fm) {
                         dst = FileSyncManager.generateUniqueURL(for: dst, fileManager: fm)   // keep both
                     }
                     let overwritten = try FileSyncManager.safeMoveItem(at: src, to: dst, fileManager: fm)
@@ -480,7 +488,7 @@ extension FileSyncManager {
                 // A vanished provider is something the user can fix (reconnect, preview again), so
                 // it is named rather than folded into the generic count.
                 let couldnt = failures > 0
-                    ? "Couldn’t file \(failures) file\(failures == 1 ? "" : "s")."
+                    ? "Couldn’t file \(CountedNoun.phrase(failures, "file"))."
                     : "Nothing was filed."
                 banner = rootUnavailable > 0
                     ? .warning(couldnt + " "
@@ -516,11 +524,11 @@ extension FileSyncManager {
             logger.info(line)
         }
         banner = failures > 0 || refusedChanged > 0
-            ? .warning("Filed \(n) file\(n == 1 ? "" : "s")."
+            ? .warning("Filed \(CountedNoun.phrase(n, "file"))."
                        + (failures > 0 ? " \(failures) couldn’t be filed." : "")
                        + (rootUnavailable > 0 ? " " + FileOperationError.destinationRootUnavailable.localizedDescription : "")
                        + changedNote, undoable: true, log: .warn).reporting(run: recordedRun)
-            : .success("Filed \(n) file\(n == 1 ? "" : "s")", undoable: true).reporting(run: recordedRun)
+            : .success("Filed \(CountedNoun.phrase(n, "file"))", undoable: true).reporting(run: recordedRun)
         return (n, failures)
     }
 }

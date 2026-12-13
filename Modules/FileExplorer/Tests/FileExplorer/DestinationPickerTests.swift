@@ -166,39 +166,6 @@ import Sync
         #expect(!DestinationPicker.picksNewFolder(highlighted: "/p/2026", suggestion: nil))
     }
 
-    /// A host that makes the folder and transfers as one step is handed the name and parent, and
-    /// the card makes nothing itself: a folder made here first would be left behind, empty and
-    /// past ⌘Z, by a transfer refused or declined after it. Without such a host the card makes
-    /// the folder and commits to it, as before.
-    @MainActor
-    @Test func aNewFolderIsLeftToAHostThatMakesItWithTheTransfer() {
-        var made: [String] = []
-        var committed: [String] = []
-        var handedToHost: [String] = []
-        let make: (String, String) -> String? = { name, parent in
-            made.append(name)
-            return (parent as NSString).appendingPathComponent(name)
-        }
-
-        DestinationPicker.commitIntoNewFolder(named: "2026", in: "/p", hostMakesIt: { name, parent in
-            handedToHost.append((parent as NSString).appendingPathComponent(name))
-        }, make: make, commit: { committed.append($0) })
-        #expect(handedToHost == ["/p/2026"])
-        #expect(made.isEmpty, "the card made the folder before the transfer's own checks")
-        #expect(committed.isEmpty)
-
-        DestinationPicker.commitIntoNewFolder(named: "2026", in: "/p", hostMakesIt: nil,
-                                              make: make, commit: { committed.append($0) })
-        #expect(made == ["2026"])
-        #expect(committed == ["/p/2026"])
-
-        made = []
-        committed = []
-        DestinationPicker.commitIntoNewFolder(named: "2026", in: "/p", hostMakesIt: nil,
-                                              make: { _, _ in nil }, commit: { committed.append($0) })
-        #expect(committed.isEmpty, "a folder the card couldn't make is no destination")
-    }
-
     /// New Folder's name already there is refused in the card, before a host that makes the folder
     /// with its transfer is called: that host would refuse after the card closed, or, the Lens,
     /// file into the folder already there. A folder, a file, a dangling link and (on a disk that
@@ -229,7 +196,7 @@ import Sync
         let body = try #require(source.range(of: "private func createFolderAndCommit()")
             .map { String(source[$0.upperBound...].prefix(900)) })
         let asked = try #require(body.range(of: "Self.takenNameRefusal("), "createFolderAndCommit no longer asks")
-        let handed = try #require(body.range(of: "commitIntoNewFolder(named:"))
+        let handed = try #require(body.range(of: "onCommitIntoNewFolder(name, newFolderParent)"))
         #expect(asked.lowerBound < handed.lowerBound, "the name is handed on before it is checked")
     }
 
@@ -253,11 +220,6 @@ import Sync
         FileManager.default.createFile(atPath: year, contents: Data())
         #expect(refusal() == "A file named “2026” is already there.")
         #expect(refusal(picksNew: false) == nil, "an existing pick is judged by the move rules alone")
-
-        // …and the folder that cannot be made, for that file, says why.
-        let made = DestinationPicker.makeFolder(named: "2026", in: dir.path, parentName: "Taxes")
-        guard case .failure(let failure) = made else { Issue.record("made a folder over a file"); return }
-        #expect(failure.text.hasPrefix("Couldn’t make “2026” in “Taxes”: "))
 
         try FileManager.default.removeItem(atPath: year)
         try FileManager.default.createDirectory(atPath: year, withIntermediateDirectories: false)

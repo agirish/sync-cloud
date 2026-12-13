@@ -522,12 +522,12 @@ public class FileActionHandler {
     }
 
     /// The name prompts' check for a new folder in `parent`: the app's rule for a name, then a name
-    /// already there. `fileExists` answers as the volume does, so where case doesn't count,
+    /// already there, a dangling link included. The volume answers, so where case doesn't count,
     /// "Taxes" is taken by "taxes" too.
     static func newFolderNameCheck(in parent: String, fileManager fm: FileManaging) -> (String) -> String? {
         { name in
             if let reason = FileSyncManager.validateItemName(name) { return reason }
-            return fm.fileExists(atPath: (parent as NSString).appendingPathComponent(name))
+            return FileSyncManager.itemNameIsTaken(name, in: parent, fileManager: fm)
                 ? "An item named “\(name)” already exists in this folder." : nil
         }
     }
@@ -542,7 +542,7 @@ public class FileActionHandler {
             if let reason = FileSyncManager.validateItemName(name) { return reason }
             if name == node.name { return nil }
             if !caseSensitiveVolume, name.lowercased() == node.name.lowercased() { return nil }
-            return fm.fileExists(atPath: (parent as NSString).appendingPathComponent(name))
+            return FileSyncManager.itemNameIsTaken(name, in: parent, fileManager: fm)
                 ? "An item named “\(name)” already exists in this folder." : nil
         }
     }
