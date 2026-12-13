@@ -14,10 +14,10 @@
 #    added lines, file paths, the commit's message, a tag's message, and the bytes of an added or
 #    changed binary file (for names of 5 or more characters, so a short one doesn't match noise).
 #    Why: the repository is public, and real names, an employer and an ID number came back after
-#    each scrub (docs/backports.md). Removed lines pass, so a scrub itself is never refused.
+#    each scrub. Removed lines pass, so a scrub itself is never refused.
 #    - A name counts as a whole word, case-insensitively, and also at a camelCase hump: it catches
 #      `Name`, `NAME`, `toName` and `nameKeys`, not `Surname` or `Names`.
-#    - The owner's own identifiers carry his name by design (docs/backports.md, "Not touched"):
+#    - The owner's own identifiers carry his name by design (moving them breaks his settings):
 #      `com.abhishekgirish`, `/Users/abhishek`, `-Users-abhishek-`, `github.com/agirish` and
 #      `repos/agirish` are taken out of a line before it is read.
 #    - A hit names the list's line number ("name #3"), never the name, so a refusal can't leak it

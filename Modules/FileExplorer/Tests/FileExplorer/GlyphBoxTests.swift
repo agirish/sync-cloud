@@ -20,7 +20,7 @@ import Design
     private var scales: [CGFloat] { FontSize.allCases.map(\.scale) }
 
     /// All ten slider stops from 90 to 135, which containment is asked over: the Editor capsule's
-    /// shedding boundary turns over at 130 (see `docs/backports.md`), not a preset, so a box failing
+    /// shedding boundary turns over at 130, not a preset, so a box failing
     /// only there would slip past the four presets.
     private var everySelectableScale: [CGFloat] {
         FontSize.selectablePercents.map { FontSize(percent: $0).scale }

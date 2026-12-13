@@ -6,7 +6,7 @@ import Testing
 /// overrides: `performFileSync` reads "an existing destination was replaced" from "a previous
 /// version reached the Trash", which feeds the summary's "recoverable from the Trash" line.
 ///
-/// Known and open (docs/backports.md): on a Trash-less volume (exFAT, most SMB) the replace still
+/// Known and open: on a Trash-less volume (exFAT, most SMB) the replace still
 /// happens but `trashed` is nil, so the CLI under-reports replacements where recovery matters.
 @Suite struct EnvironmentDefaultsTests {
 

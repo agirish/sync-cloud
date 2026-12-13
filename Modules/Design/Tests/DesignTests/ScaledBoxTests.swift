@@ -18,7 +18,7 @@ import Testing
     private var scales: [CGFloat] { FontSize.allCases.map(\.scale) }
 
     /// Every step the slider lands on, for the ink check: all ten stops from 90 to 135, not just
-    /// the four presets. A boundary can turn over between presets (`docs/backports.md` records one
+    /// the four presets. A boundary can turn over between presets (the Editor capsule's turns over
     /// at 130), which a four-row table would miss.
     private var everySelectableScale: [CGFloat] {
         FontSize.selectablePercents.map { FontSize(percent: $0).scale }

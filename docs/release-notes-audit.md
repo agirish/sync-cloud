@@ -5,21 +5,12 @@
 > **Read this during every release cut** — [`RELEASE.md`](../RELEASE.md) → **Cutting it**
 > step 1 requires it, and the audit is the step most easily skipped because nothing fails when it
 > is.
->
-> **This doc lives on `main` only**, unlike `docs/flaky-tests.md` and `docs/backports.md`, which are
-> carried on all four lines. A cut on a maintenance line has to read it from `main`. Carry it onto
-> the other lines if a maintenance release is ever cut again.
 
 **The notes are part of the release too** — v2.9 reached the point of being tagged with none, because
 nothing here said to write them. They live in two places:
 
-- `RELEASE_NOTES.md` — `main` is the superset. **The test is whether a section is addressed to that
-  line's reader, not whether the files match byte for byte**, so `cmp` is not the check and a section
-  `main` has that a maintenance line lacks is not a finding. Baseline (2026-08-17, all correct):
-  `v2.x` and `v3.x` are byte-identical and agree with `main` from `## v3.0` down; `main` adds `v4.0`
-  onward plus four bullets retrofitted into `## v3.1` (`27fa9c14`).
-- `docs/releases.html` — **`main` only.** Pages serves `docs/` from `main`. Add the new article ahead
-  of the last one.
+- `RELEASE_NOTES.md`, newest release first.
+- `docs/releases.html`. Pages serves `docs/` from `main`. Add the new article ahead of the last one.
 
 **The badge flips at the cut, not when the notes are written.** Pages goes live the moment the notes
 land, so an article carrying `latest` announces a release nobody can install — v4.2 shipped that way

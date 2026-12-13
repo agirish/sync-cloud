@@ -256,6 +256,7 @@ Steps 5–6 only clean the bundle this install produced. Everything below is deb
           awk -v s="$sha" '$2==s{print $1}'
       done
       echo candidate-tap-deferral
+      git for-each-ref --format='%(refname:short)' 'refs/heads/remote-v*.x-20261213'   # retired lines' tips
     )
     # Dry-run FIRST and read the list; only then drop the `echo`.
     git for-each-ref --format='%(refname:short)' refs/heads | while IFS= read -r b; do
@@ -266,20 +267,18 @@ Steps 5–6 only clean the bundle this install produced. Everything below is deb
     git gc                  # NOT --prune=now while other sessions are live (see below)
     ```
     `git gc --prune=now` immediately discards unreachable objects. That is fine when you are the only session, but with concurrent worktrees another session may have just written objects that are not referenced yet — a commit being built, a stash mid-write — and `--prune=now` can take them. Plain `git gc` keeps the default two-week grace period, which is the whole safety margin. Only reach for `--prune=now` when `git worktree list` shows nothing but the primary.
-    **`origin` holds six lines — `main`, `v6.x`, `v5.x`, `v4.x`, `v3.x`, `v2.x` — and scaffolding CAN reach it, so
-    check rather than assume.** This step has been wrong about the count twice now, in the same
-    direction each time: it once said origin had "only ever held `main`", and it then said three
-    while `v4.x` had existed since the v5 line opened. Read the count from CLAUDE.md's branch table,
-    which is the source of truth, rather than from this sentence — and add a line here in the same
-    commit that cuts the next maintenance line. It was also wrong about `roots`: a leftover branch
-    from the roots work sat there until 2026-08-27, and the only thing that surfaced it was
-    `git branch -d roots` refusing with *"not yet merged to `refs/remotes/origin/roots`"*. A sweep
-    told not to look found nothing for weeks.
+    **`origin` holds `main` only — and scaffolding CAN reach it, so check rather than assume.**
+    The maintenance lines `v2.x`–`v6.x` were retired on 2026-12-13 (CLAUDE.md §1, which is the
+    source of truth). This step was wrong about the count more than once, and wrong about `roots`:
+    a leftover branch from the roots work sat there until 2026-08-27, and the only thing that
+    surfaced it was `git branch -d roots` refusing with *"not yet merged to
+    `refs/remotes/origin/roots`"*. A sweep told not to look found nothing for weeks.
     ```bash
-    git ls-remote --heads origin | awk '{print $2}'   # expect refs/heads/{main,v2.x,v3.x,v4.x,v5.x,v6.x}, nothing else
+    git ls-remote --heads origin | awk '{print $2}'   # expect refs/heads/main, nothing else
     ```
-    Any branch beyond those is scaffolding per CLAUDE.md — with one exception that file names,
-    `candidate-tap-deferral`, which parks a falsified experiment a doc cites by SHA. Either way **a
+    Any other branch is scaffolding per CLAUDE.md — except the ones that file names:
+    `candidate-tap-deferral`, which parks a falsified experiment a doc cites by SHA, and the
+    retired lines' `remote-v*.x-20261213` tips. Either way **a
     remote delete is outward-facing: report it and ask, never sweep it.** Before asking, establish
     nothing unique dies:
     `git diff --name-status main <branch> | grep '^A'` prints nothing, and a local branch at the

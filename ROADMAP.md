@@ -11,7 +11,7 @@ unchanged, except that references between them now name a part instead of a file
 
 **How to cite.** Section numbers are per part and were carried over, not renumbered: write
 **v4 §7** or **v5 §5.2**, and cite Backlog items by name. Code comments write
-`ROADMAP v5 §5.2`. Commit messages, `docs/backports.md` and test fixtures written before the merge
+`ROADMAP v5 §5.2`. Commit messages and test fixtures written before the merge
 say `ROADMAP_V5 §5.2` or `ROADMAP_V5.md` — read either as **v5 §5.2** of this file; `ROADMAP_V4`
 likewise means the v4 part.
 

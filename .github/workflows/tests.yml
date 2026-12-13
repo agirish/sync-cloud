@@ -37,7 +37,7 @@ on:
     # Routine pushes to main are tested on GitHub's hosted runners (hosted-ci.yml). This Mac runs
     # the release tags, so cutting v6.2 is verified on the recording machine with its pinned
     # suites; a nightly run of main, so pixel sampling and the timing suites keep a verdict;
-    # and any run by hand. A maintenance line's push reads that line's own copy of this file.
+    # and any run by hand.
     tags: ['v*']
   schedule:
     - cron: '0 10 * * *'   # 03:00 Pacific

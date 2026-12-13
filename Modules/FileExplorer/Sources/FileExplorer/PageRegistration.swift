@@ -228,8 +228,7 @@ public enum PageRegistrationEstimator {
         // and the score collapses, though the angle is exact; about a third of vertical offsets
         // fall in such a band. Every such failure is a refusal, an honest unaligned comparison,
         // never a wrong alignment. A sub-pixel refinement would fix it but changes what `far` is
-        // measured against, the gate `docs/backports.md` says must not be weakened; do it with
-        // numbers in hand.
+        // measured against, a gate that must not be weakened; do it with numbers in hand.
         let far = surface
             .filter { abs($0.deg - best.deg) >= 0.75
                         || abs($0.dx - best.dx) >= 3 || abs($0.dy - best.dy) >= 3 }

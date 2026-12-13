@@ -8,11 +8,10 @@ bump.
 
 - Work in your own worktree. Touch the primary checkout `/Users/abhishek/Projects/SyncCloud` only
   to fast-forward `main` when landing.
-- Land on `main` only. No backporting.
+- Land on `main`, the only branch (§1).
 - Push to `main` without asking once the gates pass (`COMMIT.md` §4). Any older note saying to ask
   before pushing is superseded.
-- Never force-push. Never `git reset`, of any kind. No merge commits. Never merge one release line
-  into another.
+- Never force-push. Never `git reset`, of any kind. No merge commits.
 - Never run a command that discards uncommitted work (`COMMIT.md` §7).
 - One commit per change, unless a second clearly earns its place.
 - Refactors must be proven behaviour-preserving (§5).
@@ -22,29 +21,20 @@ bump.
 
 ## 1. Branches
 
-Six long-lived branches, and only six:
+`main` is the only long-lived branch:
 
-| Branch | Carries | Marker at tip | Breaking changes |
-|---|---|---|---|
-| `main` | the **v7 line** — where the next release is built | `7.3-dev` / `703` | **allowed** |
-| `v6.x` | maintenance for the shipped **6.x series** (cut at `v6.2`) | `6.3-dev` / `603` | **never** |
-| `v5.x` | maintenance for the shipped **5.x series** (cut at `v5.5`) | `5.6-dev` / `506` | **never** |
-| `v4.x` | maintenance for the shipped **4.x series** (cut at `v4.6`) | `4.7-dev` / `407` | **never** |
-| `v3.x` | maintenance for the shipped **3.x series** (cut at `v3.1`) | `3.2-dev` / `302` | **never** |
-| `v2.x` | maintenance for the shipped **2.x series** (cut at `v2.8`) | `2.10-dev` / `210` | **never** |
+| Branch | Carries | Marker at tip |
+|---|---|---|
+| `main` | the **v7 line** — where the next release is built | `7.3-dev` / `703` |
 
-- The markers must match each line's `project.yml` — check with the script in `RELEASE.md` §2.
-  Cutting a new maintenance line: `RELEASE.md` §5.
-- **No backporting**, and do not re-raise it per batch. Record what `main` carries that the
-  maintenance lines lack in [`docs/backports.md`](docs/backports.md), both "owed" and "checked, not
-  owed" — a record, not a to-do list. The row goes in the
-  change's own commit. For a marginal change (test-only, a `main`-only suite), skip the row and
-  mention the gap in your report.
-- Keep every line linear. If a pick between lines is ever authorised, use `git cherry-pick` and
-  verify it landed by content, not by `git branch -r --contains`.
-- `origin` holds exactly these six branches. Check it:
+- The marker must match `project.yml` — check with the script in `RELEASE.md` §2.
+- **There are no maintenance lines and no backporting.** `v2.x`–`v6.x` were retired on
+  2026-12-13; their last tips are kept as the local branches `remote-v2.x-20261213` …
+  `remote-v6.x-20261213`. Keep those, and do not re-raise backporting.
+- Keep `main` linear.
+- `origin` holds `main` only. Check it:
   ```sh
-  git ls-remote --heads origin | awk '{print $2}'   # expect refs/heads/{main,v2.x,v3.x,v4.x,v5.x,v6.x}
+  git ls-remote --heads origin | awk '{print $2}'   # expect refs/heads/main
   ```
 - Any other remote branch may be deleted — ask first, and only once both checks pass:
   `git diff --name-status main <branch> | grep '^A'` prints nothing, and its commits survive in a
@@ -92,7 +82,6 @@ will see:
 
 - cutting a release — tags, a GitHub release, a Pages `latest` badge ([`RELEASE.md`](RELEASE.md))
 - deleting a remote branch (§1)
-- pushing to a maintenance line
 - a force-push, if one ever seems truly needed (`COMMIT.md` §6)
 - a design call only he can make
 
@@ -106,7 +95,7 @@ For a mechanical choice with a clear default, pick it, say so in the report, and
   stdout, exit codes and resulting file trees against the new binary on a controlled fixture, and
   state the verification in the commit body.
 - **Read [`docs/flaky-tests.md`](docs/flaky-tests.md) before blaming a commit for a red suite.** Cite
-  a mechanism by its title, never its number — numbering differs per line.
+  a mechanism by its title, never its number.
 - **The self-hosted CI runner is this Mac**, for release tags, the nightly run and hand runs; pushes
   run on GitHub's hosted VMs (`hosted-ci.yml`), whose 3 vCPUs bring load flakes of their own. Check
   `uptime` before treating a self-hosted red as real. §7 keeps the load down.
@@ -142,9 +131,7 @@ test on GitHub (`hosted-ci.yml`), so the runner here takes only the nightly run,
 - **Queue every heavy command for a slot:** `scripts/build-slot xcodebuild …`,
   `scripts/build-slot swift test --package-path Modules/Sync …`. Commands wait for one of a
   machine-wide number of slots (default **3**), then run with their output and exit status
-  untouched. `xcodegen`, `git` and other non-build commands run directly. A worktree without the
-  script (a maintenance line) uses the primary checkout's copy,
-  `/Users/abhishek/Projects/SyncCloud/scripts/build-slot`.
+  untouched. `xcodegen`, `git` and other non-build commands run directly.
 - **Turns are shared by worktree.** A free slot goes to the worktree holding the fewest slots,
   then the one served least recently; within a worktree it is first come, first served. A queued
   landing gate holds up another session's single run by one command at most, not the whole gate.

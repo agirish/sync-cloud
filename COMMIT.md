@@ -90,10 +90,9 @@ All must hold before landing:
    Modules/FileExplorer`, which takes its own slot and about half the time. A shared gate that
    passed on the very tree you land counts (§8).
 4. **An app change is installed and seen running** (`CLAUDE.md` §6).
-5. **Any `docs/backports.md` row is inside the squash** (`CLAUDE.md` §1).
-6. **You have read what will land:** `git log --oneline origin/main..HEAD` and
+5. **You have read what will land:** `git log --oneline origin/main..HEAD` and
    `git diff --stat origin/main..HEAD`.
-7. **Every `maybe` on the gate board was answered** (§8): you sent that session an offer, or
+6. **Every `maybe` on the gate board was answered** (§8): you sent that session an offer, or
    answered theirs, or your report says why not.
 
 ## 5. Land and push
@@ -109,7 +108,7 @@ git -C /Users/abhishek/Projects/SyncCloud push origin <task>-themed:main &&
   both here and on `origin`.
 - The push runs `scripts/pre-push-guard` as git's pre-push hook. It refuses an empty commit, a merge
   commit, or a subject starting `WIP`, `checkpoint`, `fixup!`, `squash!` or `amend!`, bound for
-  `main` or a maintenance line. It also refuses, on any ref, a commit that adds a private name from
+  `main`. It also refuses, on any ref, a commit that adds a private name from
   `~/.config/synccloud/scrub-names.txt` (the repository is public), and refuses every push while
   that list is missing or empty. It reports "name #N", the list's line, never the name: replace it
   with an invented value. `scripts/pre-push-guard --scan [<rev>]` checks a whole tree. If it
@@ -185,7 +184,7 @@ run: `swift test` without `--filter`, `test-shards`, `xcodebuild test` without `
 or an install's `xcodebuild -configuration Release … build`) and has not announced,
 `scripts/gate-board-hook` adds a note to its context saying so, naming any announced gate it could
 share with and that session's address; announced, it names each new partner once.
-It never refuses a command, and stays quiet for narrow runs and maintenance lines.
+It never refuses a command, and stays quiet for narrow runs.
 
 **It pays when all of these hold** — `list` checks the first three and says `maybe`:
 
@@ -203,7 +202,6 @@ It never refuses a command, and stays quiet for narrow runs and maintenance line
   cost it time. It declined, rightly.
 - **when either side is still changing.** A change after the shared run starts voids it for that
   side.
-- **on a maintenance line.** Never.
 
 **Always opt-in.** A session may decline with no reason, and nobody waits longer than their own
 gate would take. The joining side may drop out at any point (the covering run slips in the queue,

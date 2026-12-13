@@ -11,7 +11,6 @@
 - **`.github/workflows/tests.yml`** runs on this Mac, the self-hosted runner, for every `v*`
   release tag (so cutting a release validates the exact commit on the recording machine), nightly
   at 03:00 Pacific, and by hand. It runs the machine-pinned suites the hosted runners skip.
-  Maintenance lines keep their own copy and still test every push here.
 
 The hosted VM is not this Mac: a 1024×768 screen at scale 1, three vCPUs, no printers, no working
 Vision text recognition, no iCloud Drive. Tests that depend on any of those carry a
@@ -56,7 +55,7 @@ it carries the measurements and the fix for each.
   `~/Library/Caches/SyncCloud-ci.noindex/main-<toolchain hash>/`, so a push
   run recompiles only what changed. Before this, `actions/checkout`'s
   `git clean -ffdx` took the in-workspace `.build` and `.dd` every run, and each
-  run compiled all seven packages cold (~5 min). Tags, maintenance lines and a
+  run compiled all seven packages cold (~5 min). Tags and a
   `workflow_dispatch` with `clean` still build cold in the job's temp directory,
   so a release's verdict never rests on an earlier build. A new toolchain gets a
   new directory and the old one is removed; `.noindex` keeps Spotlight out.
@@ -200,9 +199,8 @@ landings waits rather than evicting. Check a push with:
 gh run list --workflow hosted-ci.yml --commit <sha>
 ```
 
-What follows describes `tests.yml`'s branch groups, which `main` used until then and which the
-maintenance lines' own copies still use in their 2026-08-09 form (each push cancels the run in
-progress).
+What follows describes `tests.yml`'s branch groups, which `main` used until then (the retired
+maintenance lines kept them in their 2026-08-09 form, where each push cancels the run in progress).
 
 ### Before 2026-10-29: the running run finishes, then the newest push
 
