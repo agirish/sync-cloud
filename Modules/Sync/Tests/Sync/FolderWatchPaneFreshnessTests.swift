@@ -124,6 +124,38 @@ import Testing
         }
     }
 
+    /// A change inside a folder carrying the hidden flag (`~/Library`, `/private`) is hidden news, as
+    /// a `.DS_Store` is: it leaves a hidden-files-off pane unmarked, and shows once hidden items do.
+    /// The control is a visible change on a twin manager at the same id. Mutation: dropping the
+    /// flagged-path term from the watcher's hidden rule marks the pane.
+    @MainActor
+    @Test func aChangeInsideAFlaggedFolderIsHiddenNews() async throws {
+        let f = try Self.makeFixture()
+        defer { f.remove() }
+        try FileManager.default.createDirectory(atPath: f.left + "/Library/Caches", withIntermediateDirectories: true)
+        try #require(lchflags(f.left + "/Library", UInt32(UF_HIDDEN)) == 0)
+        func change(_ m: FileSyncManager, _ path: String) throws {
+            let mark = try #require(m.leftWatch.readMark)
+            m.absorbFolderChanges(FolderWatchBatch(events: [
+                FolderWatchEvent(id: mark + 1, root: f.left, path: path, realPath: path, change: [.modified], isOwn: false)]))
+        }
+
+        let control = await Self.watchingManager(f)
+        await Self.settle(control)
+        try change(control, f.left + "/Finance/x.txt")
+        #expect(control.leftChangedOnDisk, "the control (a visible change) did not mark — the case below proves nothing")
+        control.disableFolderWatching()
+
+        let m = await Self.watchingManager(f)
+        defer { m.disableFolderWatching() }
+        await Self.settle(m)
+        #expect(!m.leftTree.contains { $0.name == "Library" }, "the flagged folder is listed — the scan never read its flag")
+        try change(m, f.left + "/Library/Caches/blob")
+        #expect(!m.leftChangedOnDisk, "a change inside a hidden-flagged folder marked a pane that hides it")
+        m.showHiddenFiles = true
+        #expect(m.leftChangedOnDisk, "showing hidden items revealed a changed flagged folder with no warning")
+    }
+
     /// Order is by FSEvents id, not arrival: a change older than the walk is no news to it however
     /// late it is delivered, and a newer one is. Driven through `absorbFolderChanges` with ids
     /// either side of the left pane's read mark.

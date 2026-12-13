@@ -1566,6 +1566,13 @@ public class FileSyncManager: ObservableObject {
     /// What each pane's type filter pass learned, or `nil` while that pane has no filter.
     @Published public internal(set) var leftTypeFilterFacts: PaneTypeFilterFacts?
     @Published public internal(set) var rightTypeFilterFacts: PaneTypeFilterFacts?
+    /// Each pane's folders carrying the hidden flag, relative to its root, as the last filter pass
+    /// found them (``flaggedHiddenPaths(in:under:)``). The folder watcher's hidden rule reads them,
+    /// so a change in `~/Library` is hidden news while `~/Library` is hidden. Empty while hidden
+    /// items are shown.
+    var leftFlaggedHiddenPaths: Set<String> = []
+    /// Right-pane counterpart of `leftFlaggedHiddenPaths`.
+    var rightFlaggedHiddenPaths: Set<String> = []
     /// Each pane's tree after Hidden and before its type filter: the whole folder, for the census,
     /// the Trash prompt's hidden count, Ask Claude, and telling a filtered-out row from a missing one.
     public internal(set) var leftTreeBeforeTypeFilter: [FileNode] = []
@@ -3174,6 +3181,10 @@ public class FileSyncManager: ObservableObject {
         /// tree when it has no type filter.
         var leftTreeBeforeTypeFilter: [FileNode] = []
         var rightTreeBeforeTypeFilter: [FileNode] = []
+        /// Each pane's flagged-hidden paths (``flaggedHiddenPaths(in:under:)``); empty while hidden
+        /// items are shown, when nothing needs them.
+        var leftFlaggedHiddenPaths: Set<String> = []
+        var rightFlaggedHiddenPaths: Set<String> = []
         /// `nil` for a pane with no type filter.
         var leftTypeFilterFacts: PaneTypeFilterFacts? = nil
         var rightTypeFilterFacts: PaneTypeFilterFacts? = nil
@@ -3288,6 +3299,8 @@ public class FileSyncManager: ObservableObject {
         if self.rightItemCount != state.rightItemCount { self.rightItemCount = state.rightItemCount }
         self.leftTreeBeforeTypeFilter = state.leftTreeBeforeTypeFilter
         self.rightTreeBeforeTypeFilter = state.rightTreeBeforeTypeFilter
+        self.leftFlaggedHiddenPaths = state.leftFlaggedHiddenPaths
+        self.rightFlaggedHiddenPaths = state.rightFlaggedHiddenPaths
         if self.leftTypeFilterFacts != state.leftTypeFilterFacts { self.leftTypeFilterFacts = state.leftTypeFilterFacts }
         if self.rightTypeFilterFacts != state.rightTypeFilterFacts { self.rightTypeFilterFacts = state.rightTypeFilterFacts }
         // The rows' deep compare is trusted on the same terms as the trees': only while nothing
@@ -3340,11 +3353,14 @@ public class FileSyncManager: ObservableObject {
         let leftTree = leftTyped?.tree ?? leftBeforeType
         let rightTree = rightTyped?.tree ?? rightBeforeType
 
+        // Hidden items shown, nothing needs the flagged paths: the walk is skipped.
+        let leftFlagged = showHidden ? [] : flaggedHiddenPaths(in: rawLeftTree)
+        let rightFlagged = showHidden ? [] : flaggedHiddenPaths(in: rawRightTree)
         var filteredDifferences = rawDifferences
         if !showHidden {
             // A difference carries paths, not flags, so a flagged folder is found in the trees the
             // panes list: otherwise `/usr` would leave the pane yet stay in the differences.
-            let flagged = flaggedHiddenPaths(in: rawLeftTree).union(flaggedHiddenPaths(in: rawRightTree))
+            let flagged = leftFlagged.union(rightFlagged)
             filteredDifferences = filteredDifferences.filter {
                 !isHiddenPath($0.relativePath) && !isUnderFlaggedPath($0.relativePath, flagged: flagged)
             }
@@ -3398,6 +3414,8 @@ public class FileSyncManager: ObservableObject {
             differences: filteredDifferences,
             leftTreeBeforeTypeFilter: leftBeforeType,
             rightTreeBeforeTypeFilter: rightBeforeType,
+            leftFlaggedHiddenPaths: leftFlagged,
+            rightFlaggedHiddenPaths: rightFlagged,
             leftTypeFilterFacts: leftTyped?.facts,
             rightTypeFilterFacts: rightTyped?.facts
         )

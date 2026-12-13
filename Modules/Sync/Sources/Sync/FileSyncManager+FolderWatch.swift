@@ -176,7 +176,8 @@ extension FileSyncManager {
     /// (`prepareReread(afterWritingAt:)`), and autosave would keep its pane forever "changed".
     ///
     /// Hidden items count only when the pane shows them, since Finder rewrites `.DS_Store` whenever
-    /// a window opens a folder. They are kept apart (`hiddenChangeMark`), not dropped, so showing
+    /// a window opens a folder. Hidden is the pane's rule: a leading dot, or a folder carrying the
+    /// hidden flag (`~/Library`, `/private`), whose churn would otherwise keep a pane "changed". They are kept apart (`hiddenChangeMark`), not dropped, so showing
     /// hidden items later shows the warning. Cached walks hold hidden items, so they drop either
     /// way.
     func absorbFolderChanges(_ batch: FolderWatchBatch) {
@@ -192,6 +193,10 @@ extension FileSyncManager {
             guard let focus = (isLeft ? leftWatch : rightWatch).focus else { return nil }
             return (isLeft, focus, Self.listedRoots(of: focus, links: links,
                                                     linkTargets: isLeft ? leftTreeLinkTargets : rightTreeLinkTargets))
+        }
+        let flagged = (left: leftFlaggedHiddenPaths, right: rightFlaggedHiddenPaths)
+        func isHidden(_ tail: String, _ isLeft: Bool) -> Bool {
+            Self.isHiddenPath(tail) || Self.isUnderFlaggedPath(tail, flagged: isLeft ? flagged.left : flagged.right)
         }
         func bump(_ isLeft: Bool, to id: UInt64, hidden: Bool) {
             switch (isLeft, hidden) {
@@ -216,7 +221,7 @@ extension FileSyncManager {
             for pane in panes {
                 guard let tail = Self.tail(of: event.path, in: pane.listed)
                         ?? Self.tail(of: event.realPath, in: pane.listed) else { continue }
-                bump(pane.isLeft, to: event.id, hidden: Self.isHiddenPath(tail))
+                bump(pane.isLeft, to: event.id, hidden: isHidden(tail, pane.isLeft))
             }
             // A folder that went takes the walks below it along; no event of theirs will say so.
             let folderWent = event.change.contains(.isDirectory)
@@ -227,7 +232,7 @@ extension FileSyncManager {
             for pane in panes {
                 if let tail = Self.tail(of: rescan.path, in: pane.listed) {
                     // A rescan of a hidden folder (`.git`) is hidden news, like any change there.
-                    bump(pane.isLeft, to: rescan.id, hidden: Self.isHiddenPath(tail))
+                    bump(pane.isLeft, to: rescan.id, hidden: isHidden(tail, pane.isLeft))
                 } else if PathBoundary.lexicalRelativize(pane.focus, under: rescan.path) != nil {
                     bump(pane.isLeft, to: rescan.id, hidden: false)
                 }
