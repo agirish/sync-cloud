@@ -15,6 +15,9 @@ final class AskClaudeColumnView: NSView, NSUserInterfaceValidations {
         didSet {
             guard isPaused != oldValue else { return }
             alphaValue = isPaused ? 0.5 : 1
+            // VoiceOver and Voice Control stop at it too, as the pointer does: a card's Apply or
+            // Settings link is not pressed behind the Vault, Settings or a sheet.
+            NSAccessibility.post(element: self, notification: .layoutChanged)
             // The keyboard never stays in a column that is paused, and a question being spoken stops.
             if isPaused {
                 onGone()
@@ -24,6 +27,7 @@ final class AskClaudeColumnView: NSView, NSUserInterfaceValidations {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { isPaused ? nil : super.hitTest(point) }
+    override func accessibilityChildren() -> [Any]? { isPaused ? [] : super.accessibilityChildren() }
 
     // MARK: Hosting
 

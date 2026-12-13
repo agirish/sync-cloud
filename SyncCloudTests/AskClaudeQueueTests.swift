@@ -78,6 +78,30 @@ import Testing
         chat.stop()
     }
 
+    /// The Vault (or Settings, Help, a pick) opened while Claude answered: the waiting question
+    /// holds behind it, where every tool it needed would be refused, and goes once the window
+    /// lets it (the window calls `sendQueuedNow` as the column unpauses).
+    @Test func aQuestionWaitsWhileTheWindowHoldsIt() async {
+        let gate = Gate()
+        let (chat, sent) = chat(ScratchDefaults("AskClaudeQueueTests"), gate: gate)
+        let held = Box(true)
+        chat.holdsQueued = { held.value }
+        chat.ask("one", screen: screen, tools: NoTools())
+        chat.queue("show me Taxes/2024", spoken: false)
+        gate.open = true
+        await waitUntilIdle(chat)
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(sent.value.isEmpty, "sent behind the Vault")
+        #expect(chat.queued?.text == "show me Taxes/2024")
+        chat.sendQueuedNow()
+        #expect(sent.value.isEmpty, "a Send while held went anyway")
+        held.value = false
+        chat.sendQueuedNow()
+        #expect(sent.value.map(\.text) == ["show me Taxes/2024"])
+        #expect(chat.queued == nil)
+        chat.stop()
+    }
+
     /// A problem keeps it too: with no key, the same problem would meet it.
     @Test func aProblemKeepsItUnsent() async {
         let (chat, sent) = chat(ScratchDefaults("AskClaudeQueueTests"), gate: Gate(), key: nil)

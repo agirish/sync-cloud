@@ -2164,6 +2164,27 @@ private final class ModelTransport: AskClaudeTransport, @unchecked Sendable {
         #expect(relaunched.startsOverAtNextQuestion)
     }
 
+    /// What a file said that never went to Claude stays off the disk (decision SY): the saved chat
+    /// holds no passage, answer or whole text waiting for a click, the shared answer stays, and the
+    /// card comes back with its buttons off, since it has nothing left to share.
+    @Test func aSavedChatKeepsNothingOfAFileThatWasNotShared() async throws {
+        let d = defaults()
+        let store = FileManager.default.temporaryDirectory.appendingPathComponent("AskClaudeUnsharedOnDisk-\(UUID().uuidString)/chat.json")
+        defer { try? FileManager.default.removeItem(at: store.deletingLastPathComponent()) }
+        let chat = makeChat(ToolThenTextTransport(), defaults: d, storeURL: store)
+        await ask(chat, "what were my results?", tools: HoldsAnAnswer())
+        let offer = try #require(chat.items.first { if case .offer = $0.kind { true } else { false } }?.id)
+        var saved = try String(contentsOf: store, encoding: .utf8)
+        #expect(!saved.contains("Cholesterol") && !saved.contains("LDL 120") && !saved.contains("Iron 90"))
+        #expect(chat.takeOffer(offer, .answer) != nil, "in the panel the card still shares")
+        chat.ask("ok", screen: screen, tools: NoTools()); await waitUntilIdle(chat)
+        saved = try String(contentsOf: store, encoding: .utf8)
+        #expect(saved.contains("Cholesterol is 182."), "the answer went, so it stays")
+        #expect(!saved.contains("LDL 120") && !saved.contains("Iron 90"))
+        let relaunched = makeChat(ToolThenTextTransport(), defaults: d, storeURL: store)
+        #expect(relaunched.cardIsExpired(offer))
+    }
+
     /// A setting's later line replaces its own earlier one, never another source's.
     @Test func aSettingsLineReplacesOnlyItsOwn() {
         let d = defaults()

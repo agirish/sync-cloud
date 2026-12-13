@@ -16990,3 +16990,10 @@ Mac's share sheet for the selection.
 
 2026-12-12. Regroups the v7.3 row menu (RD71–RD75 items) and drops its Refresh; no maintenance line
 has Open With, Duplicate, Compress or Share, so there is nothing to carry.
+
+## Ask Claude and the Vault: masked log names, no unshared text on disk, nothing behind the Vault — main only, not owed
+
+2026-12-13 (Ask Claude × Vault review; decision SY). Ask Claude's log masks numbers in names from
+the Vault's folders, a saved chat keeps nothing a card didn't share, a waiting question, Apply, a
+preview and VoiceOver hold while the Vault is open, and Refresh follows a document Discover More
+found again. No maintenance line has Ask Claude or the Vault.

@@ -672,8 +672,11 @@ public final class AskClaudeEngine {
                 }
                 // One line per tool call: what it did, or why not, and whether it moved their view.
                 // `logStep` where the panel's words include the question's own (a search's terms).
-                Logger.shared.info("Ask Claude tool \(call.name): \(outcome.logStep ?? outcome.step)" + (outcome.isError ? " (refused)" : "")
-                    + (outcome.movedView.map { " · \($0)" } ?? ""))
+                // A file in a folder the Vault reads is named masked (``AskClaudeLogMask``).
+                Logger.shared.info("Ask Claude tool \(call.name): "
+                    + AskClaudeLogMask.line((outcome.logStep ?? outcome.step) + (outcome.isError ? " (refused)" : "")
+                                            + (outcome.movedView.map { " · \($0)" } ?? ""),
+                                            naming: call.namedPaths(handles), in: defaults))
                 emit(.step(outcome.step, isError: outcome.isError))
                 if let moved = outcome.movedView { emit(.movedView(moved)) }
                 if let passage = outcome.passage { emit(.offer(passage)) }

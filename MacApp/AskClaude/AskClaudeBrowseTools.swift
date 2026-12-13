@@ -934,14 +934,13 @@ final class AskClaudeBrowseTools: AskClaudeToolRunning {
     /// Reveals a file named in an answer: its folder in the pane, the file selected.
     func reveal(path: String) async {
         var ctx = context()
-        let name = (path as NSString).lastPathComponent
         guard !ctx.isHidden(path) else { return }
         if let busy = ctx.busyReason {
-            Logger.shared.info("Ask Claude didn’t reveal \(name): \(busy)")
+            Logger.shared.info("Ask Claude didn’t reveal \(AskClaudeLogMask.name(path)): \(busy)")
             return
         }
         guard Self.relativeIfInside(path, root: ctx.root) != nil || Self.closestSource(containing: path, in: ctx.sources) != nil else {
-            Logger.shared.info("Ask Claude didn’t reveal \(name): it is in no source SyncCloud shows")
+            Logger.shared.info("Ask Claude didn’t reveal \(AskClaudeLogMask.name(path)): it is in no source SyncCloud shows")
             return
         }
         if !ctx.inBrowse {
@@ -950,7 +949,8 @@ final class AskClaudeBrowseTools: AskClaudeToolRunning {
             ctx = context()
         }
         if case .failure(let failure) = await show(path, ctx) {
-            Logger.shared.info("Ask Claude didn’t reveal \(name): \(failure.outcome.step)")
+            Logger.shared.info("Ask Claude didn’t reveal \(AskClaudeLogMask.name(path)): "
+                               + AskClaudeLogMask.line(failure.outcome.step, naming: [path]))
         }
     }
 
@@ -966,7 +966,7 @@ final class AskClaudeBrowseTools: AskClaudeToolRunning {
         // the one on screen: that source is switched to, never a same-named folder in this one.
         guard let relative = Self.relativeIfInside(parent, root: ctx.root) else {
             guard let source = Self.closestSource(containing: parent, in: ctx.sources) else {
-                Logger.shared.info("Ask Claude couldn’t show \((path as NSString).lastPathComponent): it is in no source SyncCloud shows")
+                Logger.shared.info("Ask Claude couldn’t show \(AskClaudeLogMask.name(path)): it is in no source SyncCloud shows")
                 return .failure(.init(AskClaudeToolOutcome(result: "That item isn’t in any source SyncCloud shows.", isError: true,
                                                            step: "Couldn’t show it: not in a source")))
             }
@@ -974,6 +974,7 @@ final class AskClaudeBrowseTools: AskClaudeToolRunning {
             for _ in 0..<60 {
                 let now = context()
                 if now.sourceID == source.id, (now.items(parent) ?? []).contains(where: { AskClaudePaths.same($0.id, path) }) {
+                    if let refusal = Self.busyAfterWait(now) { return .failure(refusal) }
                     now.select([(now.items(parent) ?? []).first(where: { AskClaudePaths.same($0.id, path) })?.id ?? path])
                     return .success("Moved you to \(source.name)")
                 }
@@ -996,8 +997,17 @@ final class AskClaudeBrowseTools: AskClaudeToolRunning {
             return .failure(.init(AskClaudeToolOutcome(result: "The pane didn’t reach \(relative.isEmpty ? "the top level" : relative) in time to select it.",
                                                        isError: true, step: "Couldn’t select it yet", movedView: moved)))
         }
+        if let refusal = Self.busyAfterWait(now, movedView: moved) { return .failure(refusal) }
         now.select([(now.items(parent) ?? []).first(where: { AskClaudePaths.same($0.id, path) })?.id ?? path])
         return .success(moved)
+    }
+
+    /// The window as it is after a wait for the pane: the Vault, Settings or a sheet may have
+    /// opened in those seconds, and nothing is selected or previewed beneath one.
+    private static func busyAfterWait(_ now: Context, movedView: String? = nil) -> ShowFailure? {
+        guard let busy = now.busyReason else { return nil }
+        return .init(AskClaudeToolOutcome(result: "Can’t select it right now: \(busy).", isError: true,
+                                          step: "Didn’t select it: \(busy)", movedView: movedView))
     }
 
     struct ShowFailure: Error {
@@ -1042,6 +1052,11 @@ final class AskClaudeBrowseTools: AskClaudeToolRunning {
         if call.string("in")?.lowercased() == "preview" {
             var moved: String?
             if case .success(let note) = await show(path, ctx) { moved = note }
+            // Read again after the reveal's wait: no preview opens over the Vault or a sheet.
+            if let busy = context().busyReason {
+                return AskClaudeToolOutcome(result: "Can’t open it right now: \(busy).", isError: true,
+                                            step: "Didn’t open: \(busy)", movedView: moved)
+            }
             ctx.preview(URL(fileURLWithPath: path))
             return AskClaudeToolOutcome(result: "Showing a Quick Look preview of \(node.name).", step: "Previewed \(node.name)", movedView: moved)
         }

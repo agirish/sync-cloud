@@ -87,9 +87,12 @@ private struct ColumnProbeView: View {
         dock.isSuspended = true
         #expect(column.isPaused && column.alphaValue == 0.5)
         #expect(column.hitTest(NSPoint(x: 10, y: 10)) == nil)
+        // VoiceOver stops at it too: no card's Apply is pressed behind the Vault.
+        #expect(column.accessibilityChildren()?.isEmpty == true)
         #expect(hosts(in: column) == 1, "a busy window leaves the column in place")
         dock.isSuspended = false
         #expect(!column.isPaused && column.alphaValue == 1)
+        #expect(column.accessibilityChildren()?.isEmpty == false, "unpaused, VoiceOver reaches it again")
         #expect(probe.states.count == 1 && probe.appeared == probe.disappeared + 1)
         dock.hide()
     }

@@ -465,3 +465,82 @@ public struct AskClaudeDownload: Codable, Equatable, Sendable {
         "\(fileName) is only in \(sourceName)" + (size.map { " (\(ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file)))" } ?? "") + "."
     }
 }
+
+/// Ask Claude's log lines for files in the folders the Vault reads (decision SY, 2026-12-13): a
+/// scan is named after what is on it ("Passport A38291647.pdf"), so any number in such a name is
+/// hidden whole, as the Vault's own lines hide it (``VaultMask``). Claude still sees those folders
+/// as the Never show Claude list leaves them; this is the log alone.
+public enum AskClaudeLogMask {
+
+    /// `path`'s name for a log line: masked when it is in a folder the Vault reads.
+    public static func name(_ path: String, in defaults: UserDefaults = .standard) -> String {
+        let name = (path as NSString).lastPathComponent
+        return isVaultRead([path], folders: VaultReadFolders.folders(in: defaults)) ? VaultMask.fileName(name, keep: 0) : name
+    }
+
+    /// `path` whole for a log line, each folder's name and its own masked as `name` masks one.
+    public static func path(_ path: String, in defaults: UserDefaults = .standard) -> String {
+        isVaultRead([path], folders: VaultReadFolders.folders(in: defaults)) ? VaultMask.folder(path, keep: 0) : path
+    }
+
+    /// A line that may name any of `paths` (a tool's step, which names its file but not where it
+    /// is): every number in it masked when one of them is in a folder the Vault reads.
+    public static func line(_ line: String, naming paths: [String], in defaults: UserDefaults = .standard) -> String {
+        isVaultRead(paths, folders: VaultReadFolders.folders(in: defaults)) ? VaultMask.text(line, keep: 0) : line
+    }
+
+    /// Whether any of `paths` is a folder the Vault reads or inside one, by either spelling of a
+    /// linked folder and ignoring case, as the hidden-folder check counts it: masking more than
+    /// asked is the safe side.
+    static func isVaultRead(_ paths: [String], folders: [String]) -> Bool {
+        guard !folders.isEmpty, !paths.isEmpty else { return false }
+        let matcher = AskClaudePrivacy.Matcher(folders)
+        return paths.contains { matcher.isHidden($0) }
+    }
+}
+
+extension AskClaudeToolCall {
+    /// The files this call names by handle, as paths: what its log line can name.
+    public func namedPaths(_ handles: AskClaudeHandles) -> [String] {
+        ([string("handle")] + (strings("handles") ?? []).map(Optional.some)).compactMap { $0.flatMap(handles.path(for:)) }
+    }
+}
+
+extension AskClaudePassage {
+    /// The passage as a saved chat keeps it (decision SY, 2026-12-13): only what went to Claude.
+    /// A passage, an answer or a whole text still waiting for a click is read again from the file
+    /// should they want it; written to the chat's file, a scan's number would sit there in plain
+    /// text though they never shared it. Nil when everything in it went.
+    public func keptForDisk(textSent: Bool, answerSent: Bool, wholeSent: Bool) -> AskClaudePassage? {
+        let dropsText = !textSent && !text.isEmpty
+        let dropsAnswer = !answerSent && answer != nil
+        let dropsWhole = !wholeSent && whole != nil
+        guard dropsText || dropsAnswer || dropsWhole else { return nil }
+        var kept = AskClaudePassage(fileName: fileName, whereInFile: whereInFile, text: dropsText ? "" : text, path: path,
+                                    answer: dropsAnswer ? nil : answer, asked: asked,
+                                    whole: dropsWhole ? nil : whole, wholeWhere: wholeWhere, wholeIsAll: wholeIsAll,
+                                    autoShared: autoShared)
+        kept.answerSent = answerSent
+        kept.wholeSent = wholeSent
+        return kept
+    }
+}
+
+extension AskClaudeReadGroup {
+    /// The group as a saved chat keeps it: each file without what has not gone to Claude, an
+    /// unticked file's as much as any (``AskClaudePassage/keptForDisk(textSent:answerSent:wholeSent:)``).
+    /// Nil when everything in it went.
+    public func keptForDisk() -> AskClaudeReadGroup? {
+        let out = Set(unticked ?? [])
+        var changed = false
+        var kept = self
+        kept.files = files.enumerated().map { index, file in
+            let ticked = !out.contains(index)
+            guard let stripped = file.keptForDisk(textSent: ticked && textSent == true, answerSent: ticked && answersSent == true,
+                                                  wholeSent: ticked && wholeSent == true) else { return file }
+            changed = true
+            return stripped
+        }
+        return changed ? kept : nil
+    }
+}

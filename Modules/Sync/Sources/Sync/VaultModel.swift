@@ -1090,7 +1090,10 @@ public final class VaultModel: ObservableObject {
         guard let row = rows.first(where: { $0.id == id }) else { return }
         let chosen = path == row.appSource ? nil : path
         if let chosen, !row.sourceChoices.contains(chosen) { return }
-        guard chosen != row.chosenSource, choose(.source(chosen), for: id) else { return }
+        // Against the choice as kept, not as the row shows it: a chosen copy moved since shows
+        // as no choice, and Let the Vault Choose still lets it go.
+        let kept = entries.first { $0.id == id }?.chosenSource ?? finds.first { $0.id == id }?.chosenSource
+        guard chosen != kept, choose(.source(chosen), for: id) else { return }
         rowsRevision &+= 1
         showEvenIfFiltered(id)
     }
@@ -1801,8 +1804,19 @@ public final class VaultModel: ObservableObject {
             return (cached.own, cached.others)
         }
         var own = staleSources, all = Set<String>()
+        // A document moved or renamed (by Browse, Finder or Ask Claude) and found again by
+        // Discover More: the row reads it from where it is now, and so does Refresh. The path
+        // it was saved from, or a copy chosen there, would only be "not found" at every Refresh.
+        let shown = missingDocuments.isEmpty ? [:]
+            : Dictionary(rows.map { ($0.id, $0.facts?.primary?.path) }, uniquingKeysWith: { first, _ in first })
         for entry in entries {
-            if let path = Self.ownDocument(of: entry) { own.insert(path) }
+            if let path = Self.ownDocument(of: entry) {
+                if missingDocuments.contains(path), let found = shown[entry.id] ?? nil, !missingDocuments.contains(found) {
+                    own.insert(found)
+                } else {
+                    own.insert(path)
+                }
+            }
             for source in entry.facts?.sources ?? [] { all.insert(source.path) }
         }
         for find in finds {

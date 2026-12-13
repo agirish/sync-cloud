@@ -130,7 +130,7 @@ enum AskClaudeReading {
     /// lane until it ends. A question stopped while it waits lets go the same way, at once.
     nonisolated static func extract(_ path: String, within limit: Duration = extractTimeout) async -> [String]? {
         await bounded(limit, work: { await extractNow(path) }) { stopped in
-            if !stopped { Logger.shared.warning("Ask Claude: reading \((path as NSString).lastPathComponent) took over \(limit) and was left to finish") }
+            if !stopped { Logger.shared.warning("Ask Claude: reading \(AskClaudeLogMask.name(path)) took over \(limit) and was left to finish") }
             return nil
         }
     }
@@ -173,7 +173,7 @@ enum AskClaudeReading {
         guard isPaged(path) else { return await extract(path).map { Read(pages: $0, pageCount: $0.count) } }
         let url = URL(fileURLWithPath: path)
         let layer = await bounded(layerLimit, work: { await textLayer(url) }) { stopped in
-            if !stopped { Logger.shared.warning("Ask Claude: reading \(url.lastPathComponent) took over \(layerLimit) and was left to finish") }
+            if !stopped { Logger.shared.warning("Ask Claude: reading \(AskClaudeLogMask.name(url.path)) took over \(layerLimit) and was left to finish") }
             return nil
         }
         guard let layer else { return nil }
@@ -204,7 +204,7 @@ enum AskClaudeReading {
                 return true
             }) { stopped in
                 progress.stop()
-                if !stopped { Logger.shared.warning("Ask Claude: OCR of \(url.lastPathComponent) took over \(limit); using the pages it read") }
+                if !stopped { Logger.shared.warning("Ask Claude: OCR of \(AskClaudeLogMask.name(url.path)) took over \(limit); using the pages it read") }
                 return false
             } ?? false
             // A stopped question wants nothing back, and the pages it didn't read aren't late.

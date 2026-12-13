@@ -152,6 +152,11 @@ extension ContentView {
         if askClaudeChat.draftStarted == nil {
             askClaudeChat.draftStarted = { askClaudePrewarmOnDevice() }
         }
+        // A waiting question holds while the column is paused, and goes when it unpauses
+        // (`AskClaudeHost.onUnpaused`): sent behind the Vault, every tool it needed is refused.
+        if askClaudeChat.holdsQueued == nil {
+            askClaudeChat.holdsQueued = { askClaudeStateBusy != nil }
+        }
         if askClaudeChat.sendQueued == nil {
             askClaudeChat.sendQueued = { waiting in askClaudeSend(waiting.text, attached: waiting.attachments, spoken: waiting.spoken, onDevice: true) }
         }
@@ -234,11 +239,12 @@ extension ContentView {
                       panel: { AnyView(askClaudePanel()) }, toggle: askClaudeChordBinding,
                       onOpenChange: { open in askClaudeOpen = open; if open { askClaudePrewarmOnDevice() }; UserDefaults.standard.set(open ? "open" : "closed", forKey: AskClaudePanelSettings.openKey) },
                       onFirstUse: { askClaudeOpenOnFirstUse() },
+                      onUnpaused: { askClaudeChat.sendQueuedNow() },
                       onPrivacyChange: { askClaudePrivacyChanges += 1 })
     }
 
-    /// ⌘J’s binding: nil while the window is busy (a destination pick, Settings, Help, setup, an
-    /// error), as the toolbar button is disabled then.
+    /// ⌘J’s binding: nil while the window is busy (a destination pick, Settings, Help, the Vault,
+    /// setup, an error), as the toolbar button is disabled then.
     var askClaudeChordBinding: Binding<Bool>? {
         // Not under a sheet or overlay the panel would open beneath, out of sight, taking the keys.
         guard askClaudeStateBusy == nil else { return nil }
@@ -556,6 +562,7 @@ extension ContentView {
                 askClaudeChat.addNote("\((path as NSString).lastPathComponent) isn’t there to preview any more.")
                 return
             }
+            quickLookFromVault = false
             quickLookURL = URL(fileURLWithPath: path)
         case .goTo(let folder):
             Task { @MainActor in
@@ -608,6 +615,11 @@ extension ContentView {
         guard !askClaudeChat.isRunning, let plan = askClaudeChat.plan(id), plan.state == .proposed else { return }
         let rows = plan.runnable.map { (id: $0.id, change: $0.change) }
         guard !rows.isEmpty else { return }
+        // Nothing moves behind the Vault, Settings or a sheet, as no tool does.
+        if let busy = askClaudeBusyReason {
+            askClaudeChat.addNote("Apply waits: \(busy). Click it again once that’s done.")
+            return
+        }
         if let blocker = syncManager.planApplyBlocker {
             askClaudeChat.addNote("Apply waits: \(blocker). Click it again once that’s done.")
             return
@@ -868,7 +880,7 @@ extension ContentView {
             return
         }
         let folder = (file as NSString).deletingLastPathComponent
-        Logger.shared.info("Ask Claude filing card: Refine with Claude for \((file as NSString).lastPathComponent), in Organize")
+        Logger.shared.info("Ask Claude filing card: Refine with Claude for \(AskClaudeLogMask.name(file)), in Organize")
         organizeFolderAction(FileNode(id: folder, name: (folder as NSString).lastPathComponent, isDirectory: true),
                              providerRoot: providerRootExpanded(forProviderId: source.id),
                              providerAnchor: providerAnchorExpanded(forProviderId: source.id))
@@ -1235,8 +1247,9 @@ extension ContentView {
         if editorDivergenceReview != nil { return "a question about an edited file is open" }
         if showSettings { return "Settings is open" }
         if showHelp { return "Help is open" }
-        // Claude is told that much and no more: the column pauses under the panel, so nothing in
-        // the Vault is ever part of what a question describes.
+        // Claude is told that much and no more: the screen card describes Browse behind the
+        // panel and never reads the Vault, so nothing in it is part of what a question describes.
+        // The column dims under it, and every tool that moves, selects or opens is refused.
         if showVault { return "the Vault is open" }
         if showSetup || shouldAutoShowSetup { return "setup is open" }
         if syncManager.currentError != nil { return "an error message is open" }
@@ -1473,7 +1486,9 @@ extension ContentView {
                 else { syncManager.goBack(isLeft: true, drawsColumns: columns) }
                 return true
             },
-            preview: { quickLookURL = $0 },
+            // Claude's preview is never the Vault's: one left marked as the Vault's would be
+            // taken for its own and closed with it (`quickLookFromVault`).
+            preview: { quickLookFromVault = false; quickLookURL = $0 },
             setSort: { name in
                 let wanted = name.lowercased() == "date" ? "date modified" : name.lowercased()
                 guard let option = SortOption.allCases.first(where: { $0.rawValue.lowercased() == wanted }) else { return false }
@@ -2116,7 +2131,7 @@ struct AskClaudeHost: ViewModifier {
     /// The room rule wants a fold (`askClaudePinFoldHeld`); when it stops, the fold is over.
     let foldHeld: Bool
     let onFoldEnded: () -> Void
-    /// Settings, Help, setup, a destination pick or a question is up: the column pauses.
+    /// Settings, Help, the Vault, setup, a destination pick or a question is up: the column pauses.
     let isBusy: Bool
     let panel: () -> AnyView
     let toggle: Binding<Bool>?
@@ -2124,6 +2139,8 @@ struct AskClaudeHost: ViewModifier {
     let onOpenChange: (Bool) -> Void
     /// A moment the column may open itself for the first time (launch, a key saved, an overlay gone).
     let onFirstUse: () -> Void
+    /// The column unpaused: a question that waited behind the overlay goes now.
+    var onUnpaused: () -> Void = {}
     /// The Never show Claude list changed; the row menus' labels follow it.
     var onPrivacyChange: () -> Void = {}
 
@@ -2143,7 +2160,7 @@ struct AskClaudeHost: ViewModifier {
             // else is up.
             .onAppear { onFirstUse() }
             .onReceive(NotificationCenter.default.publisher(for: AnthropicKeychain.didChange)) { _ in onFirstUse() }
-            .onChange(of: isBusy) { _, busy in if !busy { onFirstUse() } }
+            .onChange(of: isBusy) { _, busy in if !busy { onFirstUse(); onUnpaused() } }
             // The View menu's tick reads this, so it follows the panel without the window redrawing.
             .focusedSceneObject(visibility)
     }

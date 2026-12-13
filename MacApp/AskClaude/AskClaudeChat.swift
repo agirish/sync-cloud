@@ -335,6 +335,9 @@ final class AskClaudeChat: ObservableObject {
     @Published private(set) var queued: Queued?
     /// Sends a queued question as the box's Send would, with its own chips; the window installs it.
     var sendQueued: ((Queued) -> Void)?
+    /// True while the window holds the waiting question: the column is paused under the Vault,
+    /// Settings or another overlay. The window installs it, and sends the question when that ends.
+    var holdsQueued: (() -> Bool)?
     /// How the question running ended, for whether the queued one follows it: not after a Stop or
     /// a problem.
     private var stoppedThisRun = false
@@ -365,9 +368,10 @@ final class AskClaudeChat: ObservableObject {
     /// Cancel on the waiting question: it and its chips go.
     func cancelQueued() { queued = nil }
 
-    /// Sends the waiting question, unless a question is running: then it waits for that one.
+    /// Sends the waiting question, unless a question is running: then it waits for that one. It
+    /// waits too while the window holds it (`holdsQueued`), and the window sends it after.
     func sendQueuedNow() {
-        guard let waiting = queued, !isRunning, let sendQueued else { return }
+        guard let waiting = queued, !isRunning, let sendQueued, holdsQueued?() != true else { return }
         queued = nil
         sendQueued(waiting)
     }
@@ -897,6 +901,26 @@ final class AskClaudeChat: ObservableObject {
     private func storedNow() -> Stored? {
         // An empty chat is saved only while it carries a past one, so the carry outlasts a quit.
         guard !items.isEmpty ? lastActivity != nil : carryFrom != nil else { return nil }
+        // What a file said that never went to Claude stays off the disk (decision SY): such a card
+        // comes back with its buttons off, as one from an earlier session does.
+        var expiredCards = expiredCards
+        let items = items.map { item in
+            var kept = item
+            switch item.kind {
+            case .offer(let passage, let sent):
+                guard let stripped = passage.keptForDisk(textSent: sent || passage.autoShared == .answerAndText,
+                                                         answerSent: passage.answerSent == true,
+                                                         wholeSent: passage.wholeSent == true) else { return item }
+                kept.kind = .offer(stripped, sent: sent)
+            case .reads(let group):
+                guard let stripped = group.keptForDisk() else { return item }
+                kept.kind = .reads(stripped)
+            default:
+                return item
+            }
+            expiredCards.insert(item.id)
+            return kept
+        }
         return Stored(items: items, lastActivity: lastActivity ?? now(), engine: engine.snapshot,
                       sinceLastAnswer: sinceLastAnswer.isEmpty ? nil : sinceLastAnswer,
                       hiddenAtStart: hiddenAtStart.sorted(), sharesAnswers: sharesAnswers ? true : nil,
@@ -1510,27 +1534,27 @@ final class AskClaudeChat: ObservableObject {
               case .download(let download, let state) = items[index].kind,
               state == .offered || state == .timedOut || Self.isFailure(state) else { return }
         if let why = refusal(download) {
-            Logger.shared.info("Ask Claude didn’t download \(download.fileName): \(why)")
+            Logger.shared.info("Ask Claude didn’t download \(AskClaudeLogMask.name(download.path)): \(why)")
             setDownload(id, .failed(why))
             return
         }
         setDownload(id, .downloading)
         let wait = (downloadWaits[id] ?? 0) + 1
         downloadWaits[id] = wait
-        Logger.shared.info("Ask Claude is downloading \(download.fileName)" + (download.size.map { ", \($0) bytes" } ?? ""))
+        Logger.shared.info("Ask Claude is downloading \(AskClaudeLogMask.name(download.path))" + (download.size.map { ", \($0) bytes" } ?? ""))
         Task { [weak self] in
             let fetched = await fetch(download)
             guard let self, self.downloadWaits[id] == wait, self.downloadState(id) == .downloading else { return }
             switch fetched {
             case .landed:
-                Logger.shared.info("Ask Claude downloaded \(download.fileName)")
+                Logger.shared.info("Ask Claude downloaded \(AskClaudeLogMask.name(download.path))")
                 self.setDownload(id, .done)
                 landed(download)
             case .failed:
-                Logger.shared.warning("Ask Claude couldn’t download \(download.fileName): the cloud app didn’t deliver it")
+                Logger.shared.warning("Ask Claude couldn’t download \(AskClaudeLogMask.name(download.path)): the cloud app didn’t deliver it")
                 self.setDownload(id, .failed("\(download.sourceName) didn’t deliver it"))
             case .timedOut:
-                Logger.shared.warning("Ask Claude stopped waiting for \(download.fileName): it didn’t arrive within ten minutes")
+                Logger.shared.warning("Ask Claude stopped waiting for \(AskClaudeLogMask.name(download.path)): it didn’t arrive within ten minutes")
                 self.setDownload(id, .timedOut)
             }
         }
@@ -2016,14 +2040,16 @@ final class AskClaudeChat: ObservableObject {
                 return
             }
             guard !outcome.isError || outcome.settled else {
-                Logger.shared.info("Ask Claude’s on-device command was refused (\(outcome.logStep ?? outcome.step)); asking Claude")
+                Logger.shared.info("Ask Claude’s on-device command was refused ("
+                                   + AskClaudeLogMask.line(outcome.logStep ?? outcome.step, naming: call.namedPaths(handles)) + "); asking Claude")
                 self.items.removeAll { $0.id == questionItem.id }
                 end()
                 otherwise()
                 return
             }
             self.engine.handles = handles
-            Logger.shared.info("Ask Claude ran \(call.name) on this Mac: \(outcome.logStep ?? outcome.step)")
+            Logger.shared.info("Ask Claude ran \(call.name) on this Mac: "
+                               + AskClaudeLogMask.line(outcome.logStep ?? outcome.step, naming: call.namedPaths(handles)))
             self.items.append(Item(kind: outcome.movedView.map { .moved($0) } ?? .step(outcome.step, isError: outcome.isError)))
             self.sinceLastAnswer.append(AskClaudeQuickCommand.toldClaude(question: question, result: outcome.result))
             self.lastActivity = self.now()

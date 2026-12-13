@@ -502,6 +502,30 @@ import Testing
         #expect(row.documents.first?.path == moved)
     }
 
+    /// A scan renamed (by Ask Claude's naming, File with Claude, Browse or Finder) and found again
+    /// by Discover More: every later Refresh opens it where it is now, rather than looking for the
+    /// path it was saved from and saying "1 file not found" with no row marked.
+    @Test func refreshAfterDiscoverMoreOpensAMovedDocumentWhereItIsNow() async throws {
+        let (rig, model, shelf) = try await Self.rig(); defer { rig.cleanUp() }
+        let find = try #require(model.finds.first { $0.value == "XZB123456789" })
+        _ = try #require(model.confirm(find.id, as: VaultModel.Draft(find)))
+        let moved = Self.root + "/Health/Dental/ID Cards/2026 card.pdf"
+        shelf.remove(Self.dental)
+        shelf.write(moved, Self.card(group: "0012345"))
+        await model.readDocuments(with: shelf)
+        #expect(model.refreshSources.contains(moved))
+        #expect(!model.refreshSources.contains(Self.dental), "the saved-from path is gone")
+
+        // The moved card changes (a new group, the same ID): Refresh reads it, and nothing is
+        // reported missing.
+        shelf.write(moved, Self.card(group: "0099999"))
+        shelf.forgetOpened()
+        await model.readDocuments(with: shelf, scope: .refresh())
+        #expect(shelf.opened.contains(moved), "opened where it is now")
+        #expect(model.lastReading?.missing == 0)
+        #expect(Self.row(model, "XZB123456789")?.documentMissing == false)
+    }
+
     // MARK: After a change of rules
 
     @Test func afterAChangeOfRulesRefreshReadsEverySourceThenOffersDiscoverOnce() async throws {
