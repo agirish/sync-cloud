@@ -146,6 +146,9 @@ public final class OneWaySyncController: ObservableObject {
     @Published public internal(set) var activity: String?
     /// The last pass's look: what the sheets of Events' rows read until a fresher one.
     @Published public private(set) var lastLook: OneWaySyncLook?
+    /// The contents setup's preview read, for the run *Start Syncing* begins: taken by the next
+    /// run's look, so the first run doesn't read every file again.
+    private(set) var previewContents = OneWaySyncReadContents()
     /// What Events lists as skipped: the last look's, or until a pass looks, what the record knows
     /// Dropbox refused.
     public var skippedCount: Int { lastLook?.skipped.count ?? record?.refused.count ?? 0 }
@@ -566,11 +569,13 @@ public final class OneWaySyncController: ObservableObject {
         let record = checked
         let places = places(for: record)
         let stopFlag = self.stopFlag
+        let known = previewContents
+        previewContents = OneWaySyncReadContents()
         func lookNow() async -> OneWaySyncLook {
             let now = Date()
             return await Task.detached(priority: .userInitiated) {
                 OneWaySyncRun.look(record: record, state: state, exclusions: exclusions, places: places, download: true, now: now,
-                                   outside: store.loadOutside(), isCancelled: { stopFlag.isSet })
+                                   outside: store.loadOutside(), known: known, isCancelled: { stopFlag.isSet })
             }.value
         }
         var look = await lookNow()
@@ -1111,9 +1116,26 @@ public final class OneWaySyncController: ObservableObject {
                                       dropboxAccountFolder: draft.dropboxAccount!, staging: staging)
         let exclusions = self.exclusions
         let state = OneWaySyncSavedState(settings: settings)
-        return await Task.detached(priority: .userInitiated) {
-            OneWaySyncRun.look(record: record, state: state, exclusions: exclusions, places: places, download: false, now: Date())
-        }.value
+        // Cancelling the caller stops the reading: a preview left behind (Back, the sheet closed,
+        // other folders ticked) would otherwise read every file to the end for nothing.
+        let cancelled = OneWaySyncStopFlag()
+        let started = Date()
+        let look = await withTaskCancellationHandler {
+            await Task.detached(priority: .userInitiated) {
+                OneWaySyncRun.look(record: record, state: state, exclusions: exclusions, places: places, download: false,
+                                   now: Date(), isCancelled: { cancelled.isSet })
+            }.value
+        } onCancel: {
+            cancelled.set(true)
+        }
+        if Task.isCancelled || cancelled.isSet {
+            Logger.shared.info("One-way sync: setup's preview of \(folders.count) folders stopped, no longer shown")
+            return nil
+        }
+        previewContents = OneWaySyncReadContents(look)
+        Logger.shared.info("One-way sync: setup's preview of \(folders.count) folders read in "
+                           + "\(Int(Date().timeIntervalSince(started) * 1000)) ms, \(previewContents.count) files' contents kept for the first run")
+        return look
     }
 
     /// Why Start First Run must wait, or nil: Dropbox running and quiet since the sheet opened.

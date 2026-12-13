@@ -129,6 +129,8 @@ struct OneWaySyncSetupSheet: View {
     @State private var notify = true
     @State private var notShared = false
     @State private var preview: OneWaySyncLook?
+    /// The preview being read, cancelled when what it was asked for changes.
+    @State private var previewTask: Task<Void, Never>?
     @State private var showing: String?
     @State private var problem: String?
     @State private var starting = false
@@ -169,7 +171,10 @@ struct OneWaySyncSetupSheet: View {
                     Button("Cancel") { dismiss() }
                         .keyboardShortcut(.cancelAction)
                 } else {
-                    Button("Back") { step = Step(rawValue: step.rawValue - 1) ?? .folders }
+                    Button("Back") {
+                        dropPreview()
+                        step = Step(rawValue: step.rawValue - 1) ?? .folders
+                    }
                         .keyboardShortcut(.cancelAction)
                 }
                 if step == .check {
@@ -181,7 +186,7 @@ struct OneWaySyncSetupSheet: View {
                 } else {
                     Button("Next") {
                         step = Step(rawValue: step.rawValue + 1) ?? .check
-                        if step == .check { Task { await refreshPreview() } }
+                        if step == .check { startPreview() }
                     }
                     .keyboardShortcut(.defaultAction)
                     .accentedProminent()
@@ -192,6 +197,7 @@ struct OneWaySyncSetupSheet: View {
         .task { await load() }
         .onAppear { if !choosingFolders { controller.setupOpened(dropboxParent: dropboxParent) } }
         .onDisappear {
+            dropPreview()
             controller.setupPrefill = nil
             if !choosingFolders { controller.setupClosed() }
         }
@@ -272,7 +278,7 @@ struct OneWaySyncSetupSheet: View {
         ticked = Self.ticks(offered: Set(draft.choices.filter(\.canTick).map(\.name)),
                             synced: controller.record.map { Set($0.syncedFolders.map(\.iCloudPath)) },
                             startsFromSynced: choosingFolders || (replacing && ticked.isEmpty && !fromPanes), current: ticked)
-        preview = nil
+        dropPreview()
     }
 
     /// What is ticked once the folders are read: the synced folders, for *Choose Folders* and
@@ -284,12 +290,29 @@ struct OneWaySyncSetupSheet: View {
         return current.intersection(offered)
     }
 
+    /// Reads the preview again, stopping any still being read.
+    func startPreview() {
+        dropPreview()
+        previewTask = Task { await refreshPreview() }
+    }
+
+    /// Stops the preview being read, and clears the one shown.
+    func dropPreview() {
+        previewTask?.cancel()
+        previewTask = nil
+        preview = nil
+    }
+
     func refreshPreview() async {
         guard !choosingFolders, let draft, draft.problem == nil, !ticked.isEmpty else {
             preview = nil
             return
         }
-        preview = await controller.preview(draft, folders: Array(ticked), settings: settings)
+        let asked = ticked
+        let look = await controller.preview(draft, folders: Array(asked), settings: settings)
+        // A preview of other folders, or one the sheet has moved on from, is never shown.
+        guard !Task.isCancelled, step == .check, ticked == asked else { return }
+        preview = look
         freeSpace = await Task.detached(priority: .utility) {
             try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
                 .volumeAvailableCapacityForImportantUsage
@@ -407,7 +430,7 @@ struct OneWaySyncSetupSheet: View {
                 get: { ticked.contains(choice.name) },
                 set: { on in
                     if on { ticked.insert(choice.name) } else { ticked.remove(choice.name) }
-                    preview = nil
+                    dropPreview()
                 }
             )) {
                 Text(choice.name)

@@ -96,6 +96,25 @@ import Sync
         #expect(OneWaySyncSetupSheet.saveRefusal(added: [], notShared: false) == nil)
     }
 
+    /// Setup's preview keeps the contents it read, for the first run to take back; one stopped
+    /// (Back, other folders ticked, the sheet closed) shows nothing.
+    @Test func setupsPreviewKeepsWhatItReadAndAStoppedOneShowsNothing() async throws {
+        let scratch = try Scratch()
+        for base in [scratch.iCloud, scratch.dropbox] {
+            try Data("the same on both".utf8).write(to: base.appendingPathComponent("Legal/Will.pdf"))
+        }
+        let (controller, _) = scratch.controller()
+        let draft = await controller.draft(iCloudParent: scratch.iCloud, dropboxParent: scratch.dropbox)
+        #expect(draft.problem == nil)
+        let look = await controller.preview(draft, folders: ["Legal"], settings: OneWaySyncSettings())
+        #expect(look?.summary.same == 1)
+        #expect(controller.previewContents.count == 2)
+
+        let stopped = Task { await controller.preview(draft, folders: ["Legal"], settings: OneWaySyncSettings()) }
+        stopped.cancel()
+        #expect(await stopped.value == nil)
+    }
+
     /// A takeover's first run says so in its state, so its Dropbox-only files are offered as a
     /// group; any other first run doesn't.
     @Test func aTakeoversFirstRunIsMarked() throws {

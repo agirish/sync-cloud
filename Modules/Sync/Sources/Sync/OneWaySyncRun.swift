@@ -187,6 +187,52 @@ extension OneWaySyncRunResult {
 ///
 /// Blocking: every call reads or writes the disk. The caller runs it off the main thread; the
 /// apply hops onto its own queue for the writes, so the cooperative pool never waits on a disk.
+/// Contents an earlier look read, kept so the next one need not read them again: setup's preview
+/// reads every file a first run compares, and *Start Syncing* follows within minutes.
+/// A hash is taken back only for a file whose size, date, change time and ID are all still what
+/// they were when it was read; any write moves the change time.
+public struct OneWaySyncReadContents: Sendable, Equatable {
+    struct Entry: Sendable, Equatable {
+        var size: Int64
+        var modified: Date
+        var changed: Int64
+        var documentID: UInt64?
+        var hash: String
+    }
+    var entries: [String: Entry] = [:]
+
+    public init() {}
+
+    /// Every hash `look` holds for a file with a change time.
+    public init(_ look: OneWaySyncLook) {
+        for (side, items) in [(OneWaySyncSide.iCloud, look.pass.iCloud.items), (.dropbox, look.pass.dropbox.items)] {
+            for item in items where item.kind == .file {
+                guard let hash = item.contentHash, let changed = item.changed else { continue }
+                entries[Self.key(side, item.path)] = Entry(size: item.size, modified: item.modified, changed: changed,
+                                                           documentID: item.documentID, hash: hash)
+            }
+        }
+    }
+
+    public var count: Int { entries.count }
+
+    static func key(_ side: OneWaySyncSide, _ path: String) -> String {
+        (side == .iCloud ? "i:" : "d:") + side.nameKey(path)
+    }
+
+    /// Gives each unread file of `items` the hash kept for it, if it hasn't changed since.
+    func fill(_ items: inout [OneWaySyncItem], side: OneWaySyncSide) {
+        guard !entries.isEmpty else { return }
+        for index in items.indices where items[index].kind == .file && items[index].contentHash == nil {
+            let item = items[index]
+            guard let changed = item.changed, let entry = entries[Self.key(side, item.path)],
+                  entry.size == item.size, entry.modified == item.modified, entry.changed == changed,
+                  entry.documentID == item.documentID else { continue }
+            items[index].contentHash = entry.hash
+        }
+    }
+}
+
 public enum OneWaySyncRun {
 
     /// How long a manual *Sync Now* waits for Dropbox to report its uploads. A file not reported
@@ -202,6 +248,7 @@ public enum OneWaySyncRun {
     public static func look(
         record: OneWaySyncRecord, state: OneWaySyncSavedState, exclusions: OneWaySyncExclusions,
         places: OneWaySyncPlaces, download: Bool, now: Date, outside: OneWaySyncOutsideFiles = OneWaySyncOutsideFiles(),
+        known: OneWaySyncReadContents = OneWaySyncReadContents(),
         isShared: @escaping @Sendable (URL) -> Bool = OneWaySyncLister.reportsShared,
         isCancelled: @escaping @Sendable () -> Bool = { false }
     ) -> OneWaySyncLook {
@@ -232,6 +279,8 @@ public enum OneWaySyncRun {
         var pass = OneWaySyncPass(
             record: record, iCloud: iCloud.listing, dropbox: dropbox.listing, settings: state.settings,
             window: state.window, confirmed: confirmed, outside: outside.byID, now: now)
+        known.fill(&pass.iCloud.items, side: .iCloud)
+        known.fill(&pass.dropbox.items, side: .dropbox)
         var hashes = Hashes(places: places, download: download, isCancelled: isCancelled)
         hashes.read(firstRunCandidates(pass), into: &pass)
         var plan = OneWaySyncPlanner.plan(pass)
