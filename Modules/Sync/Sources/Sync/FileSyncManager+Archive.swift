@@ -101,7 +101,7 @@ extension FileSyncManager {
     /// move, so a Compress queued behind another of the same items takes the next free name.
     nonisolated static func runCompress(_ sources: [URL], into parent: URL, named name: String,
                                         progress: Progress, fileManager fm: FileManaging) -> Result<Made, Error> {
-        let staged = parent.appendingPathComponent(".tmp_\(UUID().uuidString).zip")
+        let staged = stagingURL(in: parent)
         var stagingFolder: URL?
         defer {
             try? fm.removeItem(at: staged)
@@ -116,7 +116,7 @@ extension FileSyncManager {
                 let folder = fm.fileExists(atPath: sources[0].path, isDirectory: &isFolder) && isFolder.boolValue
                 arguments = ["-c", "-k", "--sequesterRsrc"] + (folder ? ["--keepParent"] : []) + [sources[0].path, staged.path]
             } else {
-                let folder = parent.appendingPathComponent(".tmp_\(UUID().uuidString)")
+                let folder = stagingURL(in: parent)
                 stagingFolder = folder
                 try fm.createDirectory(at: folder, withIntermediateDirectories: false)
                 // Clones on APFS: no extra space, and the originals are never touched.
@@ -141,7 +141,7 @@ extension FileSyncManager {
     /// A name already taken gets Finder's " 2", read here, in the queue, just before the move.
     nonisolated static func runExpand(_ archive: URL, into parent: URL, orNamed fallbackName: String,
                                       progress: Progress, fileManager fm: FileManaging) -> Result<Made, Error> {
-        let staged = parent.appendingPathComponent(".tmp_\(UUID().uuidString)")
+        let staged = stagingURL(in: parent)
         defer { try? fm.removeItem(at: staged) }
         do {
             try runDitto(["-x", "-k", archive.path, staged.path], progress: progress)
@@ -155,6 +155,13 @@ extension FileSyncManager {
         } catch {
             return .failure(error)
         }
+    }
+
+    /// A working name beside the result: `.tmp_` and a UUID, nothing after it, so a run cut short
+    /// by a crash or force-quit leaves what the orphan sweep (`OrphanSweeper`) takes to the Trash.
+    /// A ".zip" on the end would hide it from the sweep for good.
+    nonisolated static func stagingURL(in parent: URL) -> URL {
+        parent.appendingPathComponent(".tmp_\(UUID().uuidString)")
     }
 
     private nonisolated static func archiveNameTaken(_ name: String) -> Error {

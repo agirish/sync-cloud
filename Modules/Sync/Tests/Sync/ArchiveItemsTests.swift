@@ -191,6 +191,40 @@ import Testing
         #expect(m.currentError == nil, "error: \(String(describing: m.currentError?.message))")
     }
 
+    /// Records what each move renamed from, so a test can read the working names a run used.
+    private final class MoveRecorder: FileManager, @unchecked Sendable {
+        private let lock = NSLock()
+        nonisolated(unsafe) private var _sources: [String] = []
+        var sources: [String] { lock.withLock { _sources } }
+        override func moveItem(at srcURL: URL, to dstURL: URL) throws {
+            lock.withLock { _sources.append(srcURL.lastPathComponent) }
+            try super.moveItem(at: srcURL, to: dstURL)
+        }
+    }
+
+    /// A crash mid-run leaves the working name behind; only `.tmp_<UUID>` is swept, so every
+    /// working name Compress and Expand rename from must be exactly that. The zip's was once
+    /// `.tmp_<UUID>.zip`, which the sweep never takes.
+    @Test func workingNamesAreOnesTheOrphanSweepTakes() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "archive-staging")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = root.appendingPathComponent("a.txt"), b = root.appendingPathComponent("b.txt")
+        try writeText("a", a)
+        try writeText("b", b)
+        let m = manager()
+        defer { removeHistoryStoreFiles(m.syncHistoryStore) }
+        let recorder = MoveRecorder()
+
+        let one = try #require(await m.compressItems([Self.node(a)], fileManager: recorder))
+        let both = try #require(await m.compressItems([Self.node(a), Self.node(b)], fileManager: recorder))
+        _ = try #require(await m.expandArchive(Self.node(URL(fileURLWithPath: both)), fileManager: recorder))
+        _ = one
+        #expect(recorder.sources.count == 3, "moves: \(recorder.sources)")
+        for name in recorder.sources {
+            #expect(OrphanSweeper.isTempArtifactName(name), "“\(name)” would never be swept")
+        }
+    }
+
     @Test func dittoFailureMessageKeepsTheFirstLine() {
         #expect(FileSyncManager.dittoFailureMessage("", status: 1) == "ditto stopped with status 1.")
         #expect(FileSyncManager.dittoFailureMessage("ditto: a: Permission denied\n", status: 1) == "ditto: a: Permission denied")
