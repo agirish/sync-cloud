@@ -1365,3 +1365,43 @@ real one.
 - [ ] **A waiting ID.** Both cards read before either is confirmed: To Confirm shows the ID once,
   under the person whose card prints it as “Member ID”. When both print “Subscriber ID”, no name
   shows; pick the person in Belongs To and that person's card becomes Read from.
+
+## Finder's file verbs and the regrouped row menu (v7.3, 2026-12-12)
+
+Landed `01a3ecb88` (Open, Open With), `d0e4e5e32` (Duplicate), `1381fc41e` (Compress, Expand),
+`8dee1e9ec` (Share…), `5418631bf` (menu sections). Tests cover the menus' contents, names and undo
+on made-up trees; what needs the running app is the system's part: Launch Services, `ditto`, the
+share sheet, and how the menu reads. Try them in Browse on a local folder and on a cloud one.
+
+- [ ] **Open.** Right-click a PDF ▸ Open: it opens in its default app (Preview, say), not Edit.
+  Select a file and press ⌘↓: the same. In Columns view, ⌘↓ on a folder opens it as a new column.
+  A Keynote file or an app opens as a double-click in Finder would.
+- [ ] **Open With.** On one PDF, Open With ▸ lists its default app first as “Name (default)”, then
+  the other apps that open it, then Other…. Pick a non-default app: the file opens there, and a
+  later Open still uses the default. Open in Edit is Open With's first line. With a .txt and a .md
+  selected, the list holds only apps that open both.
+- [ ] **A text file SyncCloud opens.** A .txt whose default app is SyncCloud: Open goes straight
+  to Edit.
+- [ ] **Duplicate.** Select `Report.pdf`, press ⌘D: “Report copy.pdf” appears beside it; again:
+  “Report copy 2.pdf”. Edit ▸ Undo reads Undo Duplicate of “Report.pdf”, and ⌘Z puts the copy in the
+  Trash. Duplicate a folder with a few hundred files: the capsule shows progress and Cancel.
+- [ ] **⇧⌘D.** In Compare, View ▸ Differences List is ⇧⌘D. The row menu in Compare has no
+  Duplicate, Compress or Expand, but has Share….
+- [ ] **Compress.** One file: “Report.pdf.zip” beside it. Three items in one folder: “Archive.zip”.
+  Open each in Archive Utility (Finder double-click): the contents match. Compress the same file
+  twice in a row: the second is “Report.pdf 2.zip”. ⌘Z trashes the zip; ⌘⇧Z puts it back.
+- [ ] **Expand.** Expand a zip of one file: that file comes back under its own name beside it.
+  Expand “Archive.zip”: a folder named “Archive” holds the three items. No “Archive” scratch or
+  hidden file is left in the folder (Show Hidden on). ⌘Z trashes what it made.
+- [ ] **Compress a folder it can't fully read.** A folder holding one subfolder with no read
+  permission (`chmod 000`): either a zip and a warning banner saying it leaves out what couldn't be
+  read, or no zip and an alert. Nothing half-made is left behind.
+- [ ] **Share….** Right-click ▸ Share… and File ▸ Share…: the system share sheet opens with
+  AirDrop, Mail and Messages. Send one file to Notes or Mail: it arrives intact.
+- [ ] **Cloud-only files.** On a file badged cloud-only (iCloud, “Remove Download” in Finder first),
+  Compress, Expand and Share… are grayed out, and hovering one says “Download it first.”
+- [ ] **The row menu reads in short sections.** Right-click one PDF: no run of more than four items
+  between separators; the Claude submenu holds Ask Claude About This, File with Claude and Hide
+  from Claude; Copy Path sits under Copy; there is no Refresh (the pane background's menu and
+  File ▸ Rescan, ⌘R, still have it). Paste Here is greyed with nothing copied. The menu fits the
+  window with a long file name selected.
