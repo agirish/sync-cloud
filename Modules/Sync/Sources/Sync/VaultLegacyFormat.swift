@@ -102,7 +102,8 @@ extension VaultLegacyFormat {
             /// The kind a number of `category` is stored as, for a v1 build that groups by kind.
             init(_ category: VaultCategory) {
                 switch category {
-                case .passport, .usVisa, .i94, .uscisCase, .driversLicense, .ssn, .pan, .aadhaar, .voterID: self = .identity
+                case .passport, .usVisa, .i94, .uscisCase, .ead, .knownTraveler, .driversLicense, .ssn, .pan, .aadhaar,
+                     .voterID: self = .identity
                 case .health: self = .health
                 case .utilities: self = .phone
                 case .loans: self = .home

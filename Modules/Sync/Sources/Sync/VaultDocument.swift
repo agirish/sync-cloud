@@ -13,9 +13,10 @@ import Foundation
 /// written as usual, stamped as this build's. A higher one, a later build's: read as far as this
 /// build can and never written (``VaultDocumentOpened/readOnly``).
 public struct VaultDocument: Codable, Equatable, Sendable {
-    /// This build's format. 2 added the Insurance and Vehicles kinds (VD4): a build of format 1
-    /// cannot read an ID on either, so it opens the Vault read-only rather than not at all.
-    public static let format = 2
+    /// This build's format. 2 added the Insurance and Vehicles kinds (VD4), 3 Work Permits and
+    /// Known Traveler Numbers (VD8): an earlier build cannot read an ID on a kind it lacks, so it
+    /// opens the Vault read-only rather than not at all.
+    public static let format = 3
     /// The first format there was: below it, a document is not one.
     static let firstFormat = 1
     /// `SCVAULT` and the file's generation: 1 was the array of entries.

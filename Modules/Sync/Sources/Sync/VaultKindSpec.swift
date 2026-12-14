@@ -65,6 +65,8 @@ public struct VaultKindSpec: Sendable {
         case .usVisa: return .usVisa
         case .i94: return .i94
         case .uscisCase: return .uscisCase
+        case .ead: return .ead
+        case .knownTraveler: return .knownTraveler
         case .driversLicense: return .driversLicense
         case .ssn: return .ssn
         case .pan: return .pan
@@ -194,6 +196,26 @@ public struct VaultKindSpec: Sendable {
             }
             return .current(expired: false)
         })
+
+    /// A work permit, an Employment Authorization Document, by its card number (VD8). Its USCIS #,
+    /// category and dates are details; the newest is current, marked once it has run out.
+    static let ead = VaultKindSpec(
+        category: .ead, title: "Work Permits", singular: "Work permit (EAD)", symbol: "briefcase",
+        paper: "EAD card", hidesEnding: false, printed: nil,
+        homes: ["ead", "eads", "h-4 ead", "work permit", "work permits", "employment authorization"],
+        group: "travel", isAccount: false, isHouseholdsWhenNameless: false, goodUntil: nil, endedWord: "Expired ",
+        idLabel: fixed("Card number"),
+        which: { facts, _, _ in facts?.details.first { $0.label == "Category" }.map { $0.drawn(shown: true) } },
+        place: fixedPlace(.us, "A US work permit"), weighing: { _, _ in ("ead", "") }, newest: markedExpired)
+
+    /// A Known Traveler Number, from a Global Entry letter (VD8): one per person, the newest current.
+    static let knownTraveler = VaultKindSpec(
+        category: .knownTraveler, title: "Known Traveler Numbers", singular: "Known Traveler Number",
+        symbol: "checkmark.shield", paper: "Global Entry letter", hidesEnding: false, printed: nil,
+        homes: ["global entry", "trusted traveler", "known traveler"],
+        group: "travel", isAccount: false, isHouseholdsWhenNameless: false, goodUntil: nil, endedWord: "Ran out ",
+        idLabel: fixed("Known Traveler Number"), which: noWhich,
+        place: fixedPlace(.us, "A US trusted traveler program"), weighing: { _, _ in ("ktn", "") }, newest: markedExpired)
 
     static let driversLicense = VaultKindSpec(
         category: .driversLicense, title: "Driver’s Licenses", singular: "Driver’s license", symbol: "car",

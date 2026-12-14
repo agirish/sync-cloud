@@ -336,7 +336,7 @@ import Testing
             }
         }
         walk(object, "")
-        #expect(VaultDocument.format == 2, "a new format: list its keys anew")
+        #expect(VaultDocument.format == 3, "a new format: list its keys anew")
         let listed = Self.documentKeys
         #expect(paths.subtracting(listed).sorted() == [], "a key the document holds now: decide the format, then list it")
         #expect(listed.subtracting(paths).sorted() == [], "a listed key the full document no longer holds")

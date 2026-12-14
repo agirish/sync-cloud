@@ -9,8 +9,8 @@ import Testing
         let kinds = VaultKindSpec.all.map(\.category)
         #expect(kinds.count == Set(kinds).count)
         #expect(Set(kinds) == Set(VaultCategory.allCases))
-        #expect(VaultCategory.mainView == [.passport, .usVisa, .i94, .uscisCase, .driversLicense, .ssn, .pan, .aadhaar,
-                                           .voterID, .health, .utilities, .loans, .insurance, .vehicles, .other])
+        #expect(VaultCategory.mainView == [.passport, .usVisa, .i94, .uscisCase, .ead, .knownTraveler, .driversLicense, .ssn,
+                                           .pan, .aadhaar, .voterID, .health, .utilities, .loans, .insurance, .vehicles, .other])
         for category in VaultCategory.allCases { #expect(category.spec.category == category) }
     }
 
@@ -22,6 +22,9 @@ import Testing
             .usVisa: ("Visas", "Visa", "airplane", "visa", "travel", "Visa number"),
             .i94: ("I-94 Records", "I-94 admission number", "airplane.arrival", "I-94", "travel", "Admission number"),
             .uscisCase: ("USCIS Cases", "USCIS receipt number", "doc.text", "USCIS notice", "travel", "Receipt number"),
+            .ead: ("Work Permits", "Work permit (EAD)", "briefcase", "EAD card", "travel", "Card number"),
+            .knownTraveler: ("Known Traveler Numbers", "Known Traveler Number", "checkmark.shield", "Global Entry letter",
+                             "travel", "Known Traveler Number"),
             .driversLicense: ("Driver’s Licenses", "Driver’s license", "car", "driver’s license", "legal", "License number"),
             .ssn: ("Social Security & ITIN", "Social Security number or ITIN", "person.text.rectangle",
                    "Social Security card", "legal", "Social Security number"),
@@ -56,7 +59,7 @@ import Testing
         #expect(VaultCategory.uscisCase.spec.which(nil, "", "Anna") == nil)
         #expect(VaultCategory.i94.spec.goodUntil == "Admitted until")
         #expect(VaultKindSpec.all.filter { $0.goodUntil != nil }.map(\.category) == [.i94])
-        #expect(VaultKindSpec.all.filter { $0.endedWord == "Expired " }.map(\.category) == [.passport, .usVisa, .driversLicense])
+        #expect(VaultKindSpec.all.filter { $0.endedWord == "Expired " }.map(\.category) == [.passport, .usVisa, .ead, .driversLicense])
     }
 
     /// Where a kind is used, by its document: the words its row gives each answer.

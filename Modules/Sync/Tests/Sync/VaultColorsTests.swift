@@ -165,17 +165,17 @@ import Testing
         #expect(choice.groupColor == .tint(.blue))
         #expect(choice.isOn)
         let others = choice.others
-        #expect(others == ["Visas", "I-94 Records", "USCIS Cases"], "the group's other cards, in the cards' order: \(others)")
-        #expect(choice.reach == "Colors Passports, Visas, I-94 Records, and USCIS Cases.")
+        #expect(others == ["Visas", "I-94 Records", "USCIS Cases", "Work Permits", "Known Traveler Numbers"], "the group's other cards, in the cards' order: \(others)")
+        #expect(choice.reach == "Colors Passports, Visas, I-94 Records, USCIS Cases, Work Permits, and Known Traveler Numbers.")
 
         // With its own color the card is no longer among those the group's color reaches.
         model.setColor(.tint(.clay), of: .builtIn(.passport))
         choice = model.colorChoice(for: .builtIn(.passport))
         #expect(choice.own == .tint(.clay))
         #expect(choice.groupColor == .tint(.blue), "the group's is still its own question")
-        #expect(choice.reach == "Colors Visas, I-94 Records, and USCIS Cases. Passports has its own.")
+        #expect(choice.reach == "Colors Visas, I-94 Records, USCIS Cases, Work Permits, and Known Traveler Numbers. Passports has its own.")
         // And a neighbour's choice no longer lists it.
-        #expect(model.colorChoice(for: .builtIn(.usVisa)).others == ["I-94 Records", "USCIS Cases"])
+        #expect(model.colorChoice(for: .builtIn(.usVisa)).others == ["I-94 Records", "USCIS Cases", "Work Permits", "Known Traveler Numbers"])
 
         var colors = model.colors
         colors.isOn = false

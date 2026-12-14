@@ -117,7 +117,7 @@ public enum VaultReading {
 
     /// Raised whenever a rule changes what is read, so the next Read Documents reads every file
     /// again rather than trusting what an older build made of it.
-    public static let version = 35
+    public static let version = 36
 
     /// Every number on a document, once each, and the numbers it only names.
     /// `roots` are the read folders and `people` the household's, for account numbers: which area
@@ -186,7 +186,12 @@ public enum VaultReading {
         if let line = MachineZone.recoveryLine(allZones) { Events.Logger.shared.debug(line) }
         // Page by page: one PDF can hold two notices, each for its own person, form and dates.
         for (index, printed) in printedPages.enumerated() {
+            // An EAD card's number is the receipt number of the application it was made for: on
+            // the card ``keep`` merges the two readings, and the card, ranked above any notice,
+            // speaks (VD8).
+            if let find = workPermit(on: printed, from: path) { keep(find, on: index) }
             for find in receiptNumbers(in: printed.text, from: path) { keep(find, on: index) }
+            for find in knownTravelerNumbers(on: printed, from: path) { keep(find, on: index) }
             for find in admissionNumbers(in: printed.text, from: path) { keep(find, on: index) }
             for find in travelPermits(on: printed, from: path) { keep(find, on: index) }
             for find in accountNumbers(on: printed, from: path, under: roots, people: people, issuers: issuers) { keep(find, on: index) }
@@ -283,6 +288,8 @@ public enum VaultReading {
         static let visaFoil = 40
         static let i94Printout = 30
         static let approval = 30
+        /// An EAD card's front read without its zone: still the card, above the notices about it.
+        static let cardFront = 35
         static let tearOff = 25
         static let receiptNotice = 20
         static let mention = 10
