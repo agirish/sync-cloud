@@ -383,20 +383,22 @@ extension FileSyncManager {
     /// Files the approved preview rows for real: each row with a `destinationDir` is moved there by
     /// the app's safe primitives, creating folders and never overwriting (a clash keeps both).
     /// One undo action covers the run, and every move goes to Sync History. The UI confirms each
-    /// file before this is called. Returns the number filed and the number that failed.
+    /// file before this is called. Returns the number filed, the number that failed, and whether
+    /// the whole run was refused before anything moved (Verify All or another filing running), so
+    /// the caller can keep the user's approvals for a retry.
     @discardableResult
-    public func applyAutomationFiling(rows: [AutomationDryRunRow]) async -> (filed: Int, failed: Int) {
+    public func applyAutomationFiling(rows: [AutomationDryRunRow]) async -> (filed: Int, failed: Int, refused: Bool) {
         // Don't move files Verify All may be checksumming (same guard Filing uses).
-        if refusedDuringVerifyAll("Wait for Verify All to finish before filing") { return (0, 0) }
+        if refusedDuringVerifyAll("Wait for Verify All to finish before filing") { return (0, 0, true) }
         let fm = fileManager
         let logger = Logger.shared
         let actionable = rows.filter { $0.destinationDir != nil }
-        guard !actionable.isEmpty else { return (0, 0) }
+        guard !actionable.isEmpty else { return (0, 0, false) }
         // The latch every filing batch holds (``isFilingBatchRunning``): a card's File N, File All
         // or a move out of an archive running beside this run would race it for the same files.
         guard !isFilingBatchRunning else {
             banner = .refusal("Another filing is still running — try again when it finishes", log: .info)
-            return (0, 0)
+            return (0, 0, true)
         }
         isFilingBatchRunning = true
         defer { isFilingBatchRunning = false }
@@ -496,7 +498,7 @@ extension FileSyncManager {
                                + changedNote, log: .warn)
                     : .warning(couldnt + changedNote, log: .warn)
             }
-            return (0, failures)
+            return (0, failures, false)
         }
         // One undo action reverts the whole run, so ⌘Z is honest.
         registerMoveUndo(items: moves, actionName: "File \(CountedNoun.phrase(moves.count, "File")) by Automation",
@@ -529,7 +531,7 @@ extension FileSyncManager {
                        + (rootUnavailable > 0 ? " " + FileOperationError.destinationRootUnavailable.localizedDescription : "")
                        + changedNote, undoable: true, log: .warn).reporting(run: recordedRun)
             : .success("Filed \(CountedNoun.phrase(n, "file"))", undoable: true).reporting(run: recordedRun)
-        return (n, failures)
+        return (n, failures, false)
     }
 }
 

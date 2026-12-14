@@ -498,9 +498,16 @@ public struct AutomationsLens: View {
         // field's editor as first responder, or a key the focused card handled), so send key focus
         // back to it for the next row (`FilingWalkthroughCard.focusNudge`).
         filingFocusNudge += 1
+        let beforeLastDecision = filing
         guard let toFile = filing.advance(approved: approved) else { return }
         guard !toFile.isEmpty else { return }
-        Task { await syncManager.applyAutomationFiling(rows: toFile) }
+        Task {
+            // Refused before anything moved: the walkthrough comes back on its last card with the
+            // approvals, so "try again" in the banner is one keypress, not a whole new review.
+            if await syncManager.applyAutomationFiling(rows: toFile).refused {
+                filing.restoreAfterRefusal(beforeLastDecision)
+            }
+        }
     }
 
     private func filingReviewState(_ row: AutomationDryRunRow) -> some View {

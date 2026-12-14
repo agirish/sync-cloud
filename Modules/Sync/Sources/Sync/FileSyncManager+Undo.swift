@@ -383,6 +383,10 @@ extension FileSyncManager {
         }
     }
 
+    /// An item the Trash retry renamed and couldn't rename back, for an undo run's closing line and
+    /// its summary: not "left in place", since it no longer has its name.
+    nonisolated static let undoParkedKind = "renamed by the Trash retry and not renamed back"
+
     /// Reports a trash failure during an undo on a volume that has a Trash (busy, locked, briefly
     /// blocked or unrecognised; see `isNoTrashFailure`). It must stay retryable: escalating to the
     /// permanent-delete prompt could destroy a file a retry would have trashed recoverably. The
@@ -394,9 +398,12 @@ extension FileSyncManager {
         run: UndoRunLog,
         on target: FileSyncManager
     ) async {
-        // Not left in place: the Trash retry renamed it and couldn't rename it back. Said in full.
+        // Not left in place: the Trash retry renamed it and couldn't rename it back. Said in full,
+        // and kept by `run` like every other item, so a run past its cap still names it.
         if let parked = error as? ParkedByTrashRetry {
-            Logger.shared.error("Undo (\(actionName)): \(destination.path) — \(parked.localizedDescription)")
+            if run.admit(.error, kind: Self.undoParkedKind, name: destination.path) {
+                Logger.shared.error("Undo (\(actionName)): \(destination.path) — \(parked.localizedDescription)")
+            }
             await MainActor.run { target.present(parked.alert, logged: false) }
             return
         }
@@ -812,6 +819,7 @@ extension FileSyncManager {
                         var restored = 0
                         var restoreFailures = 0
                         var leftInPlace = 0
+                        var parked = 0
                         var vanished = 0
                         // Copies the Trash refused that the user chose not to delete permanently.
                         var declined = 0
@@ -953,7 +961,7 @@ extension FileSyncManager {
                                 // permanent-delete prompt (as in deleteItems): a retry may trash
                                 // it recoverably.
                                 if !FileSyncManager.isNoTrashFailure(error) {
-                                    leftInPlace += 1
+                                    if error is ParkedByTrashRetry { parked += 1 } else { leftInPlace += 1 }
                                     await FileSyncManager.reportUndoTransientTrashFailure(of: item.destination, actionName: actionName, error: error, run: run, on: target)
                                 } else {
                                     trashFailures.append(item)
@@ -1039,6 +1047,7 @@ extension FileSyncManager {
                             logger.info(line)
                         }
                         logger.info("Undo (\(actionName)): removed \(removed) of \(items.count) copied item(s), \(vanished) already gone, \(duplicateRegistrations) duplicate registration(s) skipped, restored \(restored) overwritten original(s), \(restoreFailures) restore failure(s), \(leftInPlace) left in place (changed or busy)"
+                                    + (parked > 0 ? ", \(parked) \(FileSyncManager.undoParkedKind)" : "")
                                     + (declined > 0 ? ", \(declined) kept (permanent delete declined)" : "")
                                     + run.summaryNote)
                 }

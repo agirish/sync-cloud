@@ -59,6 +59,20 @@ struct FilingWalkthrough: Equatable {
         return result
     }
 
+    /// Puts back `snapshot`, the walkthrough as it stood on its last card, after the apply refused
+    /// the whole run (Verify All or another filing running): the user's approvals come back with
+    /// it, and pressing File again retries. Nothing happens when another walkthrough has started
+    /// meanwhile, which a restore would clobber.
+    /// - Returns: Whether it was put back.
+    @discardableResult
+    mutating func restoreAfterRefusal(_ snapshot: FilingWalkthrough) -> Bool {
+        guard !isRunning, snapshot.isRunning else { return false }
+        self = snapshot
+        Logger.shared.info("Filing walkthrough put back at file \(displayPosition) of \(queue.count) — "
+            + "the filing was refused before anything moved; \(approved.count) approval(s) kept")
+        return true
+    }
+
     /// Why an in-progress walkthrough went away. Each retirement logs its cause to
     /// `~/sync-cloud.log`, since to the user both look the same: the walkthrough vanished.
     enum RetirementCause {

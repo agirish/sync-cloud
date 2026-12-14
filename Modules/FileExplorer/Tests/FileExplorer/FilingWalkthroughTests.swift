@@ -187,4 +187,38 @@ import Sync
         #expect(!logged.contains(where: { $0.contains("Filing walkthrough") }),
                 "an idle cancel wrote a retirement line: \(Array(logged))")
     }
+
+    /// The apply refused the whole run (another filing or Verify All running): the walkthrough
+    /// comes back on its last card with the approvals banked before it, so File again retries.
+    @Test func aRefusedFilingPutsTheWalkthroughBackWithItsApprovals() {
+        var walk = FilingWalkthrough()
+        walk.start([row("a.pdf"), row("b.pdf"), row("c.pdf")])
+        _ = walk.advance(approved: true)
+        _ = walk.advance(approved: false)
+        let beforeLast = walk
+        let toFile = walk.advance(approved: true)
+        #expect(toFile?.map(\.fileName) == ["a.pdf", "c.pdf"])
+        #expect(!walk.isRunning)
+
+        let restored = walk.restoreAfterRefusal(beforeLast)
+        #expect(restored)
+        #expect(walk.current?.fileName == "c.pdf")
+        #expect(walk.approved.map(\.fileName) == ["a.pdf"])
+        // Retried, it files the same set.
+        let retried = walk.advance(approved: true)
+        #expect(retried?.map(\.fileName) == ["a.pdf", "c.pdf"])
+    }
+
+    /// A walkthrough started after the refused one is never clobbered by the restore.
+    @Test func aRefusalNeverReplacesAWalkthroughStartedSince() {
+        var walk = FilingWalkthrough()
+        walk.start([row("a.pdf")])
+        let beforeLast = walk
+        _ = walk.advance(approved: true)
+        walk.start([row("new.pdf")])
+
+        let clobbered = walk.restoreAfterRefusal(beforeLast)
+        #expect(!clobbered)
+        #expect(walk.current?.fileName == "new.pdf")
+    }
 }

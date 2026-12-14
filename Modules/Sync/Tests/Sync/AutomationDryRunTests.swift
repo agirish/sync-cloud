@@ -186,6 +186,7 @@ import Testing
         m.isFilingBatchRunning = true
         let refused = await m.applyAutomationFiling(rows: actionable)
         #expect(refused.filed == 0 && refused.failed == 0)
+        #expect(refused.refused, "a refused run read as a finished one, so the walkthrough's approvals go")
         #expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent("a.pdf").path),
                 "the file moved while another filing held the latch")
         #expect(m.banner?.message.contains("Another filing is still running") == true)
@@ -193,7 +194,8 @@ import Testing
 
         // Released, the same rows file, and the run leaves the latch free behind it.
         m.isFilingBatchRunning = false
-        #expect(await m.applyAutomationFiling(rows: actionable).filed == 1)
+        let filed = await m.applyAutomationFiling(rows: actionable)
+        #expect(filed.filed == 1 && !filed.refused)
         #expect(!m.isFilingBatchRunning)
     }
 
