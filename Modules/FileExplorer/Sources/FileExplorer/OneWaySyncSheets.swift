@@ -777,7 +777,10 @@ struct OneWaySyncOverviewSheet: View {
                         } else if controller.isPaused {
                             Button("Resume…") { Task { await controller.confirmResume() } }
                         } else if Self.changesWait(controller.ladder) {
-                            syncNow.accentedProminent()
+                            Button("Sync Now") { controller.syncNow() }
+                                .accentedProminent()
+                                .disabled(controller.syncNowRefusal != nil)
+                                .help(controller.syncNowRefusal ?? Self.syncNowHelp)
                         } else {
                             syncNow
                         }
@@ -826,8 +829,10 @@ struct OneWaySyncOverviewSheet: View {
     var syncNow: some View {
         Button("Sync Now") { controller.syncNow() }
             .disabled(controller.syncNowRefusal != nil)
-            .help(controller.syncNowRefusal ?? "Copy what changed in iCloud to Dropbox now")
+            .help(controller.syncNowRefusal ?? Self.syncNowHelp)
     }
+
+    static let syncNowHelp = "Copy what changed in iCloud to Dropbox now"
 
     /// Syncs run only on Sync Now, said where the sync's state is.
     var manualTag: some View {
