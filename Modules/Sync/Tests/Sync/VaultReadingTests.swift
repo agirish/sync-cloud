@@ -347,6 +347,25 @@ import Testing
         #expect(other.placement(for: .passport) == loose.placement(for: .passport))
     }
 
+    /// VD10: a passport kept twice, as it came and made smaller, is read from the original. By
+    /// name alone the smaller copy came first ("(compressed)" sorts before "(orig)", and
+    /// "-compressed" before ".pdf").
+    @Test func aCopyMadeSmallerRanksBelowItsOriginal() {
+        func placed(_ name: String) -> Int {
+            VaultSource(path: "/Users/a/Documents/Immigration/Passport/Anna/\(name)", role: "", rank: 0).placement(for: .passport)
+        }
+        #expect(placed("Passport - Anna (compressed).pdf") < placed("Passport - Anna (orig).pdf"))
+        #expect(placed("Anna Passport-compressed.pdf") < placed("Anna Passport.pdf"))
+        #expect(placed("Passport COMPRESSED.pdf") < placed("Passport.pdf"))
+        // A word that only contains it is not it.
+        #expect(placed("Uncompressed Passport.pdf") == placed("Passport.pdf"))
+        let facts = VaultReadFacts(category: .passport, sources: [
+            VaultSource(path: "/Users/a/Documents/Immigration/Passport/Anna/Passport - Anna (orig).pdf", role: "Passport", rank: 40),
+            VaultSource(path: "/Users/a/Documents/Immigration/Passport/Anna/Passport - Anna (compressed).pdf", role: "Passport", rank: 40),
+        ])
+        #expect(facts.primary?.path.hasSuffix("(orig).pdf") == true)
+    }
+
     /// The 2026-11-25 review: Backup archives a copy only below the folder read. A drive or folder
     /// called Backup above it is where everything lives, so it archives nothing; Archive above
     /// still does, as it always has.

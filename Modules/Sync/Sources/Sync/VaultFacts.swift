@@ -92,7 +92,8 @@ public struct VaultSource: Codable, Equatable, Hashable, Sendable {
     /// page: `…/Immigration/Passport/Sigrid` for a passport is where it lives; a copy attached to
     /// a petition or an application ("Supporting Documents", "Petition", "Evidence") is a copy;
     /// one in an Archive or Backup folder is an old copy, and one not yet filed (TODO, TMP) ranks
-    /// below a filed one too.
+    /// below a filed one too. So does a copy whose name says it was made smaller ("Passport
+    /// (compressed)", "Passport-compressed"), beside the original it was made from (VD10).
     public func placement(for category: VaultCategory) -> Int {
         let folders = (path as NSString).deletingLastPathComponent.lowercased()
             .split(separator: "/").map(String.init)
@@ -102,7 +103,15 @@ public struct VaultSource: Codable, Equatable, Hashable, Sendable {
         if folders.contains(where: VaultReading.ranksBelowFiled) {
             score -= 1
         }
+        if Self.isMadeSmaller(path) { score -= 1 }
         return score
+    }
+
+    /// Whether the file's name says it is a smaller copy of another: "compressed" as a word of
+    /// its name, never inside another word.
+    static func isMadeSmaller(_ path: String) -> Bool {
+        ((path as NSString).lastPathComponent as NSString).deletingPathExtension.lowercased()
+            .split(whereSeparator: { !$0.isLetter }).contains("compressed")
     }
 
     /// The folders a kind of ID is filed in when it is the original.

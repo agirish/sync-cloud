@@ -237,7 +237,7 @@ import Testing
         #expect(policy.title == "Subaru · Policy number")
         // Columns read as one line: the policy's number, then its effective date.
         let row = ["Policy Number: 12345-67-89 01-01-2022"]
-        #expect(Self.read(row, at: "Home/HOA/Coverage/2022/limits.pdf").first?.value == "12345-67-89")
+        #expect(Self.read(row, at: "Home/Insurance/Coverage/2022/limits.pdf").first?.value == "12345-67-89")
         let student = try #require(Self.read(["Twin Willow Elementary", "Student ID: 2045871"],
                                              at: "School/US/Liv/Twin Willow/Report Card 2025.pdf").first)
         #expect(student.facts.form == "Student ID")
@@ -481,7 +481,7 @@ import Testing
         }
         #expect(card("Home/Insurance/2026/Policy.pdf") == .insurance)
         #expect(card("Vehicles/Insurance/2025/ID Cards.pdf") == .insurance)
-        #expect(card("Home/HOA/Insurance/Master Policy.pdf") == .insurance)
+        #expect(card("Home/Insurance/Policy/Hippo Policy.pdf") == .insurance)
         #expect(card("Finance/Auto Insurance/Declarations.pdf") == .insurance)
         #expect(card("Vehicles/Tesla/Insurance Policy.pdf") == .insurance)
         #expect(card("Health/Medical/Visitor Insurance/Trip.pdf") == .health)
@@ -500,6 +500,38 @@ import Testing
         #expect(card("Misc/Membership.pdf", "Member ID") == .other)
         // A word that only ends in "insurance" is no Insurance folder.
         #expect(card("Reinsurance/Notice.pdf") == .other)
+    }
+
+    /// VD7: numbers printed on the household's papers that are someone else's. An association's
+    /// cover is the association's; a group plan's master policy is everyone's; a loan number on
+    /// an insurance paper is the lender's, not the insurer's.
+    @Test func anotherPartysNumbersAreNotTakenForOurs() {
+        let root = "/Users/anna/Documents/"
+        func finds(_ path: String, _ lines: [String]) -> [VaultFind] {
+            VaultReading.read(pages: [lines], from: root + path).finds
+        }
+        // The association's master policy and its directors' cover, wherever under its folder.
+        #expect(finds("Home/HOA/Coverage/Current Coverage Limits.pdf", ["Policy Number: 72345-61-08"]).isEmpty)
+        #expect(finds("Home/HOA/Insurance/Certificate.pdf", ["DIRECTORS & OFFICERS - POLICY # ABCD1234567890"]).isEmpty)
+        #expect(finds("Home/Bayview Association/2025/Notice.pdf", ["Policy number 72345-61-08"]).isEmpty)
+        // The association's account with its insurer, on its cover's papers.
+        let billed = ["PREMIUM WILL BE BILLED. ACCT # A123456789-012-34567."]
+        #expect(finds("Home/HOA/Coverage/Policy Extension.pdf", billed).isEmpty)
+        #expect(finds("Home/Insurance/Policy Extension.pdf", billed).count == 1, "the household's own is read")
+        // Its bills are the household's own account with it.
+        #expect(finds("Home/HOA/Statements/2025/1. Jan 2025.pdf", ["Account Number 40217"]).map(\.value) == ["40217"])
+        // The household's own policy beside a group plan's master policy.
+        let visit = finds("Health/Medical/Visitor Insurance/2025 - Trip/Certificate.pdf",
+                          ["Master Policy Number: G12345678", "Policy #: 418273645012"])
+        #expect(visit.map(\.value) == ["418273645012"])
+        // A loan number on the insurer's evidence of insurance: a loan, issued by no insurer.
+        let loan = try? #require(finds("Home/Insurance/2025/Hippo Evidence of Insurance.pdf",
+                                       ["Hippo Insurance Services", "Loan Number: 512345678"]).first { $0.facts.form == "Loan number" })
+        #expect(loan?.category == .loans)
+        #expect(loan?.title == "Loan number")
+        // The same number on the lender's own paper keeps the lender.
+        let statement = finds("Home/Mortgage/2025/Union Home Mortgage - Apr 2025.pdf", ["UNION HOME MORTGAGE CORP.", "Loan Number: 512345678"])
+        #expect(statement.first?.title.hasPrefix("Union Home Mortgage") == true)
     }
 
     @Test func aWordRunIntoANumberAndTheNextColumnAreNotTheNumbers() {

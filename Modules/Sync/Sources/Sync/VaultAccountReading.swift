@@ -65,6 +65,12 @@ extension VaultReading {
     static func accountNumbers(on page: PrintedPage, from path: String, under roots: [String] = [],
                                people: [Person] = [], issuers: VaultIssuers = VaultIssuers()) -> [VaultFind] {
         guard VaultReadPlan.area(of: path, under: roots) == .accounts else { return [] }
+        // An association's own cover, filed under its Coverage or Insurance: every number on it,
+        // its policy and its account with the insurer, is the association's (VD7).
+        let association = isAssociationPaper(path, under: roots)
+        if association, VaultReadPlan.place(of: path, under: roots).contains(where: {
+            ["coverage", "insurance"].contains($0.lowercased())
+        }) { return [] }
         var out: [VaultFind] = []
         var seen = Set<String>()
         let facts = AccountPageFacts(page: page, path: path, roots: roots, people: people, issuers: issuers)
@@ -75,9 +81,15 @@ extension VaultReading {
             let reader = isVINKind ? PrintedPage.reader(vinPattern) : VaultAccountValue.leading
             var rows: [PrintedPage.Hit] = []
             var label = ""
+            // Not ours (VD7): a policy number on an association's paper is the association's own
+            // cover (its master or D&O policy), and a "Master Policy Number" is the group plan's,
+            // shared by everyone it covers.
+            let isPolicy = kind.name == "Policy number"
+            if isPolicy && association { continue }
             for each in kind.labels + (school ? kind.schoolLabels : []) {
                 rows = page.values([each], reader, skipping: beforeNumber,
                                    keeping: { isVINKind ? vin($0) : accountNumber($0) })
+                if isPolicy { rows.removeAll { page.lines[$0.label].lowercased().contains("master policy") } }
                 if !rows.isEmpty { label = each; break }
             }
             guard !rows.isEmpty else { continue }
@@ -232,7 +244,9 @@ extension VaultReading {
     private static func accountFind(_ value: String, kind: String, facts pageFacts: AccountPageFacts, born: Date? = nil,
                                     subscriberLabel: Bool = false) -> VaultFind {
         let (page, path) = (pageFacts.page, pageFacts.path)
-        let issuer = pageFacts.issuer
+        // A loan number on an insurance paper is the lender's, printed for the mortgagee: the
+        // insurer the paper names did not issue it (VD7).
+        let issuer = kind == "Loan number" && isInsurancePaper(path, under: pageFacts.roots) ? nil : pageFacts.issuer
         let category = accountCategory(path, kind: kind, under: pageFacts.roots)
         // A row's birth date says whose the number is; the page's one name, on a family's card,
         // would make every row the first person's.
@@ -490,6 +504,21 @@ extension VaultReading {
         return nil
     }
 
+    /// Whether a paper is filed under a homeowners' association ("HOA", "Maple Glen Association"):
+    /// the association's own papers, whose policies cover it, not the household.
+    static func isAssociationPaper(_ path: String, under roots: [String] = []) -> Bool {
+        VaultReadPlan.place(of: path, under: roots).map { $0.lowercased() }.contains { folder in
+            folder == "hoa" || folder.hasSuffix(" hoa") || folder.split(separator: " ").contains("association")
+        }
+    }
+
+    /// Whether a paper is filed under Insurance ("Insurance", "Visitor Insurance").
+    static func isInsurancePaper(_ path: String, under roots: [String] = []) -> Bool {
+        VaultReadPlan.place(of: path, under: roots).map { $0.lowercased() }.contains {
+            $0 == "insurance" || $0.hasSuffix(" insurance")
+        }
+    }
+
     /// The card a number goes on: a loan's or a mortgage's on Loans & Mortgage, though a cover
     /// sheet filed under Insurance prints it (VT53), and a car's loan on Vehicles; under Health,
     /// Health & Medical, visitor insurance too (SU); a policy number filed under Insurance or
@@ -501,7 +530,7 @@ extension VaultReading {
         if kind == "VIN" { return .vehicles }
         let folders = Set(VaultReadPlan.place(of: path, under: roots).map { $0.lowercased() })
         let vehicles = folders.contains("vehicles") || folders.contains("vehicle") || folders.contains("cars")
-        let insurance = folders.contains { $0 == "insurance" || $0.hasSuffix(" insurance") }
+        let insurance = isInsurancePaper(path, under: roots)
         if folders.contains("mortgage") || (kind == "Loan number" && !vehicles) { return .loans }
         if folders.contains("health") { return .health }
         if kind == "Policy number" && (insurance || vehicles) { return .insurance }
