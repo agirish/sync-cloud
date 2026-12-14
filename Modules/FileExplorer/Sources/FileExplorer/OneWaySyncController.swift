@@ -571,15 +571,21 @@ public final class OneWaySyncController: ObservableObject {
         let stopFlag = self.stopFlag
         let known = previewContents
         previewContents = OneWaySyncReadContents()
+        // Reports reach the main actor late: none may overwrite what follows the look.
+        let looked = OneWaySyncStopFlag()
+        let report = Self.throttled { [weak self] report in
+            guard let self, !stopFlag.isSet, !looked.isSet, self.activity != nil else { return }
+            self.activity = OneWaySyncWords.lookingShort(report)
+        }
         func lookNow() async -> OneWaySyncLook {
             let now = Date()
             return await Task.detached(priority: .userInitiated) {
                 OneWaySyncRun.look(record: record, state: state, exclusions: exclusions, places: places, download: true, now: now,
-                                   outside: store.loadOutside(), known: known, isCancelled: { stopFlag.isSet })
+                                   outside: store.loadOutside(), known: known, progress: report, isCancelled: { stopFlag.isSet })
             }.value
         }
         var look = await lookNow()
-        if Task.isCancelled || stopFlag.isSet { return }
+        if Task.isCancelled || stopFlag.isSet { looked.set(true); return }
         // A swap of names the app quit in the middle of: its parked file goes back first.
         if !look.dropbox.parked.isEmpty {
             let parked = look.dropbox.parked
@@ -592,6 +598,7 @@ public final class OneWaySyncController: ObservableObject {
             if back?.putBack.isEmpty == false { look = await lookNow() }
         }
         mark("look")
+        looked.set(true)
         if Task.isCancelled || stopFlag.isSet { return }
         let notHere = look.dropboxNotHere
         if !notHere.isEmpty {
@@ -1110,7 +1117,8 @@ public final class OneWaySyncController: ObservableObject {
     }
 
     /// The first run's preview: what Start would do. Offloaded files aren't downloaded for it.
-    public func preview(_ draft: OneWaySyncSetupDraft, folders: [String], settings: OneWaySyncSettings) async -> OneWaySyncLook? {
+    public func preview(_ draft: OneWaySyncSetupDraft, folders: [String], settings: OneWaySyncSettings,
+                        progress: @escaping @MainActor (OneWaySyncLookProgress) -> Void = { _ in }) async -> OneWaySyncLook? {
         guard let record = firstRunRecord(draft, folders: folders) else { return nil }
         let places = OneWaySyncPlaces(iCloudParent: draft.iCloudParent, dropboxParent: draft.dropboxParent,
                                       dropboxAccountFolder: draft.dropboxAccount!, staging: staging)
@@ -1120,10 +1128,11 @@ public final class OneWaySyncController: ObservableObject {
         // other folders ticked) would otherwise read every file to the end for nothing.
         let cancelled = OneWaySyncStopFlag()
         let started = Date()
+        let report = Self.throttled { report in if !cancelled.isSet { progress(report) } }
         let look = await withTaskCancellationHandler {
             await Task.detached(priority: .userInitiated) {
                 OneWaySyncRun.look(record: record, state: state, exclusions: exclusions, places: places, download: false,
-                                   now: Date(), isCancelled: { cancelled.isSet })
+                                   now: Date(), progress: report, isCancelled: { cancelled.isSet })
             }.value
         } onCancel: {
             cancelled.set(true)
@@ -1392,6 +1401,20 @@ final class OneWaySyncStopFlag: @unchecked Sendable {
     private var value = false
     var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
     func set(_ newValue: Bool) { lock.lock(); value = newValue; lock.unlock() }
+}
+
+extension OneWaySyncController {
+    /// A look's progress, handed to `show` on the main actor at most twice a second, and always
+    /// the last of a batch, so a count never stops short of what was read.
+    nonisolated static func throttled(_ show: @escaping @MainActor (OneWaySyncLookProgress) -> Void)
+        -> @Sendable (OneWaySyncLookProgress) -> Void {
+        let beat = OneWaySyncProgressBeat()
+        return { report in
+            let last = report.phase == .comparing && report.files > 0 && report.filesDone == report.files
+            guard last || report.filesDone == 0 || beat.due() else { return }
+            Task { @MainActor in show(report) }
+        }
+    }
 }
 
 /// Lets a progress report through at most twice a second.

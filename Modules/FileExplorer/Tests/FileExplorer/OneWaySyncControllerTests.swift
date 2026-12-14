@@ -115,6 +115,38 @@ import Sync
         #expect(await stopped.value == nil)
     }
 
+    /// Step 3 counts what the preview has compared, and the toolbar says it shorter.
+    @Test func aLookUnderWayIsSaidInFilesAndBytes() {
+        #expect(OneWaySyncWords.looking(OneWaySyncLookProgress(phase: .listing)) == "Listing both folders…")
+        #expect(OneWaySyncWords.looking(OneWaySyncLookProgress(phase: .comparing)) == "Comparing both folders…")
+        let midway = OneWaySyncLookProgress(phase: .comparing, filesDone: 4_200, files: 15_300,
+                                            bytesDone: 1_200_000_000, bytes: 9_000_000_000)
+        #expect(OneWaySyncWords.looking(midway)
+                == "Compared \(4_200.formatted()) of \(15_300.formatted()) files · \(OneWaySyncWords.bytes(1_200_000_000)) of \(OneWaySyncWords.bytes(9_000_000_000))")
+        #expect(OneWaySyncWords.lookingShort(midway) == "Comparing \(4_200.formatted()) of \(15_300.formatted())")
+        #expect(OneWaySyncWords.lookingShort(OneWaySyncLookProgress(phase: .listing)) == "Listing")
+    }
+
+    /// Setup's preview reports as it reads, ending on the whole count.
+    @Test func setupsPreviewReportsItsProgressToTheEnd() async throws {
+        let scratch = try Scratch()
+        for name in ["Will", "Deed", "Trust"] {
+            for base in [scratch.iCloud, scratch.dropbox] {
+                try Data("\(name) the same on both".utf8).write(to: base.appendingPathComponent("Legal/\(name).pdf"))
+            }
+        }
+        let (controller, _) = scratch.controller()
+        let draft = await controller.draft(iCloudParent: scratch.iCloud, dropboxParent: scratch.dropbox)
+        var reports: [OneWaySyncLookProgress] = []
+        let look = await controller.preview(draft, folders: ["Legal"], settings: OneWaySyncSettings()) { reports.append($0) }
+        #expect(look?.summary.same == 3)
+        // Reports hop to the main actor after the look returns: wait for the last.
+        let deadline = Date().addingTimeInterval(10)
+        while reports.last.map({ $0.filesDone < 6 }) ?? true, Date() < deadline { await Task.yield(); try await Task.sleep(for: .milliseconds(10)) }
+        #expect(reports.first?.phase == .listing)
+        #expect(reports.last?.filesDone == 6 && reports.last?.files == 6)
+    }
+
     /// A takeover's first run says so in its state, so its Dropbox-only files are offered as a
     /// group; any other first run doesn't.
     @Test func aTakeoversFirstRunIsMarked() throws {

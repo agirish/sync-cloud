@@ -131,6 +131,8 @@ struct OneWaySyncSetupSheet: View {
     @State private var preview: OneWaySyncLook?
     /// The preview being read, cancelled when what it was asked for changes.
     @State private var previewTask: Task<Void, Never>?
+    /// How far the preview being read has got.
+    @State private var previewProgress: OneWaySyncLookProgress?
     @State private var showing: String?
     @State private var problem: String?
     @State private var starting = false
@@ -301,6 +303,7 @@ struct OneWaySyncSetupSheet: View {
         previewTask?.cancel()
         previewTask = nil
         preview = nil
+        previewProgress = nil
     }
 
     func refreshPreview() async {
@@ -309,7 +312,11 @@ struct OneWaySyncSetupSheet: View {
             return
         }
         let asked = ticked
-        let look = await controller.preview(draft, folders: Array(asked), settings: settings)
+        let look = await controller.preview(draft, folders: Array(asked), settings: settings) { report in
+            // Reports reach the main actor late: none after the preview itself, or for other folders.
+            guard step == .check, ticked == asked, preview == nil else { return }
+            previewProgress = report
+        }
         // A preview of other folders, or one the sheet has moved on from, is never shown.
         guard !Task.isCancelled, step == .check, ticked == asked else { return }
         preview = look
@@ -538,7 +545,9 @@ struct OneWaySyncSetupSheet: View {
         } else {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("Reading both folders…").foregroundStyle(.secondary)
+                Text(previewProgress.map(OneWaySyncWords.looking) ?? "Reading both folders…")
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
             }
         }
         Toggle("These folders aren’t shared with anyone on Dropbox", isOn: $notShared)

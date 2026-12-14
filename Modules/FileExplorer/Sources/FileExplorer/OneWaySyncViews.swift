@@ -579,6 +579,21 @@ enum OneWaySyncWords {
         }
     }
 
+    /// A look under way, as setup's step 3 says it: "Compared 4,200 of 15,300 files · 1.2 GB of 9 GB".
+    static func looking(_ progress: OneWaySyncLookProgress) -> String {
+        guard progress.phase == .comparing else { return "Listing both folders…" }
+        guard progress.files > 0 else { return "Comparing both folders…" }
+        return "Compared \(progress.filesDone.formatted()) of \(progress.files.formatted()) files · "
+            + "\(bytes(progress.bytesDone)) of \(bytes(progress.bytes))"
+    }
+
+    /// The same, as short as the toolbar's rung needs: "Comparing 4,200 of 15,300".
+    static func lookingShort(_ progress: OneWaySyncLookProgress) -> String {
+        guard progress.phase == .comparing else { return "Listing" }
+        guard progress.files > 0 else { return "Comparing" }
+        return "Comparing \(progress.filesDone.formatted()) of \(progress.files.formatted())"
+    }
+
     static func bytes(_ count: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: count, countStyle: .file)
     }

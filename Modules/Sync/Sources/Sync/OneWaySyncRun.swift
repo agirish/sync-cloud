@@ -187,6 +187,25 @@ extension OneWaySyncRunResult {
 ///
 /// Blocking: every call reads or writes the disk. The caller runs it off the main thread; the
 /// apply hops onto its own queue for the writes, so the cooperative pool never waits on a disk.
+/// How far a look has got: listing both sides, then reading the contents the plan needs. The
+/// totals grow as the planner asks for more; a first run asks for nearly all of them at once.
+public struct OneWaySyncLookProgress: Sendable, Equatable {
+    public enum Phase: Sendable, Equatable { case listing, comparing }
+    public var phase: Phase
+    public var filesDone = 0
+    public var files = 0
+    public var bytesDone: Int64 = 0
+    public var bytes: Int64 = 0
+
+    public init(phase: Phase, filesDone: Int = 0, files: Int = 0, bytesDone: Int64 = 0, bytes: Int64 = 0) {
+        self.phase = phase
+        self.filesDone = filesDone
+        self.files = files
+        self.bytesDone = bytesDone
+        self.bytes = bytes
+    }
+}
+
 /// Contents an earlier look read, kept so the next one need not read them again: setup's preview
 /// reads every file a first run compares, and *Start Syncing* follows within minutes.
 /// A hash is taken back only for a file whose size, date, change time and ID are all still what
@@ -249,9 +268,11 @@ public enum OneWaySyncRun {
         record: OneWaySyncRecord, state: OneWaySyncSavedState, exclusions: OneWaySyncExclusions,
         places: OneWaySyncPlaces, download: Bool, now: Date, outside: OneWaySyncOutsideFiles = OneWaySyncOutsideFiles(),
         known: OneWaySyncReadContents = OneWaySyncReadContents(),
+        progress: @escaping @Sendable (OneWaySyncLookProgress) -> Void = { _ in },
         isShared: @escaping @Sendable (URL) -> Bool = OneWaySyncLister.reportsShared,
         isCancelled: @escaping @Sendable () -> Bool = { false }
     ) -> OneWaySyncLook {
+        progress(OneWaySyncLookProgress(phase: .listing))
         var iCloudLister = OneWaySyncLister(side: .iCloud, parent: places.iCloudParent)
         var dropboxLister = OneWaySyncLister(side: .dropbox, parent: places.dropboxParent)
         iCloudLister.isShared = isShared
@@ -281,7 +302,8 @@ public enum OneWaySyncRun {
             window: state.window, confirmed: confirmed, outside: outside.byID, now: now)
         known.fill(&pass.iCloud.items, side: .iCloud)
         known.fill(&pass.dropbox.items, side: .dropbox)
-        var hashes = Hashes(places: places, download: download, isCancelled: isCancelled)
+        progress(OneWaySyncLookProgress(phase: .comparing))
+        var hashes = Hashes(places: places, download: download, isCancelled: isCancelled, report: progress)
         hashes.read(firstRunCandidates(pass), into: &pass)
         var plan = OneWaySyncPlanner.plan(pass)
         for _ in 0..<4 {
@@ -374,6 +396,8 @@ public enum OneWaySyncRun {
         let places: OneWaySyncPlaces
         let download: Bool
         let isCancelled: @Sendable () -> Bool
+        let report: @Sendable (OneWaySyncLookProgress) -> Void
+        var progress = OneWaySyncLookProgress(phase: .comparing)
         var tried: Set<String> = []
         var leftUnread: Set<String> = []
 
@@ -381,11 +405,12 @@ public enum OneWaySyncRun {
         @discardableResult
         mutating func read(_ wanted: (iCloud: [String], dropbox: [String]), into pass: inout OneWaySyncPass) -> Bool {
             var changed = false
+            // Every side's files to read are found first, so the progress counts the whole batch.
+            // Each listing is taken out of the pass while read, so setting a hash doesn't copy it;
+            // and found by an index built once: a scan per path made a first run of thousands of
+            // files take minutes.
+            var batches: [(side: OneWaySyncSide, items: [OneWaySyncItem], queue: [Int])] = []
             for (side, paths) in [(OneWaySyncSide.iCloud, wanted.iCloud), (.dropbox, wanted.dropbox)] where !paths.isEmpty {
-                let base = side == .iCloud ? places.iCloudParent : places.dropboxParent
-                // Taken out of the pass while read, so setting a hash doesn't copy the listing;
-                // and found by an index built once: a scan per path made a first run of
-                // thousands of files take minutes.
                 var items: [OneWaySyncItem]
                 if side == .iCloud { items = pass.iCloud.items; pass.iCloud.items = [] } else { items = pass.dropbox.items; pass.dropbox.items = [] }
                 var byKey: [String: Int] = [:]
@@ -393,23 +418,40 @@ public enum OneWaySyncRun {
                     let key = side.nameKey(item.path)
                     if byKey[key] == nil { byKey[key] = index }
                 }
+                var queue: [Int] = []
                 for path in paths {
                     let key = side.nameKey(path)
                     let tag = (side == .iCloud ? "i:" : "d:") + key
-                    guard !isCancelled(), tried.insert(tag).inserted else { continue }
+                    guard tried.insert(tag).inserted else { continue }
                     guard let index = byKey[key], items[index].contentHash == nil else { continue }
                     if side == .iCloud, !items[index].isDownloaded, !download {
                         leftUnread.insert(items[index].path)
                         continue
                     }
-                    guard let url = try? OneWaySyncDisk.url(items[index].path, in: base),
+                    queue.append(index)
+                    progress.files += 1
+                    progress.bytes += max(0, items[index].size)
+                }
+                batches.append((side, items, queue))
+            }
+            if batches.contains(where: { !$0.queue.isEmpty }) { report(progress) }
+            for batch in batches.indices {
+                let side = batches[batch].side
+                let base = side == .iCloud ? places.iCloudParent : places.dropboxParent
+                for index in batches[batch].queue {
+                    guard !isCancelled() else { break }
+                    let item = batches[batch].items[index]
+                    progress.filesDone += 1
+                    progress.bytesDone += max(0, item.size)
+                    defer { report(progress) }
+                    guard let url = try? OneWaySyncDisk.url(item.path, in: base),
                           let hash = OneWaySyncContents.hash(at: url.path, download: side == .iCloud && download,
                                                              isCancelled: isCancelled) else { continue }
-                    leftUnread.remove(items[index].path)
-                    items[index].contentHash = hash
+                    leftUnread.remove(item.path)
+                    batches[batch].items[index].contentHash = hash
                     changed = true
                 }
-                if side == .iCloud { pass.iCloud.items = items } else { pass.dropbox.items = items }
+                if side == .iCloud { pass.iCloud.items = batches[batch].items } else { pass.dropbox.items = batches[batch].items }
             }
             return changed
         }
