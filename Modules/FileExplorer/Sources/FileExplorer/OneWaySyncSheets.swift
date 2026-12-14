@@ -124,6 +124,8 @@ struct OneWaySyncSetupSheet: View {
         ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/CloudStorage/Dropbox/Documents")
     @State private var draft: OneWaySyncSetupDraft?
     @State private var ticked: Set<String> = []
+    /// The iCloud and Dropbox folders the ticks were set for; another pair starts all ticked again.
+    @State private var tickedPair: [String]?
     @State private var whenDeleted: OneWaySyncSettings.WhenDeletedRenamedOrMoved = .matchICloud
     @State private var whenEdited: OneWaySyncSettings.WhenEdited = .askMe
     @State private var notify = true
@@ -242,9 +244,9 @@ struct OneWaySyncSetupSheet: View {
         OneWaySyncSettings(whenDeletedRenamedOrMoved: whenDeleted, whenEdited: whenEdited)
     }
 
-    /// Nothing is ticked for you, ever: a pair opened from the panes can be your whole Documents.
-    /// Only *Review First Run* and *Choose Folders* start from the folders already synced, and a
-    /// folder made in Dropbox here is ticked.
+    /// The pair you picked is what you asked to sync, so every folder it offers starts ticked, for
+    /// you to untick. *Review First Run* and *Choose Folders* start from the folders already synced,
+    /// panes showing one folder to sync tick that folder, and a folder made in Dropbox here is ticked.
     func load() async {
         if draft == nil {
             if let prefill = controller.setupPrefill, !choosingFolders {
@@ -263,6 +265,7 @@ struct OneWaySyncSetupSheet: View {
             whenEdited = state.settings.whenEdited
         }
         var draft = await controller.draft(iCloudParent: iCloudParent, dropboxParent: dropboxParent)
+        var lookingAt: String?
         // The panes showing a folder that is itself one to sync (Columns open on SyncCloud Test ▸
         // Family): the pair is the folders that hold it.
         if fromPanes, self.draft == nil, !draft.choices.contains(where: \.canTick),
@@ -273,22 +276,32 @@ struct OneWaySyncSetupSheet: View {
                 iCloudParent = up.iCloudParent
                 dropboxParent = up.dropboxParent
                 controller.setupOpened(dropboxParent: dropboxParent)
+                lookingAt = iCloudParent.lastPathComponent
                 draft = up
             }
         }
+        let pair = [iCloudParent.path, dropboxParent.path]
+        let freshPair = tickedPair != pair
         self.draft = draft
         ticked = Self.ticks(offered: Set(draft.choices.filter(\.canTick).map(\.name)),
                             synced: controller.record.map { Set($0.syncedFolders.map(\.iCloudPath)) },
-                            startsFromSynced: choosingFolders || (replacing && ticked.isEmpty && !fromPanes), current: ticked)
+                            startsFromSynced: choosingFolders || (replacing && ticked.isEmpty && !fromPanes), current: ticked,
+                            freshPair: freshPair, lookingAt: lookingAt)
+        tickedPair = pair
         dropPreview()
     }
 
     /// What is ticked once the folders are read: the synced folders, for *Choose Folders* and
-    /// *Review First Run*; otherwise only what you ticked yourself that is still offered. Never
-    /// everything offered.
+    /// *Review First Run*; for a pair read for the first time, every folder offered, or only the
+    /// one the panes were showing; otherwise what was ticked that is still offered, so your
+    /// unticks hold when the folders are read again.
     nonisolated static func ticks(offered: Set<String>, synced: Set<String>?, startsFromSynced: Bool,
-                                  current: Set<String>) -> Set<String> {
+                                  current: Set<String>, freshPair: Bool = false, lookingAt: String? = nil) -> Set<String> {
         if startsFromSynced, let synced { return synced.intersection(offered) }
+        if freshPair {
+            if let lookingAt, offered.contains(lookingAt) { return [lookingAt] }
+            return offered
+        }
         return current.intersection(offered)
     }
 

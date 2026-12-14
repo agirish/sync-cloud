@@ -82,6 +82,9 @@ Requires **macOS 26**, unchanged from v7.2.
 
 ### One-way sync
 
+- **Setup ticks every folder it offers.** The two folders you pick are what you asked to sync, so
+  each folder found in both starts ticked; untick any to leave it out. Choose Folders still starts
+  from what syncs now.
 - **Stop ends a wait for a download.** A copy, a replace or a hash could wait up to ten minutes for
   an offloaded iCloud file to download, and Stop didn't reach it. The step is left for the next
   sync.

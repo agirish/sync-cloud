@@ -75,15 +75,26 @@ import Sync
         #expect(OneWaySyncController.prefill(fromPanes: [dropbox, dropbox]) == nil)
     }
 
-    /// Setup ticks nothing for you: opened on your whole Documents, every folder offered stays
-    /// unticked until you tick it.
-    @Test func setupNeverTicksTheFoldersItOffers() {
+    /// The pair you pick is what you asked to sync: setup ticks every folder it offers, for you to
+    /// untick, and keeps your unticks when the folders are read again.
+    @Test func setupTicksEveryFolderItOffersAndKeepsYourUnticks() {
         let offered: Set<String> = ["Family", "Finance", "Legal"]
-        #expect(OneWaySyncSetupSheet.ticks(offered: offered, synced: nil, startsFromSynced: false, current: []).isEmpty)
-        #expect(OneWaySyncSetupSheet.ticks(offered: offered, synced: ["Legal"], startsFromSynced: false, current: []).isEmpty)
+        #expect(OneWaySyncSetupSheet.ticks(offered: offered, synced: nil, startsFromSynced: false, current: [],
+                                           freshPair: true) == offered)
+        // Another pair chosen: all of its folders, whatever was ticked for the last one.
+        #expect(OneWaySyncSetupSheet.ticks(offered: offered, synced: ["Legal"], startsFromSynced: false, current: ["Gone"],
+                                           freshPair: true) == offered)
+        // The panes showed one folder to sync: that one alone.
+        #expect(OneWaySyncSetupSheet.ticks(offered: offered, synced: nil, startsFromSynced: false, current: [],
+                                           freshPair: true, lookingAt: "Family") == ["Family"])
+        #expect(OneWaySyncSetupSheet.ticks(offered: offered, synced: nil, startsFromSynced: false, current: [],
+                                           freshPair: true, lookingAt: "Gone") == offered)
+        // Read again for the same pair (a folder made in Dropbox, say): your unticks hold.
         #expect(OneWaySyncSetupSheet.ticks(offered: offered, synced: nil, startsFromSynced: false, current: ["Family", "Gone"]) == ["Family"])
-        // Choose Folders starts from what syncs now.
-        #expect(OneWaySyncSetupSheet.ticks(offered: offered, synced: ["Legal", "Old"], startsFromSynced: true, current: []) == ["Legal"])
+        #expect(OneWaySyncSetupSheet.ticks(offered: offered, synced: nil, startsFromSynced: false, current: []).isEmpty)
+        // Choose Folders starts from what syncs now, never everything offered.
+        #expect(OneWaySyncSetupSheet.ticks(offered: offered, synced: ["Legal", "Old"], startsFromSynced: true, current: [],
+                                           freshPair: true) == ["Legal"])
     }
 
     /// In Choose Folders, a folder ticked now that doesn't sync yet needs "not shared on Dropbox"
