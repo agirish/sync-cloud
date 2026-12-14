@@ -280,9 +280,18 @@ public struct OneWaySyncNowRows: View {
                         let row = OneWaySyncNoticeRow(notice)
                         rowView(title: notice.title, detail: notice.detail, raisedAt: notice.raisedAt, held: false, id: notice.id) {
                             ForEach(notice.buttons, id: \.self) { button in
-                                Button(button.title) { controller.perform(button, row: row, from: host) }
-                                    .disabled(disabled(button))
-                                    .help(help(button))
+                                if button == .showThem, controller.finding == notice.id {
+                                    // Waiting for a look to say which files: the click was taken.
+                                    HStack(spacing: 6) {
+                                        ProgressView().controlSize(.small)
+                                        Text("Finding them…").foregroundStyle(.secondary)
+                                    }
+                                    .accessibilityElement(children: .combine)
+                                } else {
+                                    Button(button.title) { controller.perform(button, row: row, from: host) }
+                                        .disabled(disabled(button))
+                                        .help(help(button))
+                                }
                             }
                             Button("Dismiss") { center.dismissOneWaySync(notice.id) }
                         }

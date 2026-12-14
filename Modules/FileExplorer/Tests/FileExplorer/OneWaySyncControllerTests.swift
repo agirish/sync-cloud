@@ -147,6 +147,32 @@ import Sync
         #expect(reports.last?.filesDone == 6 && reports.last?.files == 6)
     }
 
+    /// *Show Them* with no look in hand takes the running sync's look rather than reading every
+    /// file a second time beside it, and says it is finding them meanwhile.
+    @Test func showThemTakesTheRunningSyncsLookAndSaysItIsFinding() async throws {
+        let scratch = try Scratch()
+        let (controller, _) = scratch.controller()
+        let draft = await controller.draft(iCloudParent: scratch.iCloud, dropboxParent: scratch.dropbox)
+        let running = try #require(await controller.preview(draft, folders: ["Legal"], settings: OneWaySyncSettings()))
+        controller.lookThisRun = running
+        #expect(controller.lastLook == nil)
+        let look = await controller.lookForShowing()
+        #expect(look?.pass.record == running.pass.record)
+        // Taken as it was: no fresh look, which would have set the last look.
+        #expect(controller.lastLook == nil)
+
+        // None in hand: the row says it is finding them until a fresh look comes back.
+        controller.lookThisRun = nil
+        let row = OneWaySyncNoticeRow(OneWaySyncNotice(id: "ows:info:dropbox-only", kind: .information, scope: .wholeSync,
+                                                       title: "1 file is only in Dropbox", buttons: [.showThem], raisedAt: Date()))
+        controller.perform(.showThem, row: row)
+        #expect(controller.finding == "ows:info:dropbox-only")
+        let deadline = Date().addingTimeInterval(20)
+        while controller.finding != nil, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(controller.finding == nil)
+        #expect(controller.lastLook != nil)
+    }
+
     /// A takeover's first run says so in its state, so its Dropbox-only files are offered as a
     /// group; any other first run doesn't.
     @Test func aTakeoversFirstRunIsMarked() throws {

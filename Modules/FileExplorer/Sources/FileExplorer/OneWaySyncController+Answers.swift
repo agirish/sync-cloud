@@ -401,34 +401,44 @@ extension OneWaySyncController {
     func show(_ row: OneWaySyncNoticeRow) {
         guard let record else { return }
         let places = places(for: record)
-        let paths: [String]
-        switch row.id {
-        case "ows:info:dropbox-only":
-            paths = (lastLook?.plan.dropboxOnly ?? []).map { places.dropboxParent.appendingPathComponent($0).path }
-        case OneWaySyncRows.stopPrefix + "online-only":
-            paths = (lastLook?.dropboxNotHere ?? []).map { places.dropboxParent.appendingPathComponent($0).path }
-        case "ows:info:skipped":
-            paths = (lastLook?.skipped ?? []).map { places.iCloudParent.appendingPathComponent($0.path).path }
-        case "ows:info:unread":
-            paths = (lastLook?.unread ?? []).map { places.iCloudParent.appendingPathComponent($0).path }
-        default:
-            paths = []
+        let paths = Self.paths(showing: row.id, in: lastLook ?? lookThisRun, places: places)
+        guard paths.isEmpty else { return reveal(paths) }
+        // Not in a look this app has (a relaunch since): use the running sync's look once it has
+        // one, else look once, then show what there is. The row says it is finding them meanwhile,
+        // and a second click doesn't start a second look.
+        guard finding == nil else { return }
+        finding = row.id
+        Task {
+            defer { finding = nil }
+            guard let look = await lookForShowing() else { return }
+            reveal(Self.paths(showing: row.id, in: look, places: places))
         }
-        guard !paths.isEmpty else {
-            // Not in the last look (a relaunch since): look once, then show what there is.
-            Task {
-                guard let look = await freshLook() else { return }
-                let paths: [String]
-                switch row.id {
-                case "ows:info:dropbox-only": paths = look.plan.dropboxOnly.map { places.dropboxParent.appendingPathComponent($0).path }
-                case "ows:info:skipped": paths = look.skipped.map { places.iCloudParent.appendingPathComponent($0.path).path }
-                case "ows:info:unread": paths = look.unread.map { places.iCloudParent.appendingPathComponent($0).path }
-                default: paths = look.dropboxNotHere.map { places.dropboxParent.appendingPathComponent($0).path }
-                }
-                if !paths.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(paths.prefix(200).map { URL(fileURLWithPath: $0) }) }
-            }
-            return
+    }
+
+    /// What a row's *Show Them* shows from `look`: full paths, Dropbox's or iCloud's.
+    nonisolated static func paths(showing rowID: String, in look: OneWaySyncLook?, places: OneWaySyncPlaces) -> [String] {
+        guard let look else { return [] }
+        switch rowID {
+        case "ows:info:dropbox-only": return look.plan.dropboxOnly.map { places.dropboxParent.appendingPathComponent($0).path }
+        case OneWaySyncRows.stopPrefix + "online-only": return look.dropboxNotHere.map { places.dropboxParent.appendingPathComponent($0).path }
+        case "ows:info:skipped": return look.skipped.map { places.iCloudParent.appendingPathComponent($0.path).path }
+        case "ows:info:unread": return look.unread.map { places.iCloudParent.appendingPathComponent($0).path }
+        default: return []
         }
+    }
+
+    /// A look to show a row's files from: the running sync's, once its look is done, rather than
+    /// a second look of every file beside it; else a fresh one.
+    func lookForShowing() async -> OneWaySyncLook? {
+        while isRunning, lookThisRun == nil, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        if let look = lookThisRun { return look }
+        return await freshLook()
+    }
+
+    private func reveal(_ paths: [String]) {
+        guard !paths.isEmpty else { return }
         NSWorkspace.shared.activateFileViewerSelecting(paths.prefix(200).map { URL(fileURLWithPath: $0) })
     }
 

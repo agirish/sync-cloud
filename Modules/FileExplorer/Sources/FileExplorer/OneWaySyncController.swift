@@ -146,6 +146,11 @@ public final class OneWaySyncController: ObservableObject {
     @Published public internal(set) var activity: String?
     /// The last pass's look: what the sheets of Events' rows read until a fresher one.
     @Published public private(set) var lastLook: OneWaySyncLook?
+    /// The look of the sync running now, once it has one: what *Show Them* shows from while the
+    /// sync applies, before `lastLook` is set at its end.
+    var lookThisRun: OneWaySyncLook?
+    /// The row whose *Show Them* is waiting for a look, so it says so and isn't asked twice.
+    @Published public internal(set) var finding: String?
     /// The contents setup's preview read, for the run *Start Syncing* begins: taken by the next
     /// run's look, so the first run doesn't read every file again.
     private(set) var previewContents = OneWaySyncReadContents()
@@ -566,6 +571,7 @@ public final class OneWaySyncController: ObservableObject {
             }
         }
         activity = "Comparing"
+        lookThisRun = nil
         let record = checked
         let places = places(for: record)
         let stopFlag = self.stopFlag
@@ -599,6 +605,7 @@ public final class OneWaySyncController: ObservableObject {
         }
         mark("look")
         looked.set(true)
+        lookThisRun = look
         if Task.isCancelled || stopFlag.isSet { return }
         let notHere = look.dropboxNotHere
         if !notHere.isEmpty {
@@ -1019,6 +1026,7 @@ public final class OneWaySyncController: ObservableObject {
         stop = nil
         otherMac = nil
         lastLook = nil
+        lookThisRun = nil
         exclusions = OneWaySyncExclusions()
         watcher?.stop()
         watcher = nil
