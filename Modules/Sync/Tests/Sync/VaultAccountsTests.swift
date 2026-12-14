@@ -510,6 +510,9 @@ import Testing
             #expect(Self.read(["Policy Number: " + printed], at: "Vehicles/GEICO/2025/Declarations.pdf").first?.value == number,
                     "\(printed.suffix(8))")
         }
+        // Two letters are not yet a word: they stay, as the number's own.
+        #expect(VaultAccountValue.leading("4123-45-67-89ab") == "4123-45-67-89ab")
+        #expect(VaultAccountValue.leading("4123-45-67-89abc") == "4123-45-67-89")
         // A number a bill prints alone, and again in a table with the next column's digits after a
         // space: the number alone is the account's.
         let path = "/Users/anna/Documents/Home/Utilities/Airline/2024/bill.pdf"

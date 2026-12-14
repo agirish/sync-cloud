@@ -631,9 +631,11 @@ public enum VaultStandings {
             for index in indices {
                 let (item, facts) = read[index]
                 guard let last = Self.papers(facts).last else { continue }
-                // Its papers stop before another's start: that one took its place.
+                // Its papers stop before another's start: that one took its place. A paper dated
+                // only by its year folder starts that one on the year's first day, and ends this
+                // one on its last, the earliest and the latest it can be.
                 let replaced = indices.contains { other in
-                    other != index && (Self.papers(read[other].1).first.map { last < $0 } ?? false)
+                    other != index && (Self.papers(read[other].1, latest: false).first.map { last < $0 } ?? false)
                 }
                 if replaced { out[item.id] = VaultStanding(tab: .archive, reason: "Replaced by a newer one") }
             }
@@ -650,8 +652,8 @@ public enum VaultStandings {
     static func ended(_ facts: VaultReadFacts, now: Date) -> String? {
         let dated = facts.sources.compactMap { source in paperDate(source.path).map { (source.path, $0) } }
         if let newest = dated.map(\.1).max(),
-           let word = dated.filter({ $0.1 == newest }).compactMap({ endWord($0.0) }).first {
-            return word + " · " + VaultReading.monthYear(newest)
+           let (path, word) = dated.filter({ $0.1 == newest }).lazy.compactMap({ paper in endWord(paper.0).map { (paper.0, $0) } }).first {
+            return word + " · " + shown(newest, of: path)
         }
         // Filed in a Sold folder with no date: sold, though when is not known.
         if facts.sources.contains(where: { paperDate($0.path) == nil && endWord($0.path) == "Sold" }) { return "Sold" }
@@ -662,32 +664,46 @@ public enum VaultStandings {
         utc.timeZone = TimeZone(identifier: "UTC") ?? .current
         if let last = dated.map(\.1).max(), let silent = utc.date(byAdding: .month, value: -silentMonths, to: now),
            last < silent {
-            return "No paper since " + VaultReading.monthYear(last)
+            // Its month when a paper's name gives it one, else the year its folder does.
+            let named = dated.contains { $0.1 == last && VaultReading.nameDate($0.0)?.monthKnown == true }
+            return "No paper since " + (named ? VaultReading.monthYear(last) : shown(last, of: nil))
         }
         return nil
     }
 
-    /// An account's papers' dates, oldest first.
-    static func papers(_ facts: VaultReadFacts) -> [Date] {
-        facts.sources.compactMap { paperDate($0.path) }.sorted()
+    /// An account's papers' dates, oldest first: one filed only in a year folder on that year's
+    /// last day, or with `latest` false its first.
+    static func papers(_ facts: VaultReadFacts, latest: Bool = true) -> [Date] {
+        facts.sources.compactMap { paperDate($0.path, latest: latest) }.sorted()
     }
 
-    /// A paper's date: its name's, else the last day of the year folder it is filed under, the
-    /// latest it can be.
-    static func paperDate(_ path: String) -> Date? {
-        if let named = VaultReading.fileDate(path) { return named }
-        return (path as NSString).deletingLastPathComponent.split(separator: "/").reversed()
-            .compactMap { Int($0) }.first { (1990...2100).contains($0) }
-            .flatMap { VaultReading.calendarDate(year: $0, month: 12, day: 31) }
+    /// A paper's date: its name's ("Bill - Jul 2025", "Pickup - Jul 18 2025"), else the year
+    /// its name or the folder it is filed under gives, as that year's last day, the latest it can
+    /// be, or with `latest` false its first, the earliest.
+    static func paperDate(_ path: String, latest: Bool = true) -> Date? {
+        let named = VaultReading.nameDate(path)
+        if let named, named.monthKnown { return named.date }
+        let year = named.map { VaultReading.utc.component(.year, from: $0.date) }
+            ?? (path as NSString).deletingLastPathComponent.split(separator: "/").reversed()
+                .compactMap { Int($0) }.first { (1990...2100).contains($0) }
+        return year.flatMap { VaultReading.calendarDate(year: $0, month: latest ? 12 : 1, day: latest ? 31 : 1) }
+    }
+
+    /// A paper's date as a reason shows it: its month when its name gives one ("Dec 2025"), else
+    /// the year alone, as a year gives no month ("2025").
+    private static func shown(_ date: Date, of path: String?) -> String {
+        if let path, VaultReading.nameDate(path)?.monthKnown == true { return VaultReading.monthYear(date) }
+        return String(VaultReading.monthYear(date).split(separator: " ").last ?? "")
     }
 
     /// What a paper's name or folder says ended its account: "Tesla Insurance Cancellation - Dec
-    /// 2026.pdf", "Payoff Letter.pdf", a Sold or Sale folder. Not a bill of sale or a transfer
-    /// in a name, which as often begin one.
+    /// 2026.pdf", "Payoff Letter.pdf", a Sold or Sale folder, or one inside it
+    /// ("Pilot/Sale/Carvana/Purchase Agreement.pdf"). Not a bill of sale or a transfer in a name,
+    /// which as often begin one.
     static func endWord(_ path: String) -> String? {
         let name = VaultReading.letterWords(((path as NSString).lastPathComponent as NSString).deletingPathExtension)
-        let folder = VaultReading.letterWords(((path as NSString).deletingLastPathComponent as NSString).lastPathComponent)
-        if folder == ["sold"] || folder == ["sale"] || name.contains("sold") { return "Sold" }
+        let folders = (path as NSString).deletingLastPathComponent.split(separator: "/").map { VaultReading.letterWords(String($0)) }
+        if folders.contains(["sold"]) || folders.contains(["sale"]) || name.contains("sold") { return "Sold" }
         // "Cancellation", or canceled spelled either way; never "cancel" alone ("How to cancel").
         if name.contains(where: { $0.hasPrefix("cancel") && $0 != "cancel" && $0 != "cancels" }) { return "Canceled" }
         let ends: [(Set<String>, String)] = [

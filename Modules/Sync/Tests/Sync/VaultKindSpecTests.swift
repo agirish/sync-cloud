@@ -142,6 +142,7 @@ import Testing
         #expect(VaultReading.policyTerm("4412-55-21-07", form: "Policy number") == nil)
         #expect(VaultReading.policyTerm("HO31234567", form: "Policy number") == nil)
         #expect(VaultReading.policyTerm("AB-12", form: "Policy number") == nil)
+        #expect(VaultReading.policyTerm("ABCD-12", form: "Policy number") == nil, "a policy of four characters is no policy")
         #expect(VaultReading.policyTerm("", form: "Policy number") == nil)
     }
 
@@ -177,7 +178,7 @@ import Testing
         let pinned = item(.utilities, "1011", ["/D/Home/Utilities/Acme/2022/Bill.pdf"], pin: .current)
         let all = [silent, heard, cancelled, reinstated, sold, bought, ended, inForce, old, next, pinned]
         let out = VaultStandings.compute(all, now: now)
-        #expect(out[silent.id]?.tab == .archive && out[silent.id]?.reason == "No paper since Dec 2023")
+        #expect(out[silent.id]?.tab == .archive && out[silent.id]?.reason == "No paper since 2023")
         #expect(out[heard.id]?.tab == .current)
         #expect(out[cancelled.id]?.tab == .archive && out[cancelled.id]?.reason == "Canceled · Dec 2025")
         #expect(out[reinstated.id]?.tab == .current, "a paper after the cancellation: in force again")
@@ -193,6 +194,68 @@ import Testing
         #expect(VaultStandings.endWord("/D/Home/Utilities/Acme/Account Closed.pdf") == "Closed")
         #expect(VaultStandings.endWord("/D/Vehicles/Tesla/Transfer of Title.pdf") == nil)
         #expect(VaultStandings.endWord("/D/Home/Insurance/How to cancel.pdf") == nil)
+    }
+
+    /// The dates an account's life is told by (VD3): a paper's own, read to its day when its name
+    /// prints one ("Jul 18 2025"), never taken for the year's first day; a year alone, in its name
+    /// or its folder, as late as it can be for when the papers stop and as early as it can be for
+    /// when they start, and shown as the year; a Sale folder counts however deep the paper is
+    /// filed in it; and eighteen months of silence, not a day less.
+    @Test func anAccountsPapersAreDatedNoEarlierThanTheyCanBe() {
+        let now = VaultReading.calendarDate(year: 2026, month: 12, day: 13)!
+        func item(_ category: VaultCategory, _ value: String, _ paths: [String], issuer: String = "Acme") -> VaultStandingInput {
+            var facts = VaultReadFacts(category: category, form: "Account number",
+                                       details: [VaultDetail("Issued by", .text(issuer))])
+            for path in paths { facts.add(VaultSource(path: path, role: "Account paper", rank: 1)) }
+            return VaultStandingInput(id: UUID(), value: value, category: category, facts: facts, pin: nil)
+        }
+        #expect(VaultStandings.paperDate("/D/Vehicles/Tesla/Charging/Invoice - Jul 18 2025.pdf")
+                == VaultReading.calendarDate(year: 2025, month: 7, day: 18))
+        #expect(VaultStandings.paperDate("/D/Vehicles/Honda/Registration/Registration 2025.pdf")
+                == VaultReading.calendarDate(year: 2025, month: 12, day: 31))
+        #expect(VaultStandings.paperDate("/D/Vehicles/Honda/Registration/Registration 2025.pdf", latest: false)
+                == VaultReading.calendarDate(year: 2025, month: 1, day: 1))
+        #expect(VaultStandings.paperDate("/D/Home/Utilities/Acme/2025/Bill.pdf", latest: false)
+                == VaultReading.calendarDate(year: 2025, month: 1, day: 1))
+        // fileDate itself is unchanged: the year alone, as every other reader takes it.
+        #expect(VaultReading.fileDate("/D/Invoice - Jul 18 2025.pdf") == VaultReading.calendarDate(year: 2025, month: 1, day: 1))
+
+        // Seventeen months since a paper named for its day: current. Taken for January, it was not.
+        let heard = item(.vehicles, "2001", ["/D/Vehicles/Tesla/Charging/Invoice - Jul 18 2025.pdf"], issuer: "Volt")
+        // A year alone in the name runs to its end: 2025's papers are not yet silent.
+        let registered = item(.vehicles, "2002", ["/D/Vehicles/Honda/Registration/Registration 2025.pdf"], issuer: "DMV")
+        // Eighteen months and a day since its last paper (a month-only name is that month's first).
+        let silent = item(.utilities, "2003", ["/D/Home/Utilities/Wave/Bill - Jun 2025.pdf"], issuer: "Wave")
+        let justHeard = item(.utilities, "2004", ["/D/Home/Utilities/Tide/Bill - Jul 2025.pdf"], issuer: "Tide")
+        // Sold, its papers filed inside the Sale folder; the month its name gives.
+        let sold = item(.vehicles, "2005", ["/D/Vehicles/Honda/Accord/Registration/Registration 2024.pdf",
+                                            "/D/Vehicles/Honda/Accord/Sale/Carvana/Pickup - Jul 18 2025.pdf"], issuer: "Accord")
+        // Canceled with only its folder's year: the reason gives no month it cannot know.
+        let canceled = item(.insurance, "2006", ["/D/Vehicles/Insurance/2026/Gamma ID Card - Jun 2026.pdf",
+                                                 "/D/Vehicles/Insurance/2026/Gamma Cancellation.pdf"], issuer: "Gamma")
+        // The household's next account from one issuer, its papers only in a year folder: it may
+        // have begun any time that year, so the account whose papers stop in March is not taken
+        // for replaced by it.
+        let first = item(.utilities, "2007", ["/D/Home/Utilities/Wire/Bill - Mar 2026.pdf"], issuer: "Wire")
+        let second = item(.utilities, "2008", ["/D/Home/Utilities/Wire/2026/Welcome.pdf"], issuer: "Wire")
+        let all = [heard, registered, silent, justHeard, sold, canceled, first, second]
+        let out = VaultStandings.compute(all, now: now)
+        #expect(out[heard.id]?.tab == .current)
+        #expect(out[registered.id]?.tab == .current)
+        #expect(out[silent.id]?.tab == .archive && out[silent.id]?.reason == "No paper since Jun 2025")
+        #expect(out[justHeard.id]?.tab == .current)
+        #expect(out[sold.id]?.tab == .archive && out[sold.id]?.reason == "Sold · Jul 2025")
+        #expect(out[canceled.id]?.tab == .archive && out[canceled.id]?.reason == "Canceled · 2026")
+        #expect(out[first.id]?.tab == .current && out[second.id]?.tab == .current)
+
+        #expect(VaultStandings.endWord("/D/Vehicles/Honda/Pilot/Sale/Carvana/Purchase Agreement.pdf") == "Sold")
+        #expect(VaultStandings.endWord("/D/Vehicles/Honda/Pilot/For Sale Ads/Listing.pdf") == nil)
+        #expect(VaultStandings.endWord("/D/Health/FSA/2019/1. Jan 2019 (Closed Account).pdf") == "Closed")
+        #expect(VaultStandings.endWord("/D/Home/Lease/Lease Termination - Jun 2020.pdf") == "Ended")
+        #expect(VaultStandings.endWord("/D/Home/Mortgage/Loan Transferred to Chase.pdf") == "Transferred")
+        #expect(VaultStandings.endWord("/D/Home/Mortgage/Account Paid Off.pdf") == "Paid off")
+        #expect(VaultStandings.endWord("/D/Home/Insurance/Policy Cancelled.pdf") == "Canceled")
+        #expect(VaultStandings.endWord("/D/Home/Insurance/Cancels.pdf") == nil)
     }
 
     @Test func onlyAnAccountsKindCanChange() {

@@ -591,6 +591,8 @@ public enum VaultReading {
     private static let isoDateInName = try! NSRegularExpression(pattern: #"(?<![0-9])((?:19|20)[0-9]{2})[-_.]([0-9]{1,2})(?:[-_.]([0-9]{1,2}))?(?![0-9])"#)
     private static let monthYearInName = try! NSRegularExpression(
         pattern: #"(?<![A-Za-z])([A-Za-z]{3,9})\.?[\s_-]*((?:19|20)[0-9]{2})(?![0-9])"#)
+    private static let monthDayYearInName = try! NSRegularExpression(
+        pattern: #"(?<![A-Za-z])([A-Za-z]{3,9})\.?[\s_-]+([0-9]{1,2}),?[\s_-]+((?:19|20)[0-9]{2})(?![0-9])"#)
     private static let yearInName = try! NSRegularExpression(pattern: #"(?<![0-9])((?:19|20)[0-9]{2})(?![0-9])"#)
     /// The furthest a year alone in a file's name may be past this one and still be its date.
     private static let yearsAheadInName = 15
@@ -598,23 +600,39 @@ public enum VaultReading {
     /// A date in a file's name: "2024-07-15", "Jul 2024", "July 2025", or a year alone
     /// ("Form I-94 2015.pdf", read as that year's first day). Nil when the name has none.
     public static func fileDate(_ path: String) -> Date? {
+        nameDate(path, readsDay: false)?.date
+    }
+
+    /// ``fileDate(_:)``'s date, and whether the name gives its month (`monthKnown`), not a year
+    /// alone. With `readsDay`, a month, day and year ("Jul 18 2025", "Dec 8, 2026") is read to
+    /// its day: ``fileDate(_:)`` takes it for the year alone.
+    static func nameDate(_ path: String, readsDay: Bool = true) -> (date: Date, monthKnown: Bool)? {
         let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
         let ns = name as NSString
         let whole = NSRange(location: 0, length: ns.length)
         if let m = isoDateInName.firstMatch(in: name, range: whole),
            let year = Int(ns.substring(with: m.range(at: 1))), let month = Int(ns.substring(with: m.range(at: 2))) {
             let day = m.range(at: 3).location == NSNotFound ? 1 : Int(ns.substring(with: m.range(at: 3))) ?? 1
-            if let date = calendarDate(year: year, month: month, day: day) { return date }
+            if let date = calendarDate(year: year, month: month, day: day) { return (date, true) }
+        }
+        if readsDay {
+            for m in monthDayYearInName.matches(in: name, range: whole) {
+                if let month = monthNumber(ns.substring(with: m.range(at: 1))), let day = Int(ns.substring(with: m.range(at: 2))),
+                   let year = Int(ns.substring(with: m.range(at: 3))),
+                   let date = calendarDate(year: year, month: month, day: day) {
+                    return (date, true)
+                }
+            }
         }
         for m in monthYearInName.matches(in: name, range: whole) {
             if let month = monthNumber(ns.substring(with: m.range(at: 1))),
                let year = Int(ns.substring(with: m.range(at: 2))) {
-                return calendarDate(year: year, month: month, day: 1)
+                return calendarDate(year: year, month: month, day: 1).map { ($0, true) }
             }
         }
         if let m = yearInName.firstMatch(in: name, range: whole), let year = Int(ns.substring(with: m.range(at: 1))),
            year <= Calendar(identifier: .gregorian).component(.year, from: Date()) + yearsAheadInName {
-            return calendarDate(year: year, month: 1, day: 1)
+            return calendarDate(year: year, month: 1, day: 1).map { ($0, false) }
         }
         return nil
     }
@@ -645,7 +663,7 @@ public enum VaultReading {
     private static let localCalendar = OSAllocatedUnfairLock<Calendar?>(initialState: nil)
 
     /// Made once: a `Calendar` is costly to build, and the panel asks per row per draw (VT102).
-    private static let utc: Calendar = {
+    static let utc: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         return calendar
