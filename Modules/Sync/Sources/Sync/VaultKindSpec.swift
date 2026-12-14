@@ -52,6 +52,10 @@ public struct VaultKindSpec: Sendable {
     /// The newest of its group, outside an Archive folder: Current, marked expired once it has
     /// run out, unless its rule sends it to Archive with a reason.
     let newest: @Sendable (_ facts: VaultReadFacts, _ ranOut: Bool) -> Newest
+    /// Whether the newest of its group is the one that runs out last, not the one dated last:
+    /// a work permit's date is often only its file name's, and a renewal overlaps the card it
+    /// replaces (VD8).
+    var ranksByExpiry = false
 
     enum Newest: Equatable {
         case current(expired: Bool)
@@ -94,7 +98,7 @@ public struct VaultKindSpec: Sendable {
                       hidesEnding: hidesEnding, printed: printed, homes: homes, group: group, isAccount: isAccount,
                       isHouseholdsWhenNameless: isHouseholdsWhenNameless, goodUntil: goodUntil,
                       endedWord: endedWord, idLabel: idLabel, which: which, place: place, weighing: weighing,
-                      newest: newest)
+                      newest: newest, ranksByExpiry: ranksByExpiry)
     }
 
     // MARK: The rules several kinds share
@@ -198,7 +202,9 @@ public struct VaultKindSpec: Sendable {
         })
 
     /// A work permit, an Employment Authorization Document, by its card number (VD8). Its USCIS #,
-    /// category and dates are details; the newest is current, marked once it has run out.
+    /// category and dates are details. One person's cards, told by their USCIS # as well as their
+    /// name and birth date, are weighed together: the one running out last is current, marked
+    /// once it has run out, and the cards it replaced go to Archive.
     static let ead = VaultKindSpec(
         category: .ead, title: "Work Permits", singular: "Work permit (EAD)", symbol: "briefcase",
         paper: "EAD card", hidesEnding: false, printed: nil,
@@ -206,7 +212,8 @@ public struct VaultKindSpec: Sendable {
         group: "travel", isAccount: false, isHouseholdsWhenNameless: false, goodUntil: nil, endedWord: "Expired ",
         idLabel: fixed("Card number"),
         which: { facts, _, _ in facts?.details.first { $0.label == "Category" }.map { $0.drawn(shown: true) } },
-        place: fixedPlace(.us, "A US work permit"), weighing: { _, _ in ("ead", "") }, newest: markedExpired)
+        place: fixedPlace(.us, "A US work permit"), weighing: { _, _ in ("ead", "") }, newest: markedExpired,
+        ranksByExpiry: true)
 
     /// A Known Traveler Number, from a Global Entry letter (VD8): one per person, the newest current.
     static let knownTraveler = VaultKindSpec(

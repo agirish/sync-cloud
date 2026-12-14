@@ -66,11 +66,10 @@ extension VaultReading {
                                people: [Person] = [], issuers: VaultIssuers = VaultIssuers()) -> [VaultFind] {
         guard VaultReadPlan.area(of: path, under: roots) == .accounts else { return [] }
         // An association's own cover, filed under its Coverage or Insurance: every number on it,
-        // its policy and its account with the insurer, is the association's (VD7).
+        // its policy and its account with the insurer, is the association's (VD7). Its folder must
+        // name an owners' association: "United Services Automobile Association" is an insurer.
+        if isAssociationCover(path, under: roots) { return [] }
         let association = isAssociationPaper(path, under: roots)
-        if association, VaultReadPlan.place(of: path, under: roots).contains(where: {
-            ["coverage", "insurance"].contains($0.lowercased())
-        }) { return [] }
         var out: [VaultFind] = []
         var seen = Set<String>()
         let facts = AccountPageFacts(page: page, path: path, roots: roots, people: people, issuers: issuers)
@@ -86,10 +85,15 @@ extension VaultReading {
             // shared by everyone it covers.
             let isPolicy = kind.name == "Policy number"
             if isPolicy && association { continue }
+            var notOurs: ((String, Range<String.Index>) -> Bool)?
+            if isPolicy { notOurs = { line, label in afterMaster(line, label) } }
             for each in kind.labels + (school ? kind.schoolLabels : []) {
+                // Each place the label is printed on its own: the member's "Policy #" after a
+                // "Master Policy Number" on one line, or in the next column of one header row,
+                // is still read (the VD7 review).
                 rows = page.values([each], reader, skipping: beforeNumber,
-                                   keeping: { isVINKind ? vin($0) : accountNumber($0) })
-                if isPolicy { rows.removeAll { page.lines[$0.label].lowercased().contains("master policy") } }
+                                   keeping: { isVINKind ? vin($0) : accountNumber($0) },
+                                   excluding: notOurs)
                 if !rows.isEmpty { label = each; break }
             }
             guard !rows.isEmpty else { continue }
@@ -107,6 +111,11 @@ extension VaultReading {
         // a number of its own.
         let group = facts.group.map(normalized)
         return out.filter { normalized($0.value) != group }
+    }
+
+    /// Whether the word just before a label is "Master": a group plan's "Master Policy Number".
+    private static func afterMaster(_ line: String, _ label: Range<String.Index>) -> Bool {
+        line[..<label.lowerBound].lowercased().split(whereSeparator: { !$0.isLetter }).last == "master"
     }
 
     private static func groupNumber(on page: PrintedPage) -> String? {
@@ -296,7 +305,8 @@ extension VaultReading {
     /// `Home/Insurance/2025`, "Dental" in `Health/Dental/2024` (VD1). Taken only when nothing
     /// better names the issuer.
     static let kindFolders: Set<String> = [
-        "insurance", "medical", "dental", "vision", "mortgage", "hoa", "health", "home", "vehicles", "school",
+        "insurance", "medical", "dental", "vision", "mortgage", "hoa", "health", "home", "vehicles", "vehicle", "cars",
+        "school",
         "utilities", "visitor insurance", "phone", "internet", "auto insurance", "car insurance", "home insurance",
         "homeowners insurance", "renters insurance", "health insurance", "dental insurance", "vision insurance",
         "life insurance", "umbrella insurance",
@@ -507,15 +517,50 @@ extension VaultReading {
     /// Whether a paper is filed under a homeowners' association ("HOA", "Maple Glen Association"):
     /// the association's own papers, whose policies cover it, not the household.
     static func isAssociationPaper(_ path: String, under roots: [String] = []) -> Bool {
-        VaultReadPlan.place(of: path, under: roots).map { $0.lowercased() }.contains { folder in
-            folder == "hoa" || folder.hasSuffix(" hoa") || folder.split(separator: " ").contains("association")
+        associationFolder(path, under: roots) != nil
+    }
+
+    /// Where, among the folders a paper sits in (``VaultReadPlan/place(of:under:)``), the first
+    /// that names a homeowners' association is: one called HOA as a word ("HOA - Maple
+    /// Glen", "Maple Glen HOA"), or an Association (or Assn) that is an owners' one, by a word
+    /// beside it ("Maple Glen Homeowners Association, Inc") or by being filed under Home ("Maple
+    /// Glen Association"). An insurer or a plan that is an association elsewhere ("United Services
+    /// Automobile Association" under Vehicles, a "Graduate Student Association" plan under Health)
+    /// is not one (the VD7 review).
+    static func associationFolder(_ path: String, under roots: [String] = []) -> Int? {
+        let place = VaultReadPlan.place(of: path, under: roots)
+        let home = place.first?.lowercased() == "home"
+        return place.firstIndex { folder in
+            let words = folder.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init)
+            if words.contains(where: associationAcronyms.contains) { return true }
+            guard words.contains(where: ["association", "assn"].contains) else { return false }
+            return home || words.contains(where: ownersWords.contains)
         }
     }
 
+    private static let associationAcronyms: Set<String> = ["hoa"]
+    private static let ownersWords: Set<String> = ["homeowners", "homeowner", "condominium", "condo", "owners",
+                                                   "community", "residents"]
+
     /// Whether a paper is filed under Insurance ("Insurance", "Visitor Insurance").
     static func isInsurancePaper(_ path: String, under roots: [String] = []) -> Bool {
-        VaultReadPlan.place(of: path, under: roots).map { $0.lowercased() }.contains {
-            $0 == "insurance" || $0.hasSuffix(" insurance")
+        VaultReadPlan.place(of: path, under: roots).contains(where: isInsuranceFolder)
+    }
+
+    /// Whether a folder's name says it holds insurance ("Insurance", "Visitor Insurance").
+    static func isInsuranceFolder(_ folder: String) -> Bool {
+        let name = folder.lowercased()
+        return name == "insurance" || name.hasSuffix(" insurance")
+    }
+
+    /// Whether a paper is an association's own cover: filed under its folder, in a Coverage or an
+    /// insurance folder below it ("HOA/Coverage", "Maple Glen HOA/Insurance"), or in an association's
+    /// folder that is itself one ("HOA Insurance"). Not the household's own insurance with an
+    /// association folder below it.
+    static func isAssociationCover(_ path: String, under roots: [String] = []) -> Bool {
+        guard let at = associationFolder(path, under: roots) else { return false }
+        return VaultReadPlan.place(of: path, under: roots)[at...].contains {
+            isInsuranceFolder($0) || $0.lowercased() == "coverage"
         }
     }
 

@@ -176,6 +176,28 @@ import Testing
                 "a vision plan's member ID never sends a dental plan's to Archive; its own newer one does")
     }
 
+    /// Named for the company that issued them (VD1), one person's dental and vision plans from
+    /// one company share an issuer: their folders still keep them apart, and a plan's own newer
+    /// card still replaces its older one.
+    @Test func twoPlansFromOneCompanyAreBothCurrent() async throws {
+        let rig = try Rig(); defer { rig.cleanUp() }
+        VaultReadFolders.add(Self.root, in: rig.defaults)
+        let model = rig.model()
+        await model.opened()
+        let year = Calendar.current.component(.year, from: Date())
+        await model.readDocuments(with: PlannedDocuments(pages: [
+            // The dental card older than the vision plan's newest: weighed together, it would go.
+            Self.root + "/Health/Dental/\(year - 1)/Cigna Card.pdf": ["Cigna", "Member Name: ANNA ERIKSSON", "Member ID: XZB123456789"],
+            Self.root + "/Health/Vision/\(year - 1)/Cigna Card.pdf": ["Cigna", "Member Name: ANNA ERIKSSON", "Member ID: VSP99887766"],
+            Self.root + "/Health/Vision/\(year)/Cigna Card.pdf": ["Cigna", "Member Name: ANNA ERIKSSON", "Member ID: VSP11223344"],
+        ]))
+        let rows = model.rows.filter { ["XZB123456789", "VSP99887766", "VSP11223344"].contains($0.value) }
+        #expect(Set(rows.map { VaultModel.issuer(of: $0.facts) }) == ["Cigna"], "one company issued all three")
+        let current = Set(rows.filter { $0.standing.tab == .current }.map(\.value))
+        #expect(current == ["XZB123456789", "VSP11223344"])
+        #expect(rows.first { $0.value == "VSP99887766" }?.standing.reason == "Replaced by a newer one")
+    }
+
     @Test func aVaultSealedBeforeKindsStillOpens() throws {
         // An entry as an older build sealed it: no card at all.
         let old = #"{"id":"6F2A0C2E-0D1B-4C5E-9E33-6A1B2C3D4E5F","title":"Gym","value":"12345678","note":"","kind":"other","addedAt":0,"updatedAt":0}"#

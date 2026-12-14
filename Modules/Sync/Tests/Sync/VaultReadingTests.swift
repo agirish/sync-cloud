@@ -350,20 +350,56 @@ import Testing
     /// VD10: a passport kept twice, as it came and made smaller, is read from the original. By
     /// name alone the smaller copy came first ("(compressed)" sorts before "(orig)", and
     /// "-compressed" before ".pdf").
-    @Test func aCopyMadeSmallerRanksBelowItsOriginal() {
-        func placed(_ name: String) -> Int {
-            VaultSource(path: "/Users/a/Documents/Immigration/Passport/Anna/\(name)", role: "", rank: 0).placement(for: .passport)
+    @Test func aCopyMadeSmallerLosesTiesToItsOriginal() {
+        let home = "/Users/a/Documents/Immigration/Passport/Anna/"
+        // Which names say so: "compressed" anywhere, never "uncompressed".
+        for name in ["Passport - Anna (compressed).pdf", "Anna Passport-compressed.pdf", "Passport COMPRESSED.pdf",
+                     "PassportCompressed.pdf", "Passport compressed-2.pdf", "Compressed copy of Passport.pdf"] {
+            #expect(VaultSource.isMadeSmaller(home + name), "\(name)")
         }
-        #expect(placed("Passport - Anna (compressed).pdf") < placed("Passport - Anna (orig).pdf"))
-        #expect(placed("Anna Passport-compressed.pdf") < placed("Anna Passport.pdf"))
-        #expect(placed("Passport COMPRESSED.pdf") < placed("Passport.pdf"))
-        // A word that only contains it is not it.
-        #expect(placed("Uncompressed Passport.pdf") == placed("Passport.pdf"))
-        let facts = VaultReadFacts(category: .passport, sources: [
-            VaultSource(path: "/Users/a/Documents/Immigration/Passport/Anna/Passport - Anna (orig).pdf", role: "Passport", rank: 40),
-            VaultSource(path: "/Users/a/Documents/Immigration/Passport/Anna/Passport - Anna (compressed).pdf", role: "Passport", rank: 40),
-        ])
-        #expect(facts.primary?.path.hasSuffix("(orig).pdf") == true)
+        for name in ["Passport.pdf", "Uncompressed Passport.pdf", "Passport (uncompressed).pdf", "Passport (orig).pdf"] {
+            #expect(!VaultSource.isMadeSmaller(home + name), "\(name)")
+        }
+        // Not by a folder's name.
+        #expect(!VaultSource.isMadeSmaller("/Users/a/Documents/Immigration/Compressed/Passport.pdf"))
+        // Where a copy is filed is not changed by it: a smaller copy in its own folder is still
+        // filed there, as Read Documents asks before it passes over a packet's copy (the VD7
+        // review: VaultModel's heldAtHome needs more than 1).
+        let source = { (name: String, rank: Int) in VaultSource(path: home + name, role: "Passport", rank: rank) }
+        #expect(source("Passport - Anna (compressed).pdf", 40).placement(for: .passport)
+                == source("Passport - Anna (orig).pdf", 40).placement(for: .passport))
+        #expect(source("Passport - Anna (compressed).pdf", 40).placement(for: .passport) > 1)
+        // Between two filed alike, the original speaks, either way round.
+        for sources in [[source("Passport - Anna (orig).pdf", 40), source("Passport - Anna (compressed).pdf", 40)],
+                        [source("Passport - Anna (compressed).pdf", 40), source("Passport - Anna (orig).pdf", 40)]] {
+            let facts = VaultReadFacts(category: .passport, sources: sources)
+            #expect(facts.primary?.path.hasSuffix("(orig).pdf") == true)
+            #expect(facts.orderedSources.last?.path.hasSuffix("(compressed).pdf") == true)
+        }
+        // And when the two are read apart (a saved ID read again): the original supersedes.
+        let original = VaultReadFacts(category: .passport, sources: [source("Passport - Anna (orig).pdf", 40)])
+        let smaller = VaultReadFacts(category: .passport, sources: [source("Passport - Anna (compressed).pdf", 40)])
+        #expect(VaultCopies.supersedes(original, smaller))
+        #expect(!VaultCopies.supersedes(smaller, original))
+        // Only a tie: a smaller copy in the passport's folder speaks over the original in a petition.
+        let packed = VaultSource(path: "/Users/a/Documents/Immigration/H-1B/Petition/Passport - Anna.pdf", role: "Passport", rank: 40)
+        let filed = VaultReadFacts(category: .passport, sources: [packed, source("Passport - Anna (compressed).pdf", 40)])
+        #expect(filed.primary?.path.hasSuffix("(compressed).pdf") == true)
+        // Nor above a better reading: trust comes first.
+        let trusted = VaultReadFacts(category: .passport, sources: [source("Passport - Anna (orig).pdf", 30),
+                                                                     source("Passport - Anna (compressed).pdf", 40)])
+        #expect(trusted.primary?.path.hasSuffix("(compressed).pdf") == true)
+    }
+
+    /// VD10: Read Documents opens the original before a copy made smaller from it, which by name
+    /// alone it would open first.
+    @Test func theOriginalIsOpenedBeforeItsSmallerCopy() {
+        let docs = "/Users/a/Documents"
+        let names = ["Immigration/Passport/Anna/Passport - Anna (compressed).pdf",
+                     "Immigration/Passport/Anna/Passport - Anna (orig).pdf",
+                     "Immigration/H-1B/Petition/Passport - Anna.pdf"]
+        let steps = VaultReadPlan(files: names.map { URL(fileURLWithPath: docs + "/" + $0) }, under: [docs]).steps
+        #expect(steps.map { String($0.file.path.dropFirst(docs.count + 1)) } == [names[1], names[0], names[2]])
     }
 
     /// The 2026-11-25 review: Backup archives a copy only below the folder read. A drive or folder

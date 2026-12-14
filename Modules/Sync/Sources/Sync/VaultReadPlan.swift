@@ -59,12 +59,18 @@ public struct VaultReadPlan: Equatable, Sendable {
 
     /// Identity papers with the originals first: a file in an ID's own folder (Passport, Visa,
     /// Form I-94…) before the rest, and copies in packets, applications and archives last, each
-    /// group in the order given. What is read is the same either way; a read stopped partway has
-    /// the originals, and a copy read after its original only confirms it (VT107).
+    /// group in the order given, a copy made smaller after the rest of its group (VD10). What is
+    /// read is the same either way; a read stopped partway has the originals, and a copy read
+    /// after its original only confirms it (VT107).
     static func originalsFirst(_ steps: [Step], under roots: [String] = []) -> [Step] {
         steps.enumerated()
-            .map { (offset: $0.offset, step: $0.element, score: originalScore(below(roots, $0.element.file.path))) }
-            .sorted { a, b in a.score != b.score ? a.score > b.score : a.offset < b.offset }
+            .map { (offset: $0.offset, step: $0.element, score: originalScore(below(roots, $0.element.file.path)),
+                    smaller: VaultSource.isMadeSmaller($0.element.file.path)) }
+            .sorted { a, b in
+                if a.score != b.score { return a.score > b.score }
+                if a.smaller != b.smaller { return b.smaller }
+                return a.offset < b.offset
+            }
             .map(\.step)
     }
 

@@ -116,4 +116,159 @@ import Testing
         let letter = VaultSource(path: Self.root + "Global Entry/Anna/Approval.pdf", role: "", rank: 0)
         #expect(letter.placement(for: .knownTraveler) > loose.placement(for: .knownTraveler))
     }
+
+    // MARK: The review (VD8)
+
+    static let front = ["UNITED STATES OF AMERICA", "EMPLOYMENT AUTHORIZATION CARD", "Surname", "USCIS#", "Category Card#",
+                        "123-456-789 C26 SRC9912345678", "Date of Birth: 01/15/1990", "Valid From: 07/01/25",
+                        "Card Expires: 06/30/27"]
+
+    @Test func aFrontGivesItsDatesAndBirthDate() throws {
+        let card = try #require(Self.read(Self.front, at: "EAD/Card Front.jpg").first { $0.category == .ead })
+        #expect(card.facts.validUntil == VaultReading.calendarDate(year: 2027, month: 6, day: 30))
+        #expect(card.facts.dated == VaultReading.calendarDate(year: 2025, month: 7, day: 1))
+        #expect(card.facts.born == VaultReading.calendarDate(year: 1990, month: 1, day: 15))
+        #expect(card.facts.details.map(\.label) == ["USCIS #", "Category", "Valid from", "Valid until"])
+        // A two-digit birth year is the last century's when this one's would be in the future.
+        let short = Self.front.map { $0.hasPrefix("Date of Birth") ? "Date of Birth: 01/15/90" : $0 }
+        #expect(Self.read(short, at: "EAD/Card Front.jpg").first?.facts.born == VaultReading.calendarDate(year: 1990, month: 1, day: 15))
+    }
+
+    /// However Vision lays the front out, its number is the card's and never a case's.
+    @Test func aFrontIsTheCardInEveryLayout() {
+        let layouts = [
+            ["EMPLOYMENT AUTHORIZATION CARD", "USCIS# Category Card#", "123-456-789", "C26", "SRC9912345678"],
+            ["EMPLOYMENT AUTHORIZATION CARD", "USCIS# 123-456-789", "Category C26", "Card# SRC9912345678", "Card Expires 06/30/27"],
+            ["USCIS#", "123-456-789", "Category", "C26", "Card#", "SRC9912345678"],
+        ]
+        for front in layouts {
+            let finds = Self.read(front, at: "EAD/Card Front.jpg")
+            #expect(finds.map(\.category) == [.ead], "\(front)")
+            #expect(finds.first?.facts.details.contains { $0.label == "Category" && $0.value == .text("C26") } == true, "\(front)")
+        }
+    }
+
+    /// Two people's cards scanned onto one page, fronts or backs: a work permit each, each with
+    /// its own details.
+    @Test func aPageOfSeveralCardsGivesEach() throws {
+        let fronts = Self.front + ["EMPLOYMENT AUTHORIZATION CARD", "Surname", "USCIS#", "Category Card#",
+                                   "087-654-321 C09 EAC2112345678", "Card Expires: 01/01/28"]
+        let finds = Self.read(fronts, at: "EAD/Family cards.pdf")
+        #expect(finds.map(\.category) == [.ead, .ead])
+        let second = try #require(finds.first { $0.value == "EAC2112345678" })
+        #expect(second.facts.details.contains { $0.label == "USCIS #" && $0.value == .number("087654321") })
+        #expect(second.facts.details.contains { $0.label == "Category" && $0.value == .text("C09") })
+        #expect(second.facts.validUntil == VaultReading.calendarDate(year: 2028, month: 1, day: 1))
+        let backs = Self.zone + ["ERIKSSON<<ANNA<<<<<<<<<<<<<<<<", "IAUSA0876543210EAC2112345678<<",
+                                 "9207042F2801016IND<<<<<<<<<<<3", "ERIKSSON<<LIV<<<<<<<<<<<<<<<<<"]
+        let read = Self.read(backs, at: "EAD/Family cards.pdf")
+        #expect(read.map(\.value) == ["SRC9912345678", "EAC2112345678"])
+        #expect(read.last?.facts.born == VaultReading.calendarDate(year: 1992, month: 7, day: 4))
+    }
+
+    /// Two cards read under one title, as Vision can run two scanned side by side together: each
+    /// card number is a work permit, with the USCIS # and category printed in the same order.
+    @Test func twoCardsUnderOneTitleAreEachACard() throws {
+        let page = ["EMPLOYMENT AUTHORIZATION CARD", "USCIS# Category Card#", "123-456-789 C26 SRC9912345678",
+                    "USCIS# Category Card#", "087-654-321 C09 EAC2112345678"]
+        let finds = Self.read(page, at: "EAD/Family cards.pdf")
+        #expect(finds.map(\.value) == ["SRC9912345678", "EAC2112345678"] && finds.allSatisfy { $0.category == .ead })
+        let second = try #require(finds.last)
+        #expect(second.facts.details.contains { $0.label == "USCIS #" && $0.value == .number("087654321") })
+        #expect(second.facts.details.contains { $0.label == "Category" && $0.value == .text("C09") })
+    }
+
+    /// On the card's own page the receipt reader leaves its number alone: no case's "Status" on
+    /// the card, even when the file's name dates both readings alike.
+    @Test func aFrontLendsNoCaseStatusToItself() throws {
+        let card = try #require(Self.read(Self.front, at: "EAD/2025-07-10 EAD Card.jpg").first)
+        #expect(card.category == .ead)
+        #expect(!card.facts.details.contains { $0.label == "Status" })
+        // A notice elsewhere on the page, for another case, is still read.
+        let both = Self.read(Self.front + ["Receipt Number IOE0912345670", "Receipt Notice"], at: "EAD/2025-07-10 EAD Card.jpg")
+        #expect(both.contains { $0.value == "IOE0912345670" && $0.category == .uscisCase })
+    }
+
+    /// A card's front and back are one card, in one file or two, dated by their names or not:
+    /// the back speaks, and keeps the front's category.
+    @Test func aCardsFrontAndBackAreOneCard() throws {
+        let undated = Self.front.filter { !$0.hasPrefix("Card Expires") && !$0.hasPrefix("Valid From") }
+        let inOne = try #require(VaultReading.read(pages: [undated, Self.zone], from: Self.root + "EAD/Card.pdf").finds.first)
+        let inTwo = try #require(VaultCopies.merged(Self.read(undated, at: "EAD/Card Front.jpg")
+                                                    + Self.read(Self.zone, at: "EAD/Card Back.jpg")))
+        for card in [inOne, inTwo] {
+            #expect(card.category == .ead && card.facts.primary?.role == "EAD card")
+            #expect(card.facts.details.contains { $0.label == "Category" && $0.value == .text("C26") })
+            #expect(card.facts.validUntil == VaultReading.calendarDate(year: 2027, month: 6, day: 30))
+        }
+    }
+
+    @Test func aZoneReadWithAFillerTooManyOrTooFewIsStillRead() {
+        #expect(VaultReading.permitZone(in: [Self.zone[0] + "<", Self.zone[1]])?.card == "SRC9912345678")
+        #expect(VaultReading.permitZone(in: [Self.zone[0], "9001158F2706306IND<<<<<<<<<<9"])?.card == "SRC9912345678")
+        #expect(VaultReading.permitZone(in: [Self.zone[0], "9001158F2706306IND<<<<<<<<<<<<9"])?.card == "SRC9912345678")
+        // The fillers are never a reason to pass a wrong overall check.
+        #expect(VaultReading.permitZone(in: [Self.zone[0] + "<", "9001158F2706306IND<<<<<<<<<<0"]) == nil)
+    }
+
+    /// A renewal overlaps the card it replaces, and a card's date is often only its file's name:
+    /// of one person's cards, the one that runs out last is current.
+    @Test func theCardRunningOutLastIsCurrent() throws {
+        let old = try #require(Self.read(["IAUSA0123456784IOE0987654321<<", "8803023M2601157SWE<<<<<<<<<<<5"],
+                                         at: "EAD/2024-2026/Card.pdf").first)
+        let new = try #require(Self.read(["IAUSA0123456784IOE0912345670<<", "8803023M2706306SWE<<<<<<<<<<<9"],
+                                         at: "EAD/2025-2027/2025-07-01 EAD Card.pdf").first)
+        let inputs = [old, new].map { VaultStandingInput(id: UUID(), value: $0.value, category: .ead, facts: $0.facts, pin: nil) }
+        let out = VaultStandings.compute(inputs, now: VaultReading.calendarDate(year: 2025, month: 10, day: 1)!, readFolders: [Self.root])
+        #expect(out[inputs[1].id]?.tab == .current)
+        #expect(out[inputs[0].id]?.tab == .archive)
+    }
+
+    /// Two fronts, neither with a name or birth date read: one USCIS #, so one person's cards,
+    /// and the renewal replaces the card before it (X7).
+    @Test func aRenewedFrontReplacesTheCardWithItsUSCISNumber() throws {
+        func front(_ card: String, expires: String) -> [String] {
+            ["EMPLOYMENT AUTHORIZATION CARD", "USCIS# Category Card#", "123-456-789 C26 \(card)", "Card Expires: \(expires)"]
+        }
+        let old = try #require(Self.read(front("SRC9912345678", expires: "06/30/25"), at: "EAD/2023-2025/Card Front.jpg").first)
+        let new = try #require(Self.read(front("SRC9987654321", expires: "06/30/27"), at: "EAD/2025-2027/Card Front.jpg").first)
+        let other = try #require(Self.read(["EMPLOYMENT AUTHORIZATION CARD", "USCIS# Category Card#",
+                                            "087-654-321 C09 EAC2112345678", "Card Expires: 06/30/24"],
+                                           at: "EAD/Liv/Card Front.jpg").first)
+        let inputs = [old, new, other].map { VaultStandingInput(id: UUID(), value: $0.value, category: .ead, facts: $0.facts, pin: nil) }
+        let out = VaultStandings.compute(inputs, now: VaultReading.calendarDate(year: 2026, month: 1, day: 1)!, readFolders: [Self.root])
+        #expect(out[inputs[1].id]?.tab == .current && out[inputs[1].id]?.expired == false)
+        #expect(out[inputs[0].id]?.tab == .archive)
+        // Another USCIS #, another person: their only card stays current, marked expired.
+        #expect(out[inputs[2].id]?.tab == .current && out[inputs[2].id]?.expired == true)
+    }
+
+    /// Only a program's letter granting it is an approval; a page that quotes one mentions it.
+    @Test func aPageQuotingAKnownTravelerNumberOnlyMentionsIt() throws {
+        let itinerary = ["Flight confirmation", "Passenger ERIKSSON/ANNA", "Known Traveler Number: 123456782",
+                         "SkyMiles Membership # 9876543210"]
+        let finds = Self.read(itinerary, at: "Travel/2026 Trips/Itinerary.pdf")
+        let ktn = try #require(finds.first { $0.category == .knownTraveler })
+        #expect(ktn.value == "123456782")
+        #expect(ktn.facts.primary?.role == "Mentioned" && ktn.facts.primary?.rank == VaultReading.Rank.mention)
+    }
+
+    @Test func aKnownTravelerNumberIsReadUnderEachOfItsLabels() {
+        for line in ["KTN: 123456782", "KTN # 123456782", "Your KTN is 123456782", "PASS ID: 123456782", "PASSID 123456782"] {
+            let finds = Self.read(["Global Entry", line], at: "Global Entry/Anna/Card.pdf")
+            #expect(finds.map(\.value) == ["123456782"], "\(line)")
+        }
+        // Never inside another word.
+        #expect(Self.read(["Global Entry", "BACKTN 123456782"], at: "Global Entry/Anna/Card.pdf").isEmpty)
+    }
+
+    /// An approval that recalls the conditional approval before it is the approval.
+    @Test func anApprovalMentioningTheConditionalOneIsTheApproval() throws {
+        let letter = ["Global Entry", "Your application, conditionally approved in March, has been approved.",
+                      "Your membership number is 123456782."]
+        let find = try #require(Self.read(letter, at: "Global Entry/Anna/Approval.pdf").first)
+        #expect(find.facts.primary?.role == "Approval")
+        let conditional = ["Global Entry", "Your application has been conditionally approved.", "Your membership number is 123456782."]
+        #expect(Self.read(conditional, at: "Global Entry/Anna/Letter.pdf").first?.facts.primary?.role == "Conditional approval")
+    }
 }

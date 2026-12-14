@@ -70,6 +70,8 @@ import Testing
     @Test func aKindWordOrANameWithNoLettersIsNeverSavedNorLookedFor() {
         var issuers = VaultIssuers()
         issuers.add("Insurance")
+        issuers.add("Cars")
+        issuers.add("Vehicle")
         issuers.add("---")
         issuers.rename("Spinnaker Insurance Company", to: "Dental")
         #expect(issuers.list.isEmpty)

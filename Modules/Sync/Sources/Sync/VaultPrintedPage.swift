@@ -158,7 +158,10 @@ struct PrintedPage {
         labelHit(labels, in: Lettered(line))
     }
 
-    static func labelHit(_ labels: [String], in lettered: Lettered) -> Range<String.Index>? {
+    /// `excluding` passes over a place a label is printed, such as "Policy Number" in "Master
+    /// Policy Number", so a later one on the line is found instead.
+    static func labelHit(_ labels: [String], in lettered: Lettered,
+                         excluding: ((String, Range<String.Index>) -> Bool)? = nil) -> Range<String.Index>? {
         let (line, kept, letters) = (lettered.line, lettered.kept, lettered.letters)
         var best: (start: Int, end: Int)?
         for label in labels {
@@ -173,6 +176,7 @@ struct PrintedPage {
                 // Whole words: no letter runs into the label from either side.
                 guard !(before.isLetter && wanted[0].isLetter), !(after.isLetter && wanted[wanted.count - 1].isLetter)
                 else { continue }
+                if let excluding, excluding(line, kept[start]..<line.index(after: kept[end - 1])) { continue }
                 if best == nil || start < best!.start || (start == best!.start && end > best!.end) { best = (start, end) }
                 break
             }
@@ -317,13 +321,14 @@ struct PrintedPage {
     }
 
     /// The same, with a reader in place of a pattern.
+    /// `excluding` passes over a place a label is printed (``labelHit(_:in:excluding:)``).
     func values(_ labels: [String], _ reader: (String) -> String?, below: Int = 1,
                 skipping: Set<Character> = separators, keeping: (String) -> String? = { $0 },
-                first: Bool = false) -> [Hit] {
+                first: Bool = false, excluding: ((String, Range<String.Index>) -> Bool)? = nil) -> [Hit] {
         func leading<S: StringProtocol>(_ text: S) -> String? { reader(String(text)) }
         var out: [Hit] = []
         for (index, line) in lines.enumerated() {
-            guard let hit = Self.labelHit(labels, in: lettered[index]) else { continue }
+            guard let hit = Self.labelHit(labels, in: lettered[index], excluding: excluding) else { continue }
             // A label in a header row ("RxBIN    Member ID") heads its own column of the line under
             // it, when both lines have as many cells (the second review); else the line's start.
             // Its column is the cell its start is in: a word before it with one space between

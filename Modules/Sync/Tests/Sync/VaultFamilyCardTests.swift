@@ -33,6 +33,15 @@ import Testing
         #expect(other.facts.born == nil)
     }
 
+    /// A dependent's member ID is the subscriber's with a suffix: read from its own row with its
+    /// own birth date, it is the dependent's, never a run-on reading of the subscriber's (VD2).
+    @Test func aDependentsSuffixedIDIsKeptBesideTheSubscribers() {
+        let card = ["Member ID Date of Birth", "123456789 02/03/1980", "Member ID Date of Birth", "123456789 01 08/12/1974"]
+        let finds = VaultReading.finds(in: card, from: Self.root + "/Health/Medical/ID Cards/Family Card.pdf")
+        #expect(finds.map(\.value) == ["123456789", "123456789 01"])
+        #expect(finds.map(\.facts.born) == [VaultReadingTests.day(1980, 2, 3), VaultReadingTests.day(1974, 8, 12)])
+    }
+
     @Test func aNumberPrintedTwiceWithoutBirthDatesIsReadOnce() {
         // The same label twice, as a statement prints the account at its head and foot.
         let finds = VaultReading.finds(in: ["Member ID: XZB123456789", "Questions?", "Member ID: XZB999999999"],

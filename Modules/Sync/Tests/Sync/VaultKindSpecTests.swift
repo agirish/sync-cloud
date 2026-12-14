@@ -261,6 +261,60 @@ import Testing
         #expect(VaultStandings.endWord("/D/Home/Insurance/Cancels.pdf") == nil)
     }
 
+    /// Only a number's own papers end it (VD3 review): a car's VIN and a mortgage's loan number
+    /// are printed on insurers' papers, whose cancellation ends a policy, not the car or the loan;
+    /// on a tie for newest, a paper that ends nothing keeps it; a loan is not ended by a PMI
+    /// termination or a servicing transfer; and a number still good by its own date is never
+    /// silent. Every name and number is made up.
+    @Test func anAccountIsEndedOnlyByItsOwnPapersAndNeverSilentWhileGood() {
+        func item(_ category: VaultCategory, _ value: String, _ paths: [String], form: String = "Account number",
+                  until: Date? = nil, rank: Int = 1) -> VaultStandingInput {
+            var facts = VaultReadFacts(category: category, form: form, validUntil: until,
+                                       details: [VaultDetail("Issued by", .text("Acme"))])
+            for path in paths { facts.add(VaultSource(path: path, role: "Account paper", rank: rank)) }
+            return VaultStandingInput(id: UUID(), value: value, category: category, facts: facts, pin: nil)
+        }
+        let now = VaultReading.calendarDate(year: 2026, month: 8, day: 1)!
+        // A car's old insurer's cancellation, filed under its Insurance, is the newest paper
+        // printing its VIN.
+        let vin = item(.vehicles, "1HGCM82633A004352", ["/D/Vehicles/Accord/Insurance/Zephyr Declarations - Jun 2026-Dec 2026.pdf",
+                                                        "/D/Vehicles/Accord/Insurance/Corvane Cancellation - Jul 2026.pdf"],
+                       form: "VIN")
+        // The new insurer's declarations and the old one's cancellation, the same month, filed
+        // beside the car's own papers, not under Insurance: the tie keeps it.
+        let tied = item(.vehicles, "5YJ3E1EA7KF317000", ["/D/Vehicles/Model 3/Zephyr Declarations - Jul 2026-Jan 2027.pdf",
+                                                         "/D/Vehicles/Model 3/Corvane Cancellation - Jul 2026.pdf"], form: "VIN")
+        // The home insurer's cancellation prints the mortgagee's loan number.
+        let loan = item(.loans, "0123456789", ["/D/Home/Mortgage/2026/Statement - Jun 2026.pdf",
+                                               "/D/Home/Insurance/Hearth/Policy Cancellation - Jul 2026.pdf"], form: "Loan number")
+        let pmi = item(.loans, "0123456790", ["/D/Home/Mortgage/Statement - Jun 2026.pdf",
+                                              "/D/Home/Mortgage/PMI Termination Letter - Jul 2026.pdf"], form: "Loan number")
+        let moved = item(.loans, "0123456791", ["/D/Home/Mortgage/Statement - Jun 2026.pdf",
+                                                "/D/Home/Mortgage/Loan Transferred to Northwind - Jul 2026.pdf"], form: "Loan number")
+        // Its own payoff still ends a loan, and a car's own cancellation filed with it a policy.
+        let paid = item(.loans, "0123456792", ["/D/Home/Mortgage/Statement - Jun 2026.pdf",
+                                               "/D/Home/Mortgage/Payoff Letter - Jul 2026.pdf"], form: "Loan number")
+        let policy = item(.insurance, "AP-4455667", ["/D/Vehicles/Insurance/Corvane ID Card - Jan 2026-Jul 2026.pdf",
+                                                     "/D/Vehicles/Insurance/Corvane Cancellation - Jul 2026.pdf"],
+                          form: "Policy number")
+        // A paper that only names the number (a mention) ends nothing.
+        let named = item(.utilities, "77001234", ["/D/Home/Utilities/Wave/Cancellation - Jul 2026.pdf"],
+                         rank: VaultReading.Rank.mention)
+        // A term life policy good to 2043, its one paper from 2023: in force, never silent.
+        let life = item(.insurance, "LT-88812345", ["/D/Home/Insurance/Life/Policy - Jan 2023.pdf"], form: "Policy number",
+                        until: VaultReading.calendarDate(year: 2043, month: 1, day: 31))
+        let lapsed = item(.utilities, "77001235", ["/D/Home/Utilities/Wave/Bill - Jan 2023.pdf"],
+                          until: VaultReading.calendarDate(year: 2026, month: 1, day: 31))
+        let all = [vin, tied, loan, pmi, moved, paid, policy, named, life, lapsed]
+        let out = VaultStandings.compute(all, now: now)
+        for current in [vin, tied, loan, pmi, moved, named, life] {
+            #expect(out[current.id]?.tab == .current, "\(current.value): \(String(describing: out[current.id]?.reason))")
+        }
+        #expect(out[paid.id]?.reason == "Paid off · Jul 2026")
+        #expect(out[policy.id]?.reason == "Canceled · Jul 2026")
+        #expect(out[lapsed.id]?.reason == "No paper since Jan 2023", "a date run out keeps nothing current")
+    }
+
     @Test func onlyAnAccountsKindCanChange() {
         let accounts: [VaultCategory] = [.health, .utilities, .loans, .insurance, .vehicles, .other]
         #expect(VaultKinds.changeable == accounts)

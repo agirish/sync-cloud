@@ -117,7 +117,7 @@ public enum VaultReading {
 
     /// Raised whenever a rule changes what is read, so the next Read Documents reads every file
     /// again rather than trusting what an older build made of it.
-    public static let version = 36
+    public static let version = 37
 
     /// Every number on a document, once each, and the numbers it only names.
     /// `roots` are the read folders and `people` the household's, for account numbers: which area
@@ -187,10 +187,15 @@ public enum VaultReading {
         // Page by page: one PDF can hold two notices, each for its own person, form and dates.
         for (index, printed) in printedPages.enumerated() {
             // An EAD card's number is the receipt number of the application it was made for: on
-            // the card ``keep`` merges the two readings, and the card, ranked above any notice,
-            // speaks (VD8).
-            if let find = workPermit(on: printed, from: path) { keep(find, on: index) }
-            for find in receiptNumbers(in: printed.text, from: path) { keep(find, on: index) }
+            // the card it is the card's alone, never a case read off the card too, whose status
+            // would be lent to it. A notice about the application, elsewhere, merges into the card,
+            // which speaks for it, being ranked above any notice (VD8).
+            let permits = workPermits(on: printed, from: path)
+            for find in permits { keep(find, on: index) }
+            let cards = Set(permits.map { normalized($0.value) })
+            for find in receiptNumbers(in: printed.text, from: path) where !cards.contains(normalized(find.value)) {
+                keep(find, on: index)
+            }
             for find in knownTravelerNumbers(on: printed, from: path) { keep(find, on: index) }
             for find in admissionNumbers(in: printed.text, from: path) { keep(find, on: index) }
             for find in travelPermits(on: printed, from: path) { keep(find, on: index) }
@@ -230,11 +235,14 @@ public enum VaultReading {
         }
         // A number the document also prints alone, read once more with the next column's digits
         // after a space ("9-1234567890123 4567890123" in a bill's table): the number alone is the
-        // account's (VD2).
-        let alone = Set(out.map(\.value))
+        // account's (VD2). Not a row of a family's card read with its own birth date: a
+        // dependent's member ID is the subscriber's with a suffix ("123456789 01"), its own.
+        var alone: [String: Date?] = [:]
+        for find in out where alone[find.value] == nil { alone[find.value] = .some(find.facts.born) }
         out.removeAll { find in
             find.value.indices.contains { at in
-                find.value[at] == " " && alone.contains(String(find.value[..<at]))
+                guard find.value[at] == " ", let base = alone[String(find.value[..<at])] else { return false }
+                return find.facts.born == nil || find.facts.born == base
             }
         }
         var mentions = visaPassports.filter { !seen.contains(normalized($0.value)) }

@@ -92,8 +92,8 @@ public struct VaultSource: Codable, Equatable, Hashable, Sendable {
     /// page: `…/Immigration/Passport/Sigrid` for a passport is where it lives; a copy attached to
     /// a petition or an application ("Supporting Documents", "Petition", "Evidence") is a copy;
     /// one in an Archive or Backup folder is an old copy, and one not yet filed (TODO, TMP) ranks
-    /// below a filed one too. So does a copy whose name says it was made smaller ("Passport
-    /// (compressed)", "Passport-compressed"), beside the original it was made from (VD10).
+    /// below a filed one too. A copy made smaller is not placed lower here: it is filed where its
+    /// original is, and only loses to it in a tie (``isMadeSmaller(_:)``).
     public func placement(for category: VaultCategory) -> Int {
         let folders = (path as NSString).deletingLastPathComponent.lowercased()
             .split(separator: "/").map(String.init)
@@ -103,15 +103,22 @@ public struct VaultSource: Codable, Equatable, Hashable, Sendable {
         if folders.contains(where: VaultReading.ranksBelowFiled) {
             score -= 1
         }
-        if Self.isMadeSmaller(path) { score -= 1 }
         return score
     }
 
-    /// Whether the file's name says it is a smaller copy of another: "compressed" as a word of
-    /// its name, never inside another word.
+    /// Whether the file's name says it is a smaller copy of another ("Passport (compressed)",
+    /// "PassportCompressed"): "compressed" anywhere in its name, but not "uncompressed". Between
+    /// copies of one document filed alike, the original speaks (VD10); where a copy is filed
+    /// (``placement(for:)``) is not changed by it, so a smaller copy in its own folder still
+    /// counts as filed there.
     static func isMadeSmaller(_ path: String) -> Bool {
-        ((path as NSString).lastPathComponent as NSString).deletingPathExtension.lowercased()
-            .split(whereSeparator: { !$0.isLetter }).contains("compressed")
+        let name = (path as NSString).lastPathComponent.lowercased()
+        var from = name.startIndex
+        while let found = name.range(of: "compressed", range: from..<name.endIndex) {
+            if !name[..<found.lowerBound].hasSuffix("un") { return true }
+            from = found.upperBound
+        }
+        return false
     }
 
     /// The folders a kind of ID is filed in when it is the original.
@@ -191,7 +198,8 @@ public struct VaultReadFacts: Codable, Equatable, Sendable {
 
     /// Sources best first, the primary at the top: the one it was read from (``spokenBy``), then
     /// by how far the document is trusted, then by where it is filed
-    /// (``VaultSource/placement(for:)``), then by name.
+    /// (``VaultSource/placement(for:)``), then an original over a copy made smaller
+    /// (``VaultSource/isMadeSmaller(_:)``), then by name.
     public var orderedSources: [VaultSource] {
         let (placed, before) = sourceOrder
         return placed.sorted(by: before).map(\.source)
@@ -206,6 +214,8 @@ public struct VaultReadFacts: Codable, Equatable, Sendable {
             if let speaker, (a.source.path == speaker) != (b.source.path == speaker) { return a.source.path == speaker }
             if a.source.rank != b.source.rank { return a.source.rank > b.source.rank }
             if a.placement != b.placement { return a.placement > b.placement }
+            let (sa, sb) = (VaultSource.isMadeSmaller(a.source.path), VaultSource.isMadeSmaller(b.source.path))
+            if sa != sb { return sb }
             return a.source.path < b.source.path
         })
     }
@@ -342,7 +352,11 @@ public struct VaultStandingInput: Sendable {
     var personKeys: [String] {
         if isChosen, let assignment { return [assignment.groupKey] }
         guard let facts else { return assignment.map { [$0.groupKey] } ?? [] }
-        return [assignment?.groupKey, facts.born.map { "born:" + VaultReading.formDate($0) }, facts.nameKey]
+        // A work permit's USCIS # is its holder's alone, on every card they are given (VD8).
+        let alien = facts.category == .ead
+            ? facts.details.first { $0.label == "USCIS #" }.map { "uscis:" + VaultReading.normalized($0.drawn(shown: true)) }
+            : nil
+        return [assignment?.groupKey, facts.born.map { "born:" + VaultReading.formDate($0) }, facts.nameKey, alien]
             .compactMap { $0 }
     }
 }
@@ -494,8 +508,10 @@ public enum VaultStandings {
             }
         }
         func ranking(_ item: VaultStandingInput, _ facts: VaultReadFacts) -> Ranking {
-            Ranking(first: facts.dated ?? facts.validUntil ?? .distantPast, second: facts.validUntil ?? .distantPast,
-                    term: VaultReading.policyTerm(item.value, form: facts.form)?.term ?? 0)
+            // A kind ranked by its expiry first (``VaultKindSpec/ranksByExpiry``).
+            let first = facts.category.spec.ranksByExpiry ? facts.validUntil ?? facts.dated : facts.dated ?? facts.validUntil
+            return Ranking(first: first ?? .distantPast, second: facts.validUntil ?? .distantPast,
+                           term: VaultReading.policyTerm(item.value, form: facts.form)?.term ?? 0)
         }
         /// The policy `item` is a term of, when it is one.
         func policy(_ item: VaultStandingInput, _ facts: VaultReadFacts) -> String? {
@@ -535,15 +551,16 @@ public enum VaultStandings {
                 return "alone:" + (policy(item, facts) ?? VaultReading.normalized(item.value))
             }
             // Each kind weighs by what its row says (``VaultKindSpec/weighing``); an account is
-            // weighed against the same issuer's for the same person: a dental plan's member ID
-            // never sends a vision plan's to Archive.
+            // weighed against the same issuer's for the same person, filed under the same kinds of
+            // folder: a dental plan's member ID never sends a vision plan's to Archive, though one
+            // company issued both (``plan(of:under:)``).
             if let weighing = facts.category.spec.weighing {
                 let (kind, by) = weighing(facts, item.value)
                 return "\(kind)|\(person)|\(by)"
             }
             let issuer = facts.details.first { $0.label == "Issued by" }
                 .map { VaultReading.normalized($0.drawn(shown: true)) } ?? ""
-            return "\(item.card ?? facts.category.rawValue)|\(person)|\(issuer)"
+            return "\(item.card ?? facts.category.rawValue)|\(person)|\(issuer)|\(Self.plan(of: facts, under: readFolders))"
         }
 
         for indices in groups.values {
@@ -627,7 +644,7 @@ public enum VaultStandings {
         for index in read.indices {
             let (item, facts) = read[index]
             guard facts.category.spec.isAccount, item.pin == nil, out[item.id]?.tab == .current else { continue }
-            if let ended = Self.ended(facts, now: now) {
+            if let ended = Self.ended(facts, now: now, readFolders: readFolders) {
                 out[item.id] = VaultStanding(tab: .archive, reason: ended)
             } else if holder(index) == nil {
                 let issuer = facts.details.first { $0.label == "Issued by" }.map { VaultReading.normalized($0.drawn(shown: true)) }
@@ -652,32 +669,69 @@ public enum VaultStandings {
         return out
     }
 
+    /// Which plan an account's paper is filed as: the kind folders it is filed under ("health/
+    /// dental", "home/insurance"), not the issuer's or a year's. Since an account is named for
+    /// who issued it (VD1), one company's dental and vision plans share an issuer; their folders
+    /// still tell them apart, as the folder named them before.
+    static func plan(of facts: VaultReadFacts, under readFolders: [String]) -> String {
+        guard let path = facts.primary?.path else { return "" }
+        return VaultReadPlan.place(of: path, under: readFolders).map { $0.lowercased() }
+            .filter { VaultReading.kindFolders.contains($0) }.joined(separator: "/")
+    }
+
     /// How long an account may go with no paper before it goes to Archive (SR).
     static let silentMonths = 18
 
     /// Why an account still current has ended, or nil: its newest paper says it was canceled,
     /// sold, paid off, transferred or closed (SS), a policy's newest term has run out (SQ), or no
     /// paper has come for ``silentMonths`` (SR).
-    static func ended(_ facts: VaultReadFacts, now: Date) -> String? {
-        let dated = facts.sources.compactMap { source in paperDate(source.path).map { (source.path, $0) } }
-        if let newest = dated.map(\.1).max(),
-           let (path, word) = dated.filter({ $0.1 == newest }).lazy.compactMap({ paper in endWord(paper.0).map { (paper.0, $0) } }).first {
-            return word + " · " + shown(newest, of: path)
+    ///
+    /// Only the number's own papers end it (``endsIt(_:of:under:)``), and only when every paper of
+    /// that newest date says so: a car's new insurer's declarations, dated the month the old
+    /// insurer's cancellation is, keep the car's VIN. A number still good by its own date
+    /// (a policy's term, read from its papers) is never silent.
+    static func ended(_ facts: VaultReadFacts, now: Date, readFolders: [String] = []) -> String? {
+        let dated = facts.sources.compactMap { source in paperDate(source.path).map { (source, $0) } }
+        if let newest = dated.map(\.1).max() {
+            let words = dated.filter { $0.1 == newest }.map { paper in
+                endsIt(paper.0, of: facts.category, under: readFolders).map { (paper.0.path, $0) }
+            }
+            if let (path, word) = words.first ?? nil, words.allSatisfy({ $0 != nil }) {
+                return word + " · " + shown(newest, of: path)
+            }
         }
         // Filed in a Sold folder with no date: sold, though when is not known.
-        if facts.sources.contains(where: { paperDate($0.path) == nil && endWord($0.path) == "Sold" }) { return "Sold" }
+        if facts.sources.contains(where: {
+            paperDate($0.path) == nil && endsIt($0, of: facts.category, under: readFolders) == "Sold"
+        }) { return "Sold" }
         if facts.category == .insurance, VaultReading.hasRunOut(facts.validUntil, now: now) {
             return facts.category.spec.endedWord + VaultReading.monthYear(facts.validUntil)
         }
+        if let until = facts.validUntil, !VaultReading.hasRunOut(until, now: now) { return nil }
         var utc = Calendar(identifier: .gregorian)
         utc.timeZone = TimeZone(identifier: "UTC") ?? .current
         if let last = dated.map(\.1).max(), let silent = utc.date(byAdding: .month, value: -silentMonths, to: now),
            last < silent {
             // Its month when a paper's name gives it one, else the year its folder does.
-            let named = dated.contains { $0.1 == last && VaultReading.nameDate($0.0)?.monthKnown == true }
+            let named = dated.contains { $0.1 == last && VaultReading.nameDate($0.0.path)?.monthKnown == true }
             return "No paper since " + (named ? VaultReading.monthYear(last) : shown(last, of: nil))
         }
         return nil
+    }
+
+    /// What a paper says ended the account `category` names, when it is that account's own:
+    /// never a paper that only names the number (a mention), nor, for a car or a loan, an
+    /// insurer's paper filed under Insurance, which prints the VIN or the mortgagee's loan
+    /// number when a policy, not the car or the loan, is canceled. A loan is not ended by a
+    /// termination (PMI, an escrow waiver, autopay) or a transfer, whose servicer as often keeps
+    /// the loan going: only a payoff, a closing or a sale ends one.
+    static func endsIt(_ source: VaultSource, of category: VaultCategory, under readFolders: [String] = []) -> String? {
+        guard source.rank != VaultReading.Rank.mention, let word = endWord(source.path) else { return nil }
+        if category == .vehicles || category == .loans, VaultReading.isInsurancePaper(source.path, under: readFolders) {
+            return nil
+        }
+        if category == .loans, word == "Ended" || word == "Transferred" { return nil }
+        return word
     }
 
     /// An account's papers' dates, oldest first: one filed only in a year folder on that year's
@@ -754,8 +808,9 @@ public enum VaultCopies {
     /// one card (its front and its barcode), the one that says more. Then the newer by its own
     /// date, then by its expiry: two approvals good for the same years, the later notice. Last,
     /// between copies of one document saying as much, the one filed where that kind of document
-    /// lives (``VaultSource/placement(for:)``): the passport's own folder over a petition's copy.
-    /// One key, compared in order, so sorting by this is consistent.
+    /// lives (``VaultSource/placement(for:)``): the passport's own folder over a petition's copy;
+    /// and between two filed alike, the original over a copy made smaller from it. One key,
+    /// compared in order, so sorting by this is consistent.
     static func supersedes(_ incoming: VaultReadFacts, _ held: VaultReadFacts) -> Bool {
         let (ra, rb) = (incoming.primary?.rank ?? 0, held.primary?.rank ?? 0)
         if ra != rb { return ra > rb }
@@ -775,7 +830,11 @@ public enum VaultCopies {
         }
         let (pa, pb) = (incoming.primary?.placement(for: incoming.category) ?? 0,
                         held.primary?.placement(for: held.category) ?? 0)
-        return pa > pb
+        if pa != pb { return pa > pb }
+        // Then the original over a copy made smaller from it (VD10).
+        let (sa, sb) = (incoming.primary.map { VaultSource.isMadeSmaller($0.path) } ?? false,
+                        held.primary.map { VaultSource.isMadeSmaller($0.path) } ?? false)
+        return !sa && sb
     }
 
     /// Whether two readings of one number are copies of one document, as alike as the Vault can
@@ -808,7 +867,10 @@ public enum VaultCopies {
 
     /// Whether two readings of one number are of the same document, not a renewal under the same
     /// number or another kind of paper that quotes it: the same expiry, or, with none, the same date.
+    /// Two readings of a work permit's number are always one card, its front and its back: a
+    /// renewed or replaced card is given a number of its own (VD8).
     static func sameDocument(_ a: VaultReadFacts, _ b: VaultReadFacts) -> Bool {
+        if a.category == .ead && b.category == .ead { return true }
         if let until = a.validUntil { return until == b.validUntil }
         return b.validUntil == nil && a.dated != nil && a.dated == b.dated
     }
@@ -836,13 +898,18 @@ public enum VaultCopies {
         // An account number read as Other ("Account Number" on a cover sheet) and as one account
         // kind elsewhere ("Loan Number" on the next page) is that kind, as that kind's paper names
         // it: Other is no kind, only its absence (VT53). The speaker keeps who issued it, so the
-        // title is its issuer and the kind's name ("Insurance · Loan number"). Two kinds that
+        // title is its issuer and the kind's name ("Union Home Mortgage · Loan number"), but never
+        // an insurer's for a loan printed on its paper (VD7). Two kinds that
         // disagree, or an identity kind, leave it as the best reading says.
         let kinds = Set(ordered.map(\.facts.category)).subtracting([.other])
         if best.facts.category == .other, kinds.count == 1, let kind = kinds.first, VaultReading.accountCategories.contains(kind),
            let kindReading = ordered.first(where: { $0.facts.category == kind }), let form = kindReading.facts.form {
             best.facts.category = kind
             best.facts.form = form
+            // A loan's number on an insurer's paper is the lender's: the insurer did not issue it (VD7).
+            if kind == .loans, VaultReading.isInsurancePaper(best.sourcePath) {
+                best.facts.details.removeAll { $0.label == "Issued by" }
+            }
             let issuer = best.facts.details.first { $0.label == "Issued by" }.flatMap { detail -> String? in
                 if case .text(let text) = detail.value { return text } else { return nil }
             }

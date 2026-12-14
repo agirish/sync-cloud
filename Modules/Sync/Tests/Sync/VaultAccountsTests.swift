@@ -113,10 +113,17 @@ import Testing
             // The cover speaks (by name), so the rule, not the order, makes it a loan.
             #expect(merged.facts.spokenBy == path)
             #expect(merged.facts.category == .loans)
-            // Named by who issued it, as its details say, and by the kind's name.
-            #expect(merged.title == "Insurance · Loan number")
+            // Named by the kind's name alone: the cover is an insurer's paper, and the insurer it
+            // names did not issue the loan (VD7; before it, "Insurance · Loan number").
+            #expect(merged.title == "Loan number")
+            #expect(!merged.facts.details.contains { $0.label == "Issued by" && $0.value == .text("Insurance") })
             #expect(merged.facts.form == "Loan number")
         }
+        // A cover sheet filed elsewhere still names who issued it, as its details say.
+        let escrow = try #require(VaultReading.read(pages: [cover], from: "/Users/anna/Documents/Home/Escrow/2025/cover.pdf").finds.first)
+        #expect(escrow.category == .other)
+        let named = try #require(VaultCopies.merged([escrow, loan]))
+        #expect(named.facts.spokenBy == escrow.sourcePath && named.title == "Escrow · Loan number")
         // Never an identity kind: an account number a page quotes as an SSN stays Other.
         var quoted = loan
         quoted.facts.category = .ssn
@@ -507,31 +514,78 @@ import Testing
     /// an insurance paper is the lender's, not the insurer's.
     @Test func anotherPartysNumbersAreNotTakenForOurs() {
         let root = "/Users/anna/Documents/"
-        func finds(_ path: String, _ lines: [String]) -> [VaultFind] {
-            VaultReading.read(pages: [lines], from: root + path).finds
+        func finds(_ path: String, _ pages: [String]...) -> [VaultFind] {
+            VaultReading.read(pages: pages, from: root + path).finds
         }
         // The association's master policy and its directors' cover, wherever under its folder.
         #expect(finds("Home/HOA/Coverage/Current Coverage Limits.pdf", ["Policy Number: 72345-61-08"]).isEmpty)
         #expect(finds("Home/HOA/Insurance/Certificate.pdf", ["DIRECTORS & OFFICERS - POLICY # ABCD1234567890"]).isEmpty)
         #expect(finds("Home/Bayview Association/2025/Notice.pdf", ["Policy number 72345-61-08"]).isEmpty)
+        // However its folder is named (the VD7 review).
+        #expect(finds("Home/Maple Glen Homeowners Association, Inc/Coverage/Limits.pdf", ["Policy Number: 72345-61-08"]).isEmpty)
+        #expect(finds("Home/HOA - Maple Glen/Coverage/Limits.pdf", ["Policy Number: 72345-61-08"]).isEmpty)
         // The association's account with its insurer, on its cover's papers.
         let billed = ["PREMIUM WILL BE BILLED. ACCT # A123456789-012-34567."]
         #expect(finds("Home/HOA/Coverage/Policy Extension.pdf", billed).isEmpty)
+        #expect(finds("Home/HOA/HOA Insurance/Policy Extension.pdf", billed).isEmpty, "an insurance folder of its own")
+        #expect(finds("Home/Maple Glen HOA Insurance/Policy Extension.pdf", billed).isEmpty, "its folder is one")
         #expect(finds("Home/Insurance/Policy Extension.pdf", billed).count == 1, "the household's own is read")
+        // The household's own insurance, with a folder for the association below it: only the
+        // association's policy is left out, not every number.
+        #expect(finds("Home/Insurance/Maple Glen HOA/Loss Assessment.pdf", billed).count == 1)
         // Its bills are the household's own account with it.
         #expect(finds("Home/HOA/Statements/2025/1. Jan 2025.pdf", ["Account Number 40217"]).map(\.value) == ["40217"])
-        // The household's own policy beside a group plan's master policy.
-        let visit = finds("Health/Medical/Visitor Insurance/2025 - Trip/Certificate.pdf",
-                          ["Master Policy Number: G12345678", "Policy #: 418273645012"])
-        #expect(visit.map(\.value) == ["418273645012"])
+        // The household's own policy beside a group plan's master policy: on lines of their own,
+        // on one line, and in one header row's columns.
+        let visit = "Health/Medical/Visitor Insurance/2025 - Trip/Certificate.pdf"
+        #expect(finds(visit, ["Master Policy Number: G12345678", "Policy #: 418273645012"]).map(\.value) == ["418273645012"])
+        #expect(finds(visit, ["Master Policy Number: G12345678  Policy #: 418273645012"]).map(\.value) == ["418273645012"])
+        #expect(finds(visit, ["Master Policy Number    Certificate Policy Number", "G12345678    418273645012"])
+            .map(\.value) == ["418273645012"])
+        #expect(finds(visit, ["Master Policy No.: G12345678"]).isEmpty)
         // A loan number on the insurer's evidence of insurance: a loan, issued by no insurer.
         let loan = try? #require(finds("Home/Insurance/2025/Hippo Evidence of Insurance.pdf",
                                        ["Hippo Insurance Services", "Loan Number: 512345678"]).first { $0.facts.form == "Loan number" })
         #expect(loan?.category == .loans)
         #expect(loan?.title == "Loan number")
+        // Also when its first page prints the number as an account's (VT53).
+        let cover = finds("Home/Insurance/Hippo/2025/Evidence of Insurance.pdf",
+                          ["Hippo Insurance Services", "Account Number: 512345678"], ["Loan Number: 512345678"])
+        #expect(cover.map(\.title) == ["Loan number"])
+        #expect(cover.first?.category == .loans)
         // The same number on the lender's own paper keeps the lender.
         let statement = finds("Home/Mortgage/2025/Union Home Mortgage - Apr 2025.pdf", ["UNION HOME MORTGAGE CORP.", "Loan Number: 512345678"])
         #expect(statement.first?.title.hasPrefix("Union Home Mortgage") == true)
+    }
+
+    /// The VD7 review: an association whose numbers are left out is a homeowners' one. An insurer
+    /// or a plan that calls itself an association elsewhere is the household's own.
+    @Test func onlyAnOwnersAssociationsNumbersAreLeftOut() {
+        let root = "/Users/anna/Documents/"
+        func finds(_ path: String, _ lines: [String]) -> [VaultFind] {
+            VaultReading.read(pages: [lines], from: root + path).finds
+        }
+        func association(_ path: String) -> Bool { VaultReading.isAssociationPaper(root + path) }
+        for path in ["Home/HOA/a.pdf", "Home/Maple Glen HOA/a.pdf", "Home/HOA - Maple Glen/a.pdf", "Home/Maple-Glen-HOA/a.pdf",
+                     "Home/Maple Glen Association/a.pdf", "Home/Maple Glen Homeowners Association, Inc/a.pdf",
+                     "Home/Maple Glen Condo Assn/a.pdf", "Home/Lakeview Condominium Association/a.pdf",
+                     "Vehicles/Maple Glen Community Association/Parking/a.pdf"] {
+            #expect(association(path), "\(path)")
+        }
+        for path in ["Vehicles/Insurance/USAA - United Services Automobile Association/a.pdf",
+                     "Health/Insurance/Graduate Student Association Plan/a.pdf", "Home/Hoagland Plumbing/a.pdf",
+                     "Home/Insurance/a.pdf", "School/Alumni Association/a.pdf",
+                     // COA and POA are as often a change of address and a power of attorney.
+                     "Home/COA/a.pdf", "Home/Legal/POA/a.pdf"] {
+            #expect(!association(path), "\(path)")
+        }
+        // An insurer named for an association: the household's own policy, under Insurance or not.
+        let policy = ["Policy Number: 01234 56 78U 7101"]
+        #expect(finds("Vehicles/Insurance/USAA - United Services Automobile Association/2025/ID Card.pdf", policy).count == 1)
+        #expect(finds("Vehicles/USAA - United Services Automobile Association/2025/Declarations.pdf", policy).count == 1)
+        // A plan bought through a student association: the member's own ID.
+        #expect(finds("Health/Insurance/Graduate Student Association Plan/2025/ID Card.pdf", ["Member ID: W123456789"])
+            .map(\.value) == ["W123456789"])
     }
 
     @Test func aWordRunIntoANumberAndTheNextColumnAreNotTheNumbers() {
