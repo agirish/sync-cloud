@@ -130,11 +130,6 @@ struct OneWaySyncSetupSheet: View {
     @State private var whenEdited: OneWaySyncSettings.WhenEdited = .askMe
     @State private var notify = true
     @State private var notShared = false
-    @State private var preview: OneWaySyncLook?
-    /// The preview being read, cancelled when what it was asked for changes.
-    @State private var previewTask: Task<Void, Never>?
-    /// How far the preview being read has got.
-    @State private var previewProgress: OneWaySyncLookProgress?
     @State private var showing: String?
     @State private var problem: String?
     @State private var starting = false
@@ -157,6 +152,16 @@ struct OneWaySyncSetupSheet: View {
                 case .dropboxEdits: dropboxEditsStep
                 case .check: checkStep
                 }
+                if !choosingFolders, step != .check, let check, check.isReading {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.mini)
+                        Text("Reading the \(ticked.count) ticked folder\(ticked.count == 1 ? "" : "s") in the background · "
+                             + (check.progress.map(OneWaySyncWords.looking) ?? "Listing both folders…"))
+                            .scaledFont(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                }
                 if let problem {
                     Text(problem).foregroundStyle(OneWaySyncPalette.hold).scaledFont(.system(size: 12))
                 }
@@ -176,12 +181,20 @@ struct OneWaySyncSetupSheet: View {
                         .keyboardShortcut(.cancelAction)
                 } else {
                     Button("Back") {
-                        dropPreview()
                         step = Step(rawValue: step.rawValue - 1) ?? .folders
                     }
                         .keyboardShortcut(.cancelAction)
                 }
-                if step == .check {
+                if step == .check, preview == nil, check?.isReading != false, controller.setupCanCheckInBackground, !replacing {
+                    Button("Check in Background") { checkInBackground() }
+                        .help("Close this; SyncCloud keeps checking and says when it’s ready to review")
+                }
+                if step == .check, controller.dropboxChangedSinceSetupOpened {
+                    Button("Check Again") { checkAgain() }
+                        .keyboardShortcut(.defaultAction)
+                        .accentedProminent()
+                        .help("Reads both sides again from now; files already read aren’t read again")
+                } else if step == .check {
                     Button(starting ? "Starting…" : "Start Syncing") { start() }
                         .keyboardShortcut(.defaultAction)
                         .accentedProminent()
@@ -190,7 +203,7 @@ struct OneWaySyncSetupSheet: View {
                 } else {
                     Button("Next") {
                         step = Step(rawValue: step.rawValue + 1) ?? .check
-                        if step == .check { startPreview() }
+                        if step == .check { askCheck() }
                     }
                     .keyboardShortcut(.defaultAction)
                     .accentedProminent()
@@ -199,11 +212,23 @@ struct OneWaySyncSetupSheet: View {
             }
         }
         .task { await load() }
-        .onAppear { if !choosingFolders { controller.setupOpened(dropboxParent: dropboxParent) } }
+        // Reopened from the background, setup keeps the watch it started with.
+        .onAppear { if !choosingFolders, controller.setupAway == nil { controller.setupOpened(dropboxParent: dropboxParent) } }
         .onDisappear {
-            dropPreview()
             controller.setupPrefill = nil
-            if !choosingFolders { controller.setupClosed() }
+            // *Check in Background* leaves the check and the Dropbox watch running.
+            if !choosingFolders, controller.setupAway == nil {
+                controller.dropSetupCheck()
+                controller.setupClosed()
+            }
+        }
+        .onChange(of: settings) { askCheck(after: .seconds(1)) }
+        .task(id: check?.checkedAt) {
+            guard preview != nil else { return }
+            freeSpace = await Task.detached(priority: .utility) {
+                try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+                    .volumeAvailableCapacityForImportantUsage
+            }.value ?? nil
         }
         .task {
             // The gate's words change as Dropbox catches up.
@@ -244,10 +269,29 @@ struct OneWaySyncSetupSheet: View {
         OneWaySyncSettings(whenDeletedRenamedOrMoved: whenDeleted, whenEdited: whenEdited)
     }
 
+    /// What the check is asked for now: these folders, ticked as they are, with these settings.
+    var ask: OneWaySyncSetupAsk? {
+        draft.map { OneWaySyncSetupAsk(iCloudParent: $0.iCloudParent.path, dropboxParent: $0.dropboxParent.path,
+                                       folders: ticked, settings: settings) }
+    }
+
+    /// The controller's check, when it is of what the sheet asks now.
+    var check: OneWaySyncSetupCheck? {
+        guard let ask, let check = controller.setupCheck, check.ask == ask else { return nil }
+        return check
+    }
+
+    /// What the first sync will do, once the check has read it.
+    var preview: OneWaySyncLook? { check?.look }
+
     /// The pair you picked is what you asked to sync, so every folder it offers starts ticked, for
     /// you to untick. *Review First Run* and *Choose Folders* start from the folders already synced,
     /// panes showing one folder to sync tick that folder, and a folder made in Dropbox here is ticked.
     func load() async {
+        if draft == nil, !choosingFolders, !replacing, let away = controller.setupResumed() {
+            resume(away)
+            return
+        }
         if draft == nil {
             if let prefill = controller.setupPrefill, !choosingFolders {
                 iCloudParent = prefill.iCloud
@@ -288,7 +332,38 @@ struct OneWaySyncSetupSheet: View {
                             startsFromSynced: choosingFolders || (replacing && ticked.isEmpty && !fromPanes), current: ticked,
                             freshPair: freshPair, lookingAt: lookingAt)
         tickedPair = pair
-        dropPreview()
+        askCheck(after: .seconds(1))
+    }
+
+    /// Setup as *Check in Background* left it, on step 3. A finished check is read once more, so
+    /// what it shows is as of now; files already read aren't read again.
+    func resume(_ away: OneWaySyncSetupAway) {
+        controller.setupPrefill = nil
+        draft = away.draft
+        iCloudParent = away.draft.iCloudParent
+        dropboxParent = away.draft.dropboxParent
+        tickedPair = [iCloudParent.path, dropboxParent.path]
+        ticked = away.ticked
+        whenDeleted = away.whenDeleted
+        whenEdited = away.whenEdited
+        notify = away.notify
+        notShared = away.notShared
+        step = .check
+        askCheck(again: controller.setupCheck?.isReading == false)
+    }
+
+    /// The sheet closes; the check goes on, and the pill reopens setup here.
+    func checkInBackground() {
+        guard let draft else { return }
+        controller.checkInBackground(OneWaySyncSetupAway(draft: draft, ticked: ticked, whenDeleted: whenDeleted,
+                                                         whenEdited: whenEdited, notify: notify, notShared: notShared))
+        dismiss()
+    }
+
+    /// Dropbox changed something after the check: watch it from now, and check again.
+    func checkAgain() {
+        controller.setupOpened(dropboxParent: dropboxParent)
+        askCheck(again: true)
     }
 
     /// What is ticked once the folders are read: the synced folders, for *Choose Folders* and
@@ -305,38 +380,16 @@ struct OneWaySyncSetupSheet: View {
         return current.intersection(offered)
     }
 
-    /// Reads the preview again, stopping any still being read.
-    func startPreview() {
-        dropPreview()
-        previewTask = Task { await refreshPreview() }
-    }
-
-    /// Stops the preview being read, and clears the one shown.
-    func dropPreview() {
-        previewTask?.cancel()
-        previewTask = nil
-        preview = nil
-        previewProgress = nil
-    }
-
-    func refreshPreview() async {
-        guard !choosingFolders, let draft, draft.problem == nil, !ticked.isEmpty else {
-            preview = nil
+    /// Asks the controller to check what the first sync would do for the folders ticked now,
+    /// after `delay` while ticks and settings may still change. Nothing ticked, or folders that
+    /// can't be used, stop any check.
+    func askCheck(after delay: Duration = .zero, again: Bool = false) {
+        guard !choosingFolders else { return }
+        guard let draft, draft.problem == nil, !ticked.isEmpty, let ask else {
+            controller.dropSetupCheck()
             return
         }
-        let asked = ticked
-        let look = await controller.preview(draft, folders: Array(asked), settings: settings) { report in
-            // Reports reach the main actor late: none after the preview itself, or for other folders.
-            guard step == .check, ticked == asked, preview == nil else { return }
-            previewProgress = report
-        }
-        // A preview of other folders, or one the sheet has moved on from, is never shown.
-        guard !Task.isCancelled, step == .check, ticked == asked else { return }
-        preview = look
-        freeSpace = await Task.detached(priority: .utility) {
-            try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-                .volumeAvailableCapacityForImportantUsage
-        }.value ?? nil
+        controller.checkSetup(draft, ask: ask, after: delay, again: again)
     }
 
     // MARK: Step 1
@@ -450,7 +503,7 @@ struct OneWaySyncSetupSheet: View {
                 get: { ticked.contains(choice.name) },
                 set: { on in
                     if on { ticked.insert(choice.name) } else { ticked.remove(choice.name) }
-                    dropPreview()
+                    askCheck(after: .seconds(1))
                 }
             )) {
                 Text(choice.name)
@@ -555,13 +608,32 @@ struct OneWaySyncSetupSheet: View {
                 .scaledFont(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if check?.isAgain == true {
+                Text("Checked again just now; files already read weren’t read again.")
+                    .scaledFont(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+        } else if check?.isReading == false {
+            Text("These folders couldn’t be checked.").foregroundStyle(OneWaySyncPalette.hold)
         } else {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text(previewProgress.map(OneWaySyncWords.looking) ?? "Reading both folders…")
+                Text(check?.progress.map(OneWaySyncWords.looking) ?? "Reading both folders…")
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
+            if controller.setupCanCheckInBackground, !replacing {
+                Text("You can close this with Check in Background: SyncCloud keeps checking, and says when it’s ready to review.")
+                    .scaledFont(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        if controller.dropboxChangedSinceSetupOpened {
+            Text("Dropbox changed something after the check. Check again so the first sync starts from what’s there now; files already read aren’t read again.")
+                .scaledFont(.system(size: 11))
+                .foregroundStyle(OneWaySyncPalette.hold)
+                .fixedSize(horizontal: false, vertical: true)
         }
         Toggle("These folders aren’t shared with anyone on Dropbox", isOn: $notShared)
             .padding(.top, 4)
@@ -569,7 +641,8 @@ struct OneWaySyncSetupSheet: View {
             .scaledFont(.system(size: 11))
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
-        if preview != nil, let gate = startRefusal, gate != "Confirm these folders aren’t shared on Dropbox" {
+        if preview != nil, let gate = startRefusal, gate != "Confirm these folders aren’t shared on Dropbox",
+           !controller.dropboxChangedSinceSetupOpened {
             Text(gate).scaledFont(.system(size: 11)).foregroundStyle(OneWaySyncPalette.hold)
         }
     }
@@ -685,29 +758,39 @@ struct OneWaySyncOverviewSheet: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                HStack(spacing: 8) {
-                    if controller.activity != nil { ProgressView().controlSize(.small) }
-                    // The ladder's first rung, as the pill says it; what a running sync does beside it.
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(controller.ladder?.title() ?? "Not set up").fontWeight(.semibold)
-                        if let activity = controller.activity, controller.ladder != .syncing(activity) {
-                            Text(activity).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        if controller.activity != nil { ProgressView().controlSize(.small) }
+                        // The ladder's first rung, as the pill says it; what a running sync does beside it.
+                        VStack(alignment: .leading, spacing: 1) {
+                            HStack(spacing: 6) {
+                                Text(controller.ladder?.title() ?? "Not set up").fontWeight(.semibold)
+                                if controller.isSetUp { manualTag }
+                            }
+                            if let activity = controller.activity, controller.ladder != .syncing(activity) {
+                                Text(activity).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        if controller.isRunning {
+                            Button("Stop") { controller.cancel() }
+                        } else if controller.isPaused {
+                            Button("Resume…") { Task { await controller.confirmResume() } }
+                        } else if Self.changesWait(controller.ladder) {
+                            syncNow.accentedProminent()
+                        } else {
+                            syncNow
                         }
                     }
-                    Spacer()
-                    if controller.isRunning {
-                        Button("Stop") { controller.cancel() }
-                    } else {
-                        Button("Sync Now") { controller.syncNow() }
-                            .disabled(controller.syncNowRefusal != nil)
-                            .help(controller.syncNowRefusal ?? "Copy what changed in iCloud to Dropbox now")
-                    }
-                    if controller.isPaused {
-                        Button("Resume…") { Task { await controller.confirmResume() } }
-                    } else {
-                        Button("Pause") { controller.pause() }
+                    if controller.isSetUp {
+                        Text(Self.howSyncsRun(controller.ladder, paused: controller.isPaused))
+                            .scaledFont(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: Radius.control).strokeBorder(Color.primary.opacity(0.12)))
                 if !center.oneWaySync.rows.isEmpty {
                     ScrollView { OneWaySyncNowRows(center: center, controller: controller, host: .main) }
                         .frame(maxHeight: 280)
@@ -718,16 +801,58 @@ struct OneWaySyncOverviewSheet: View {
             }
             .scaledFont(.system(size: 12))
         } actions: {
+            if controller.isSetUp, !controller.isPaused {
+                Button("Pause Syncing") { controller.pause() }
+                    .help("Sync Now and the answers to its rows wait until you resume; nothing else changes")
+            }
             Button("Choose Folders…") { controller.open(.chooseFolders, from: .main) }
                 .disabled(controller.isRunning || !controller.isSetUp)
             Button("History…") { dismiss(); controller.onOpenHistory() }
                 .help("This sync in Activity’s Events, with Reverse in iCloud…")
             Button("Open Activity") { dismiss(); controller.onOpenActivity() }
             Button("Settings…") { dismiss(); controller.onOpenSettings() }
-            Button("Done") { dismiss() }
-                .keyboardShortcut(.defaultAction)
-                .accentedProminent()
+            // One prominent button: Sync Now's, while changes wait.
+            if Self.changesWait(controller.ladder), !controller.isRunning, !controller.isPaused {
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            } else {
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+                    .accentedProminent()
+            }
         }
+    }
+
+    var syncNow: some View {
+        Button("Sync Now") { controller.syncNow() }
+            .disabled(controller.syncNowRefusal != nil)
+            .help(controller.syncNowRefusal ?? "Copy what changed in iCloud to Dropbox now")
+    }
+
+    /// Syncs run only on Sync Now, said where the sync's state is.
+    var manualTag: some View {
+        Text("Manual")
+            .scaledFont(.system(size: 10, weight: .semibold))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(Color.primary.opacity(0.08)))
+            .help("Syncs run only when you press Sync Now")
+            .accessibilityLabel("Syncs run only when you press Sync Now")
+    }
+
+    /// Changes are known to wait, or may: Sync Now is the thing to press.
+    static func changesWait(_ ladder: OneWaySyncLadder?) -> Bool {
+        switch ladder {
+        case .changes?, .changesMayBeWaiting?, .notYetSynced?: return true
+        default: return false
+        }
+    }
+
+    /// How syncs run, under the state: nothing runs on its own.
+    static func howSyncsRun(_ ladder: OneWaySyncLadder?, paused: Bool) -> String {
+        if paused { return "Paused: Sync Now waits until you resume. Nothing syncs on its own either way." }
+        if changesWait(ladder) { return "They go to Dropbox when you press Sync Now; nothing syncs on its own." }
+        return "Syncs run when you press Sync Now. Until then SyncCloud watches iCloud and shows here, and in Compare’s bar, what’s waiting."
     }
 
     func side(_ side: OneWaySyncSide, _ path: String) -> some View {

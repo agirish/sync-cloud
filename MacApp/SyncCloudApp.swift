@@ -957,6 +957,7 @@ class SyncCloudAppDelegate: NSObject, NSApplicationDelegate {
         center.attachOneWaySync(OneWaySyncNoticeStore(url: OneWaySyncStore(directory: directory).noticesURL))
         // Sync Now's state, read once; nothing syncs until asked.
         OneWaySyncController.shared.start()
+        OneWaySyncController.shared.onSetupReady = { words, notify in OneWaySyncNotifier.postSetupReady(words, notify: notify) }
         oneWaySyncReminders = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { _ in
             MainActor.assumeIsolated { ActivityCenter.shared.remindOneWaySync() }
         }

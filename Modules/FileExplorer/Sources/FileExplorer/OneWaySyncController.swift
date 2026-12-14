@@ -151,9 +151,22 @@ public final class OneWaySyncController: ObservableObject {
     var lookThisRun: OneWaySyncLook?
     /// The row whose *Show Them* is waiting for a look, so it says so and isn't asked twice.
     @Published public internal(set) var finding: String?
-    /// The contents setup's preview read, for the run *Start Syncing* begins: taken by the next
-    /// run's look, so the first run doesn't read every file again.
-    private(set) var previewContents = OneWaySyncReadContents()
+    /// The contents setup's checks read, kept as each file is read (a stopped check's too), for
+    /// the next check and for the run *Start Syncing* begins: taken by that run's look, so the
+    /// first run doesn't read every file again.
+    let setupReads = OneWaySyncSetupReads()
+    var previewContents: OneWaySyncReadContents { setupReads.contents }
+    /// Setup's check: what the first sync would do for the folders and settings asked, read
+    /// while the sheet is on any step, or with it closed (*Check in Background*).
+    @Published public internal(set) var setupCheck: OneWaySyncSetupCheck?
+    var setupCheckTask: Task<Void, Never>?
+    /// The setup sheet as it was left by *Check in Background*, for reopening where it was;
+    /// nil while the sheet is open, or no setup waits.
+    @Published public internal(set) var setupAway: OneWaySyncSetupAway?
+    /// Counts the checks that ended while setup was away: the window's banner shows each.
+    @Published public internal(set) var setupReadyCount = 0
+    /// Told when a check ends with setup away: the app posts a notification.
+    public var onSetupReady: ((_ words: String, _ notify: Bool) -> Void)?
     /// What Events lists as skipped: the last look's, or until a pass looks, what the record knows
     /// Dropbox refused.
     public var skippedCount: Int { lastLook?.skipped.count ?? record?.refused.count ?? 0 }
@@ -575,8 +588,7 @@ public final class OneWaySyncController: ObservableObject {
         let record = checked
         let places = places(for: record)
         let stopFlag = self.stopFlag
-        let known = previewContents
-        previewContents = OneWaySyncReadContents()
+        let known = setupReads.take()
         // Reports reach the main actor late: none may overwrite what follows the look.
         let looked = OneWaySyncStopFlag()
         let report = Self.throttled { [weak self] report in
@@ -1137,10 +1149,14 @@ public final class OneWaySyncController: ObservableObject {
         let cancelled = OneWaySyncStopFlag()
         let started = Date()
         let report = Self.throttled { report in if !cancelled.isSet { progress(report) } }
+        let reads = setupReads
+        reads.keep(for: [draft.iCloudParent.path, draft.dropboxParent.path])
+        let known = reads.contents
         let look = await withTaskCancellationHandler {
             await Task.detached(priority: .userInitiated) {
                 OneWaySyncRun.look(record: record, state: state, exclusions: exclusions, places: places, download: false,
-                                   now: Date(), progress: report, isCancelled: { cancelled.isSet })
+                                   now: Date(), known: known, progress: report, read: { reads.note($0, $1) },
+                                   isCancelled: { cancelled.isSet })
             }.value
         } onCancel: {
             cancelled.set(true)
@@ -1149,9 +1165,8 @@ public final class OneWaySyncController: ObservableObject {
             Logger.shared.info("One-way sync: setup's preview of \(folders.count) folders stopped, no longer shown")
             return nil
         }
-        previewContents = OneWaySyncReadContents(look)
         Logger.shared.info("One-way sync: setup's preview of \(folders.count) folders read in "
-                           + "\(Int(Date().timeIntervalSince(started) * 1000)) ms, \(previewContents.count) files' contents kept for the first run")
+                           + "\(Int(Date().timeIntervalSince(started) * 1000)) ms, \(reads.count) files' contents kept for the first run")
         return look
     }
 
@@ -1167,6 +1182,13 @@ public final class OneWaySyncController: ObservableObject {
         }
         if let opened = setupOpenedAt, let last = arrivals.lastArrival, last > opened { return "Dropbox changed something since this opened" }
         return nil
+    }
+
+    /// Dropbox changed something in the folder setup watches since it began watching: Start
+    /// waits for a check of what is there now.
+    public var dropboxChangedSinceSetupOpened: Bool {
+        guard let opened = setupOpenedAt, let last = arrivals.lastArrival else { return false }
+        return last > opened
     }
 
     var syncNowRefusalForSetup: String? {

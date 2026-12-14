@@ -126,6 +126,111 @@ import Sync
         #expect(await stopped.value == nil)
     }
 
+    /// Waits, bounded, for setup's check to end.
+    func checked(_ controller: OneWaySyncController) async throws -> OneWaySyncSetupCheck {
+        // A floor of polls as well as seconds: under a busy gate the check's pool work and these
+        // polls are both starved, and a seconds-only budget ran out first (docs/flaky-tests.md,
+        // "A seconds-only deadline in a test is a bet that the machine will not be busy").
+        let deadline = Date().addingTimeInterval(30)
+        var polls = 0
+        while controller.setupCheck?.checkedAt == nil, polls < 1500 || Date() < deadline {
+            polls += 1
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return try #require(controller.setupCheck.flatMap { $0.checkedAt == nil ? nil : $0 })
+    }
+
+    func ask(_ draft: OneWaySyncSetupDraft, _ folders: Set<String>, _ settings: OneWaySyncSettings = OneWaySyncSettings()) -> OneWaySyncSetupAsk {
+        OneWaySyncSetupAsk(iCloudParent: draft.iCloudParent.path, dropboxParent: draft.dropboxParent.path, folders: folders, settings: settings)
+    }
+
+    /// Setup checks ahead of step 3: the same ask again is the same check, and other settings
+    /// work the plan out again from what was read, reading no file a second time.
+    @Test func setupsCheckIsAskedOnceAndNewSettingsReadNoFileAgain() async throws {
+        let scratch = try Scratch()
+        for name in ["Will", "Deed", "Trust"] {
+            for base in [scratch.iCloud, scratch.dropbox] {
+                try Data("\(name) the same on both".utf8).write(to: base.appendingPathComponent("Legal/\(name).pdf"))
+            }
+        }
+        let (controller, _) = scratch.controller()
+        let draft = await controller.draft(iCloudParent: scratch.iCloud, dropboxParent: scratch.dropbox)
+        let first = ask(draft, ["Legal"])
+        controller.checkSetup(draft, ask: first)
+        let done = try await checked(controller)
+        #expect(done.look?.summary.same == 3)
+        #expect(controller.setupReads.noted == 6)
+
+        controller.checkSetup(draft, ask: first)
+        #expect(controller.setupCheck?.checkedAt == done.checkedAt)
+
+        var settings = OneWaySyncSettings()
+        settings.whenEdited = .useICloud
+        controller.checkSetup(draft, ask: ask(draft, ["Legal"], settings))
+        #expect(controller.setupCheck?.checkedAt == nil)
+        let again = try await checked(controller)
+        #expect(again.ask.settings.whenEdited == .useICloud)
+        #expect(again.look?.summary.same == 3)
+        #expect(controller.setupReads.noted == 6)
+
+        // Dropped (Cancel): nothing shown; what was read stays for the next check.
+        controller.dropSetupCheck()
+        #expect(controller.setupCheck == nil)
+        #expect(controller.previewContents.count == 6)
+    }
+
+    /// *Check in Background*: the pill counts the check, then says it's ready, once; the app is
+    /// told, with the notification choice; setup reopens where it was left. A check that ends with
+    /// the sheet open says nothing. Only a first setup can go on without its sheet.
+    @Test func aCheckInTheBackgroundSaysWhenItIsReadyAndReopensWhereItWas() async throws {
+        let scratch = try Scratch()
+        for base in [scratch.iCloud, scratch.dropbox] {
+            try Data("the same on both".utf8).write(to: base.appendingPathComponent("Legal/Will.pdf"))
+        }
+        try Data("only in iCloud".utf8).write(to: scratch.iCloud.appendingPathComponent("Legal/New.pdf"))
+        let (setUp, _) = scratch.controller()
+        #expect(!setUp.setupCanCheckInBackground)
+        let controller = OneWaySyncController(store: nil, center: ActivityCenter(), cloudApps: CloudAppMonitor(), refusal: .testRunner)
+        #expect(controller.ladder == nil)
+        var told: [(String, Bool)] = []
+        controller.onSetupReady = { told.append(($0, $1)) }
+        let draft = await controller.draft(iCloudParent: scratch.iCloud, dropboxParent: scratch.dropbox)
+        controller.checkInBackground(OneWaySyncSetupAway(draft: draft, ticked: ["Legal"], whenDeleted: .matchICloud,
+                                                         whenEdited: .askMe, notify: true, notShared: true))
+        controller.checkSetup(draft, ask: ask(draft, ["Legal"]))
+        #expect(OneWaySyncStatusPill.title(controller).hasPrefix("Checking for setup"))
+        _ = try await checked(controller)
+        #expect(controller.setupReadyCount == 1)
+        #expect(told.count == 1)
+        #expect(told.first?.0 == "1 to copy")
+        #expect(told.first?.1 == true)
+        #expect(OneWaySyncStatusPill.title(controller) == "Setup ready · Review…")
+
+        controller.resumeSetup()
+        #expect(controller.sheet == .setup(replacing: false))
+        let back = controller.setupResumed()
+        #expect(back?.ticked == ["Legal"])
+        #expect(controller.setupAway == nil)
+        #expect(OneWaySyncStatusPill.title(controller) == OneWaySyncStatusPill.title(nil))
+
+        controller.checkSetup(draft, ask: ask(draft, ["Legal"]), again: true)
+        let again = try await checked(controller)
+        #expect(again.isAgain)
+        #expect(controller.setupReadyCount == 1)
+    }
+
+    /// The overview says syncs are manual, and Sync Now leads while changes wait.
+    @Test func theOverviewSaysSyncsRunOnlyOnSyncNow() {
+        let now = Date()
+        #expect(OneWaySyncOverviewSheet.changesWait(.changes(3, since: now)))
+        #expect(OneWaySyncOverviewSheet.changesWait(.notYetSynced))
+        #expect(!OneWaySyncOverviewSheet.changesWait(.upToDate(asOf: now, skipped: 0)))
+        #expect(!OneWaySyncOverviewSheet.changesWait(nil))
+        #expect(OneWaySyncOverviewSheet.howSyncsRun(.upToDate(asOf: now, skipped: 0), paused: false).hasPrefix("Syncs run when you press Sync Now"))
+        #expect(OneWaySyncOverviewSheet.howSyncsRun(.changes(3, since: now), paused: false).contains("nothing syncs on its own"))
+        #expect(OneWaySyncOverviewSheet.howSyncsRun(.changes(3, since: now), paused: true).hasPrefix("Paused"))
+    }
+
     /// Step 3 counts what the preview has compared, and the toolbar says it shorter.
     @Test func aLookUnderWayIsSaidInFilesAndBytes() {
         #expect(OneWaySyncWords.looking(OneWaySyncLookProgress(phase: .listing)) == "Listing both folders…")

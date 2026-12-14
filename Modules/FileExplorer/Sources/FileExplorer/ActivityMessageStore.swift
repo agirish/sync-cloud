@@ -265,10 +265,13 @@ struct SavedActivityMessage: Codable, Equatable {
         self.message = message.message
         detail = message.detail
         severity = message.severity
-        // Download asks for a path that may name another file by the time it is clicked.
+        // Download asks for a path that may name another file by the time it is clicked; Review
+        // reopens a setup that ends with the app.
         followUps = message.followUps.filter {
-            if case .download = $0 { return false }
-            return true
+            switch $0 {
+            case .download, .reviewOneWaySyncSetup: return false
+            default: return true
+            }
         }
         repeats = message.repeats
         runId = message.runId

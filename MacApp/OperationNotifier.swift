@@ -92,6 +92,25 @@ enum OneWaySyncNotifier {
 
     /// The notification's user-info key for the row it reports.
     nonisolated static let noticeKey = "oneWaySyncNotice"
+    /// The user-info key of "ready to review": a click opens setup where it was left.
+    nonisolated static let setupReadyKey = "oneWaySyncSetupReady"
+
+    /// Setup's check, left to run in the background, has ended: told only with SyncCloud behind
+    /// other apps (in front, the window's message says it) and with setup's notifications on.
+    static func postSetupReady(_ words: String, notify: Bool, appIsActive: Bool = NSApp.isActive,
+                               post: (UNNotificationRequest) -> Void = OneWaySyncNotifier.postToNotificationCenter) {
+        guard notify, !appIsActive else { return }
+        post(setupReadyRequest(words))
+    }
+
+    nonisolated static func setupReadyRequest(_ words: String) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = "One-Way Sync is ready to review"
+        content.body = words + ". Nothing syncs until you start it."
+        content.sound = .default
+        content.userInfo = [setupReadyKey: true]
+        return UNNotificationRequest(identifier: "one-way-sync:setup-ready", content: content, trigger: nil)
+    }
 
     /// `defaults` and `post` are injectable for the tests alone, as in ``OperationNotifier``.
     static func post(_ delivery: OneWaySyncNoticeDelivery, defaults: UserDefaults = .standard,
@@ -131,10 +150,13 @@ final class OperationNotificationClicks: NSObject, UNUserNotificationCenterDeleg
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let userInfo = response.notification.request.content.userInfo
         let notice = userInfo[OneWaySyncNotifier.noticeKey] as? String
+        let setupReady = userInfo[OneWaySyncNotifier.setupReadyKey] != nil
         let id = (userInfo[OperationNotifier.activityMessageKey] as? String).flatMap(UUID.init(uuidString:))
         Task { @MainActor in
             NSApp.activate()
-            if let notice {
+            if setupReady {
+                OneWaySyncController.shared.resumeSetup()
+            } else if let notice {
                 ActivityCenter.shared.openWindow(highlightingNotice: notice)
             } else {
                 ActivityCenter.shared.openWindow(highlighting: id)

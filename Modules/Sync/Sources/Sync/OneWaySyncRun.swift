@@ -235,6 +235,13 @@ public struct OneWaySyncReadContents: Sendable, Equatable {
 
     public var count: Int { entries.count }
 
+    /// Keeps the hash just read for `item`, if it has a change time to check it against later.
+    public mutating func note(_ item: OneWaySyncItem, side: OneWaySyncSide) {
+        guard item.kind == .file, let hash = item.contentHash, let changed = item.changed else { return }
+        entries[Self.key(side, item.path)] = Entry(size: item.size, modified: item.modified, changed: changed,
+                                                   documentID: item.documentID, hash: hash)
+    }
+
     static func key(_ side: OneWaySyncSide, _ path: String) -> String {
         (side == .iCloud ? "i:" : "d:") + side.nameKey(path)
     }
@@ -269,6 +276,7 @@ public enum OneWaySyncRun {
         places: OneWaySyncPlaces, download: Bool, now: Date, outside: OneWaySyncOutsideFiles = OneWaySyncOutsideFiles(),
         known: OneWaySyncReadContents = OneWaySyncReadContents(),
         progress: @escaping @Sendable (OneWaySyncLookProgress) -> Void = { _ in },
+        read: @escaping @Sendable (OneWaySyncItem, OneWaySyncSide) -> Void = { _, _ in },
         isShared: @escaping @Sendable (URL) -> Bool = OneWaySyncLister.reportsShared,
         isCancelled: @escaping @Sendable () -> Bool = { false }
     ) -> OneWaySyncLook {
@@ -303,7 +311,7 @@ public enum OneWaySyncRun {
         known.fill(&pass.iCloud.items, side: .iCloud)
         known.fill(&pass.dropbox.items, side: .dropbox)
         progress(OneWaySyncLookProgress(phase: .comparing))
-        var hashes = Hashes(places: places, download: download, isCancelled: isCancelled, report: progress)
+        var hashes = Hashes(places: places, download: download, isCancelled: isCancelled, report: progress, read: read)
         hashes.read(firstRunCandidates(pass), into: &pass)
         var plan = OneWaySyncPlanner.plan(pass)
         for _ in 0..<4 {
@@ -397,6 +405,8 @@ public enum OneWaySyncRun {
         let download: Bool
         let isCancelled: @Sendable () -> Bool
         let report: @Sendable (OneWaySyncLookProgress) -> Void
+        /// Told of each file as its contents are read, so what a stopped look read isn't lost.
+        var read: @Sendable (OneWaySyncItem, OneWaySyncSide) -> Void = { _, _ in }
         var progress = OneWaySyncLookProgress(phase: .comparing)
         var tried: Set<String> = []
         var leftUnread: Set<String> = []
@@ -449,6 +459,7 @@ public enum OneWaySyncRun {
                                                              isCancelled: isCancelled) else { continue }
                     leftUnread.remove(item.path)
                     batches[batch].items[index].contentHash = hash
+                    read(batches[batch].items[index], side)
                     changed = true
                 }
                 if side == .iCloud { pass.iCloud.items = batches[batch].items } else { pass.dropbox.items = batches[batch].items }

@@ -54,4 +54,20 @@ import Sync
         let delegate: UNUserNotificationCenterDelegate = OperationNotificationClicks.shared
         #expect(delegate.responds(to: #selector(UNUserNotificationCenterDelegate.userNotificationCenter(_:willPresent:withCompletionHandler:))))
     }
+
+    /// Setup's check, left in the background, is ready: told only with SyncCloud behind other
+    /// apps and setup's notifications on; never shown over the app in front.
+    @Test func setupReadyIsToldOnlyFromTheBackground() {
+        var posted: [UNNotificationRequest] = []
+        OneWaySyncNotifier.postSetupReady("1 to copy", notify: true, appIsActive: true, post: { posted.append($0) })
+        OneWaySyncNotifier.postSetupReady("1 to copy", notify: false, appIsActive: false, post: { posted.append($0) })
+        #expect(posted.isEmpty)
+        OneWaySyncNotifier.postSetupReady("1 to copy", notify: true, appIsActive: false, post: { posted.append($0) })
+        #expect(posted.count == 1)
+        let request = posted[0]
+        #expect(request.content.title == "One-Way Sync is ready to review")
+        #expect(request.content.body == "1 to copy. Nothing syncs until you start it.")
+        #expect(request.content.userInfo[OneWaySyncNotifier.setupReadyKey] as? Bool == true)
+        #expect(OperationNotificationClicks.presentation(for: request.content.userInfo) == [])
+    }
 }

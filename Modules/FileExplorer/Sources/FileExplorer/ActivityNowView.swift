@@ -9,6 +9,7 @@ extension OperationBanner.FollowUp {
         case .openInEdit: return "Open in Edit"
         case .revealInBrowse: return "Reveal in Browse"
         case .download: return "Download"
+        case .reviewOneWaySyncSetup: return "Review…"
         }
     }
 
@@ -20,6 +21,7 @@ extension OperationBanner.FollowUp {
         case .revealInBrowse(let paths):
             return paths.count == 1 ? "Show \(name(paths[0])) in Browse" : "Show the \(paths.count) files in Browse"
         case .download: return "Download the file from the cloud, then try again"
+        case .reviewOneWaySyncSetup: return "Open One-Way Sync’s setup on what the first sync will do"
         }
     }
 
@@ -28,6 +30,7 @@ extension OperationBanner.FollowUp {
         switch self {
         case .openInEdit(let path), .download(let path): return [path]
         case .revealInBrowse(let paths): return paths
+        case .reviewOneWaySyncSetup: return []
         }
     }
 }
@@ -324,12 +327,16 @@ public struct ActivityMessageRow<Extra: View>: View {
         case .openInEdit: if let path = here.first { center.doors.openInEdit(path) }
         case .revealInBrowse: center.doors.reveal(here)
         case .download(let path): center.doors.download(path)
+        case .reviewOneWaySyncSetup: OneWaySyncController.shared.resumeSetup()
         }
     }
 
+    /// A door that goes to no file: never greyed as gone.
     private static func isDownload(_ followUp: OperationBanner.FollowUp) -> Bool {
-        if case .download = followUp { return true }
-        return false
+        switch followUp {
+        case .download, .reviewOneWaySyncSetup: return true
+        default: return false
+        }
     }
 
     static func symbol(_ severity: OperationBanner.Severity) -> String {

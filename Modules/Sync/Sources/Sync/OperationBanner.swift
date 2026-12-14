@@ -68,6 +68,8 @@ public struct OperationBanner: Equatable, Sendable {
         case revealInBrowse([String])
         /// "Download" — a file only in the cloud now, which the request could not read.
         case download(String)
+        /// "Review…" — One-Way Sync's setup, checked in the background, opened where it was left.
+        case reviewOneWaySyncSetup
     }
 
     public init(message: String, severity: Severity, log: LogLevel, isUndoable: Bool = false,

@@ -1177,6 +1177,8 @@ struct ContentView: View {
             }
             .toolbar { mainToolbar }
             .oneWaySyncSheets(host: .main)
+            // Setup's check ended with its sheet closed: say so, with Review… to open it again.
+            .onChange(of: oneWaySync.setupReadyCount) { announceOneWaySyncSetupReady() }
             // A synced Dropbox file is changed in iCloud: the panes' rename, move and delete ask
             // first.
             .task {

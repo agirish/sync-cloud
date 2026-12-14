@@ -49,7 +49,18 @@ public struct OneWaySyncStatusPill: View {
         self.onSetUp = onSetUp
     }
 
-    var title: String { Self.title(controller.ladder) }
+    var title: String { Self.title(controller) }
+
+    /// What the pill says: a setup waiting in the background first, then the ladder.
+    @MainActor static func title(_ controller: OneWaySyncController) -> String {
+        if controller.ladder == nil, controller.setupAway != nil, let check = controller.setupCheck {
+            return check.isReading ? OneWaySyncWords.setupChecking(check.progress) : "Setup ready · Review…"
+        }
+        return title(controller.ladder)
+    }
+
+    /// A setup left to check in the background: the pill reopens it.
+    var setupWaits: Bool { controller.ladder == nil && controller.setupAway != nil }
 
     /// What the differences bar reserves for the pill at `scale`: its words as they are now, the
     /// dot and the capsule, up to `maxWidth`; nothing when it draws nothing (a copy that may not
@@ -57,7 +68,7 @@ public struct OneWaySyncStatusPill: View {
     /// reason's room from Verify and Review.
     @MainActor public static func width(controller: OneWaySyncController = .shared, scale: CGFloat) -> CGFloat {
         guard controller.refusal == nil || controller.isSetUp else { return 0 }
-        let words = LabelMetrics.width(of: title(controller.ladder), font: font, scale: scale)
+        let words = LabelMetrics.width(of: title(controller), font: font, scale: scale)
         return min(words + chrome * scale, maxWidth * scale).rounded(.up)
     }
 
@@ -67,7 +78,7 @@ public struct OneWaySyncStatusPill: View {
     /// was never set up.
     @MainActor public static func isShown(controller: OneWaySyncController = .shared, paneTypes: [CloudProvider.ProviderType?]) -> Bool {
         guard controller.refusal == nil || controller.isSetUp else { return false }
-        if controller.isSetUp || controller.otherMac != nil || controller.stop != nil { return true }
+        if controller.isSetUp || controller.otherMac != nil || controller.stop != nil || controller.setupAway != nil { return true }
         return paneTypes.contains(.iCloud) && paneTypes.contains(.dropBox)
     }
 
@@ -93,6 +104,7 @@ public struct OneWaySyncStatusPill: View {
     }
 
     var color: Color {
+        if setupWaits { return (LiquidGlassHue(rawValue: hueRaw) ?? .blue).accentColor }
         switch controller.ladder {
         case .none: return OneWaySyncPalette.copy
         case .stopped?, .needsYou?: return OneWaySyncPalette.hold
@@ -105,10 +117,12 @@ public struct OneWaySyncStatusPill: View {
     public var body: some View {
         if controller.refusal == nil || controller.isSetUp {
             Button {
-                if controller.ladder == nil { onSetUp() } else { controller.open(.overview, from: .main) }
+                if setupWaits { controller.resumeSetup() } else if controller.ladder == nil { onSetUp() } else { controller.open(.overview, from: .main) }
             } label: {
                 HStack(spacing: 6) {
                     if case .syncing? = controller.ladder {
+                        ProgressView().controlSize(.mini)
+                    } else if setupWaits, controller.setupCheck?.isReading == true {
                         ProgressView().controlSize(.mini)
                     } else {
                         Circle().fill(color).frame(width: 7, height: 7)
@@ -124,7 +138,8 @@ public struct OneWaySyncStatusPill: View {
             }
             .buttonStyle(.plain)
             // The whole of what it says, which the bar may cut short.
-            .help(controller.ladder == nil ? "\(title): keep a Dropbox folder a copy of an iCloud folder"
+            .help(setupWaits ? "\(title): open setup where you left it"
+                  : controller.ladder == nil ? "\(title): keep a Dropbox folder a copy of an iCloud folder"
                                            : "\(title) — one-way sync, iCloud to Dropbox: what it’s doing, Sync Now and Pause")
             .accessibilityLabel("One-way sync: \(title)")
         }
@@ -487,7 +502,7 @@ public struct OneWaySyncHistoryEntryRow: View {
 }
 
 /// How History and the sheets put a step into words.
-enum OneWaySyncWords {
+public enum OneWaySyncWords {
     /// A step: a copy of a file moved in from a folder that isn't synced reads as the move.
     static func kind(_ step: OneWaySyncStep) -> String {
         if step.movedInFrom != nil, case .copy = step.action { return "Moved in" }
@@ -594,6 +609,23 @@ enum OneWaySyncWords {
         guard progress.files > 0 else { return "Comparing both folders…" }
         return "Compared \(progress.filesDone.formatted()) of \(progress.files.formatted()) files · "
             + "\(bytes(progress.bytesDone)) of \(bytes(progress.bytes))"
+    }
+
+    /// What setup's finished check found, as the ready banner says it: "12,402 to copy · 41 to
+    /// replace · 3 wait for you".
+    public static func setupReady(_ look: OneWaySyncLook) -> String {
+        let summary = look.summary
+        let waits = look.plan.waits.filter { $0.reason.needsYou }.count
+        let parts = [summary.copies > 0 ? "\(summary.copies.formatted()) to copy" : nil,
+                     summary.replaces > 0 ? "\(summary.replaces.formatted()) to replace" : nil,
+                     waits > 0 ? "\(waits.formatted()) wait\(waits == 1 ? "s" : "") for you" : nil].compactMap { $0 }
+        return parts.isEmpty ? "Nothing to copy: both sides already match" : parts.joined(separator: " · ")
+    }
+
+    /// Setup's check while its sheet is closed, as the pill says it: "Checking for setup · 4,200 of 15,300".
+    static func setupChecking(_ progress: OneWaySyncLookProgress?) -> String {
+        guard let progress, progress.phase == .comparing, progress.files > 0 else { return "Checking for setup" }
+        return "Checking for setup · \(progress.filesDone.formatted()) of \(progress.files.formatted())"
     }
 
     /// The same, as short as the toolbar's rung needs: "Comparing 4,200 of 15,300".

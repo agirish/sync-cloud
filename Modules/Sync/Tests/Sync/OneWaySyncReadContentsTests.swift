@@ -69,4 +69,40 @@ extension OneWaySyncRunTests {
         #expect(plain.plan.steps.count == empty.plan.steps.count)
         #expect(hash(plain, .dropbox, "Finance/same.pdf") == hash(empty, .dropbox, "Finance/same.pdf"))
     }
+
+    /// A look stopped part way (a folder unticked, Back) hands over each file it read as it read
+    /// it, so the next look reads only the rest.
+    @Test func aStoppedLookStillHandsOverWhatItRead() async throws {
+        let world = try OneWayDiskWorld()
+        defer { world.remove() }
+        for name in ["a", "b", "c", "d"] {
+            try write(world, .iCloud, "Finance/\(name).pdf", "same \(name)", modified: Self.earlier)
+            try write(world, .dropbox, "Finance/\(name).pdf", "same \(name)", modified: Self.earlier)
+        }
+        let sync = try Sync(world: world, folders: ["Finance"])
+        let kept = OneWaySyncLockedReads()
+        let stopAfter = 3
+        _ = OneWaySyncRun.look(record: sync.record, state: sync.state, exclusions: OneWaySyncExclusions(), places: sync.world.places,
+                               download: false, now: sync.now, outside: sync.store.loadOutside(),
+                               read: { item, side in kept.note(item, side) }, isShared: { _ in false },
+                               isCancelled: { kept.count >= stopAfter })
+        #expect(kept.count == stopAfter)
+
+        // What the stopped look read is taken, not read again: marked so a reading would show.
+        var known = kept.contents
+        for key in known.entries.keys { known.entries[key]?.hash = "kept" }
+        let next = look(sync, known: known)
+        let hashes = (next.pass.iCloud.items + next.pass.dropbox.items).compactMap(\.contentHash)
+        #expect(hashes.filter { $0 == "kept" }.count == stopAfter)
+        #expect(hashes.count == 8)
+    }
+}
+
+/// A test's thread-safe tally of what a look read.
+final class OneWaySyncLockedReads: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept = OneWaySyncReadContents()
+    func note(_ item: OneWaySyncItem, _ side: OneWaySyncSide) { lock.withLock { kept.note(item, side: side) } }
+    var count: Int { lock.withLock { kept.count } }
+    var contents: OneWaySyncReadContents { lock.withLock { kept } }
 }

@@ -82,6 +82,14 @@ Requires **macOS 26**, unchanged from v7.2.
 
 ### One-way sync
 
+- **Setup checks while you choose, and can check in the background.** Reading the ticked
+  folders starts on step 1, and a changed tick or setting doesn't read the same files again. On
+  step 3, Check in Background closes the sheet; the pill counts the check, and a message with
+  Review… (a notification too, with SyncCloud behind other apps) says when it is ready. Nothing
+  syncs until you click Start Syncing.
+- **The One-Way Sync sheet says syncs are manual.** A Manual tag and one line say syncs run only
+  when you click Sync Now; Sync Now leads while changes wait, and Pause Syncing moves to the
+  bottom row.
 - **Setup ticks every folder it offers.** The two folders you pick are what you asked to sync, so
   each folder found in both starts ticked; untick any to leave it out. Choose Folders still starts
   from what syncs now.

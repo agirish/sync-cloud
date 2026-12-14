@@ -283,8 +283,21 @@ extension ContentView {
                                              onOpenChange: { ruleOfferIsOpen = $0 }))
     }
 
+    /// One-Way Sync's setup, checked in the background, is ready: the window's result message.
+    func announceOneWaySyncSetupReady() {
+        guard let look = oneWaySync.setupCheck?.look else { return }
+        syncManager.banner = OperationBanner(message: "One-Way Sync is ready to review", severity: .success, log: .info,
+                                             detail: OneWaySyncWords.setupReady(look) + ". Nothing syncs until you start it.",
+                                             followUps: [.reviewOneWaySyncSetup])
+    }
+
     /// Opens one of a finished result's doors to the files still there, or says they are gone.
     func performFollowUp(_ followUp: OperationBanner.FollowUp) {
+        if case .reviewOneWaySyncSetup = followUp {
+            syncManager.banner = nil
+            oneWaySync.resumeSetup()
+            return
+        }
         guard let doors = paneToolResultDoors, doors.banner.id == syncManager.banner?.id else { return }
         func here(_ paths: [String]) -> [String]? {
             let here = PaneToolResult.stillThere(paths)
@@ -301,6 +314,8 @@ extension ContentView {
         case .download(let path):
             syncManager.banner = nil
             doors.download(path)
+        case .reviewOneWaySyncSetup:
+            break
         }
     }
 
