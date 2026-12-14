@@ -1274,6 +1274,34 @@ import Combine
         #expect(trash.names == [rName], "the redundant folder never reached the test's own Trash")
     }
 
+    /// A dangling link in the keeper under a folded file's name is a taken name: the fold keeps
+    /// both, as every keep-both does. `fileExists` follows the link and says free, and the copy
+    /// then failed on it, stopping the merge.
+    @MainActor
+    @Test func mergeKeepsBothBesideADanglingLinkInTheKeeper() async throws {
+        let base = try makeCanonicalTempRoot(prefix: "DuplicatesTest")
+        defer { try? FileManager.default.removeItem(at: base) }
+        let keeper = base.appendingPathComponent("Keeper")
+        let redundant = base.appendingPathComponent("Folded-\(UUID().uuidString)")
+        try writeBytes(keeper.appendingPathComponent("shared.txt"), bytes: 5000, fill: 0x53)
+        try FileManager.default.createSymbolicLink(atPath: keeper.appendingPathComponent("unique.txt").path,
+                                                   withDestinationPath: base.appendingPathComponent("gone").path)
+        try writeBytes(redundant.appendingPathComponent("shared.txt"), bytes: 5000, fill: 0x53)
+        try writeBytes(redundant.appendingPathComponent("unique.txt"), bytes: 5000, fill: 0x52)
+        let manager = FileSyncManager(fileManager: ScratchTrash(in: base))
+        let group = overlap(keeper.path, redundant.path, sizes: (5000, 10000), items: (2, 2), depths: (0, 0), reclaim: 5000)
+        manager.duplicateGroups = [group]
+
+        let ok = await manager.mergeDuplicateGroup(group)
+        await waitUntil("redundant folder trashed") { !FileManager.default.fileExists(atPath: redundant.path) }
+
+        #expect(ok, "the merge stopped at the link: \(manager.banner?.message ?? "no banner")")
+        #expect((try? Data(contentsOf: keeper.appendingPathComponent("unique 2.txt")))?.first == 0x52,
+                "the folded file wasn't kept beside the link")
+        #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: keeper.appendingPathComponent("unique.txt").path)) != nil,
+                "the link was replaced")
+    }
+
     @MainActor
     @Test func mergeDropsASecondCallForAGroupAlreadyMerging() async throws {
         // The guard must live in the manager, not the UI: a second call for an in-flight group

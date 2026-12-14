@@ -81,6 +81,19 @@ import Foundation
         #expect(FileSyncManager.newFolderWithSelectionName(in: "/d", fileManager: fm) == "New Folder With Items 2")
     }
 
+    /// Past the numbering cap the name is still free: a caller writes onto what this returns, so a
+    /// taken name would be replaced rather than kept beside. Reserved names stand in for 10,000
+    /// files on disk.
+    @Test func theNumberingCapNeverHandsBackATakenName() {
+        let fm = MockFileManager()
+        fm.virtualDisk["/d/a.pdf"] = .file(1)
+        let reserved = Set((2...10_001).map { "/d/a \($0).pdf" })
+        let url = FileSyncManager.generateUniqueURL(for: URL(fileURLWithPath: "/d/a.pdf"), fileManager: fm,
+                                                    reserved: reserved)
+        #expect(url.path != "/d/a.pdf" && !reserved.contains(url.path), "handed back \(url.path)")
+        #expect(url.pathExtension == "pdf" && url.lastPathComponent.hasPrefix("a "))
+    }
+
     /// The planner's and Ask Claude's folder names follow the app's one rule, `validateItemName`;
     /// Ask Claude adds only its own refusal of a hidden name.
     @Test func folderNameRulesAreTheAppRule() {

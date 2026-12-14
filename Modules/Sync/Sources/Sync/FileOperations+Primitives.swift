@@ -277,7 +277,13 @@ extension FileSyncManager {
             }
             counter += 1
         }
-        
+        // Past the cap, a name no one has, never one that is taken: a caller moves or copies onto
+        // what this returns, and a taken name would be replaced, not kept beside.
+        if tries == 10_000, entryExists(atPath: newURL.path, fileManager: fileManager) || isReserved(newURL.path) {
+            let unique = "\(filename) \(UUID().uuidString.prefix(8))"
+            newURL = extensionStr.isEmpty ? directory.appendingPathComponent(unique)
+                : directory.appendingPathComponent(unique).appendingPathExtension(extensionStr)
+        }
         return newURL
     }
 

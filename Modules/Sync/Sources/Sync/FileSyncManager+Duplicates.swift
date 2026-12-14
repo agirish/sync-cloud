@@ -1796,7 +1796,9 @@ extension FileSyncManager {
                     do {
                         try FileSyncManager.ensureParentDirectoryExists(for: step.dst, fileManager: fm)
                         var dst = step.dst
-                        if fm.fileExists(atPath: dst.path) || reserved.contains(reservedKey(dst.path)) {
+                        // `entryExists`: a dangling link takes the name too, as in every keep-both.
+                        if FileSyncManager.entryExists(atPath: dst.path, fileManager: fm)
+                            || reserved.contains(reservedKey(dst.path)) {
                             dst = FileSyncManager.generateUniqueURL(for: step.dst, fileManager: fm, reserved: reserved, caseSensitiveVolume: keeperCaseSensitive)
                         }
                         reserved.insert(reservedKey(dst.path))
