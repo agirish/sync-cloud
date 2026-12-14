@@ -1078,9 +1078,29 @@ slept 3.00 s after a 2.38 s hold. A stall dated from the last idle look, up to
 `stallAfter + beat` before the sleep, is not told apart; the old bound caught that only when the
 look fell late.
 
-"A heartbeat held past a stall's end does not stretch it" carries the same `<= 3.2` bound and has
-not gone red. Its wrong answer is only 2 s longer, and the busy look's place in the sleep is not
-measured from outside, so the same split does not carry over as is.
+"A heartbeat held past a stall's end does not stretch it" carried the same `<= 3.2` bound; it went
+red on 2026-12-13 and was fixed by a split of its own (next entry).
+
+#### Seen: `MainThreadStallWatchTests` "A heartbeat held past a stall's end does not stretch it", 2026-12-13 — FIXED
+
+Red once on hosted CI at `ea8bfe907` (run 49180560873), a commit that touched no stall-watch code,
+on `seconds > 0.5 && seconds <= 3.2`: "it lasted 4.06 s" for a `Thread.sleep(3)` whose heartbeat
+was let run 2 s after it. A rerun of the job passed. Two loads fit that figure, and the log tells
+them apart from neither: a sleep that ran about 4 s, or an in-process sampler starved past the
+release, so the heartbeat dated the end, as `answered()` does when no stack has (the watch's
+designed fallback, not a bug). The first needs little load: `/usr/bin/sample` suspends the process
+while it attaches, so even here a `Thread.sleep(3)` ran 3.86 s.
+
+Fixed the same day. The test now waits for the in-process stacks to be written, which happens once
+the sampler stops at the idle stack it dated the end from, before it lets the heartbeat run. The
+sleep stamps its own start and end, and the release is stamped, on the watch's clock. The right
+answer is at most `slept`: the busy look falls inside the sleep. The wrong one runs from that look
+to the release, and the look came at least `stallAfter` before the sleep's end (a second busy look
+`stallAfter` later started the sample), so it is at least `held + stallAfter`. The bound is halfway
+between, `(slept + held + stallAfter) / 2`, and the hold grew from 2 s to 4 s (`sampleSeconds` 6 to
+8, so the line still waits for it): at 2 s the two answers met at `slept`. Nominally 4 s, with 1 s
+either side. Mutated so the late heartbeat ends the stall (`answered()` overwrites the end the
+stacks found), it fails locally: 7.09 s against a 4.52 s bound, slept 3.86 s, held 4.19 s.
 
 #### Seen: `ObservedCopyTests.bulkSyncCancelledInsideAnItemReportsNoFailureAndKeepsTheRow`, 2026-11-02 — FIXED
 

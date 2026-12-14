@@ -354,33 +354,52 @@ import Testing
         defer { thread.finish() }
         let held = HeldQueue("stall-watch-held-past-the-end")
         defer { held.resume() }
-        let (watch, lines, directory, _) = Self.watch(queue: held.queue, thread: { port }) {
+        let (watch, lines, directory, configuration) = Self.watch(queue: held.queue, thread: { port }) {
             $0.minimumGap = 0
             $0.runLoopEntry = "Foundation"
             // `sample` records past the late heartbeat, so the line cannot go out before it runs.
-            $0.sampleSeconds = 6
+            $0.sampleSeconds = 8
         }
         defer { try? FileManager.default.removeItem(at: directory) }
         watch.start()
         defer { watch.stop() }
         try await Task.sleep(for: .seconds(2.5))          // held over an idle loop
         try #require(watch.heldWhileIdle == 1)
-        let over = Lines()
-        thread.perform { Thread.sleep(forTimeInterval: 3); over.append("over") }
+        let instants = Instants()
+        thread.perform { instants.stamp("began"); Thread.sleep(forTimeInterval: 3); instants.stamp("ended") }
+        // The in-process stacks are written once the sampler stops at the first idle stack, the end
+        // it found. Waited for, so a sampler a loaded VM starves past the release cannot let the
+        // heartbeat date the end — that is the load, not the claim.
+        func stacksWritten() -> Bool {
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+            return names.contains { $0.hasPrefix("stall-") && $0.hasSuffix(".txt") }
+        }
         let deadline = Date().addingTimeInterval(20)
-        while over.all.isEmpty, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
-        try #require(!over.all.isEmpty, "the stall never ended")
-        // Held 2 s past the end, then let run — while `sample` is still recording or symbolicating.
-        try await Task.sleep(for: .seconds(2))
+        while instants["ended"] == nil || !stacksWritten(), Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try #require(instants["ended"] != nil, "the stall never ended")
+        try #require(stacksWritten(), "the in-process sampler never stopped")
+        // Held past the end, then let run — while `sample` is still recording or symbolicating.
+        try await Task.sleep(for: .seconds(4))
         try #require(lines.stalls.isEmpty, "the stall's line went out before the late heartbeat ran — nothing to test")
+        instants.stamp("released")
         held.resume()
         let lineDeadline = Date().addingTimeInterval(45)
         while lines.stalls.isEmpty, Date() < lineDeadline { try await Task.sleep(for: .milliseconds(100)) }
         let line = try #require(lines.stalls.first, "the stall was never reported")
         let seconds = try Self.lasted(line)
-        // Dated from the busy look, up to `stallAfter` into the 3 s sleep: at most 3 s. Ended
-        // when the heartbeat ran, 2 s after the sleep, it would be 4 s or more.
-        #expect(seconds > 0.5 && seconds <= 3.2, "\(line)")
+        let began = try #require(instants["began"]), ended = try #require(instants["ended"])
+        let released = try #require(instants["released"])
+        // Dated from the busy look, inside the sleep, and ended at the idle stack after it: at most
+        // the sleep as it ran. Ended by the heartbeat instead, it runs from that look to the release;
+        // the look came at least `stallAfter` before the sleep's end (a second busy look a full
+        // `stallAfter` later started the sample), so at least `held + stallAfter`. Bounded halfway
+        // between, both measured here, not against a fixed figure a loaded hosted VM overshoots.
+        let slept = ended - began, heldOn = released - ended
+        let bound = (slept + heldOn + configuration.stallAfter) / 2
+        #expect(seconds > 0.5 && seconds < bound,
+                "\(line) — slept \(String(format: "%.2f", slept)) s, heartbeat held \(String(format: "%.2f", heldOn)) s past it, bound \(String(format: "%.2f", bound)) s")
     }
 
     /// A stall that outlasts the in-process sampler, with its heartbeat held: its end is found by
