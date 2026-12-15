@@ -317,7 +317,8 @@ import Testing
 
     /// Help and README describe Edit as it is: it autosaves, a non-Markdown file has a Files tab
     /// alone (`EditorRailTab.shown`), a PDF's outline needs two bookmarks
-    /// (`EditorRailTab.minimumPDFBookmarks`), and ⌘O opens a PDF too. Any stale line fails it.
+    /// (`EditorRailTab.minimumPDFBookmarks`, said in Help; README is an overview and doesn't go
+    /// that deep), and ⌘O opens a PDF too. Any stale line fails it.
     @Test func editsLinesSayWhatEditDoes() throws {
         let book = HelpBook.allTopics.flatMap(Self.copy(of:)).joined(separator: " ")
         for stale in ["it saves when you ask it to", "The file list has two tabs: Files and Outline"] {
@@ -331,17 +332,16 @@ import Testing
         #expect(tabs, "Help does not say when Outline is offered")
 
         let readme = try repoFile("README.md")
-        let edits = try #require(readme.range(of: "### ✏️ Edit"))
-        let section = readme[edits.lowerBound...].prefix(6_000)
+        #expect(readme.contains("**Edit**"), "README no longer mentions Edit — the scan below would be vacuous")
         for stale in ["a rail lists", "The rail shows", "**＋** makes a new file", "**×** puts the open one away"] {
-            #expect(!section.contains(stale), "README's Edit section still says “\(stale)”")
+            #expect(!readme.contains(stale), "README still says “\(stale)”")
         }
-        // README's PDF line names the outline and the app's condition on it
+        // Help's file-list line names the outline and the app's condition on it
         // (`EditorRailTab.pdfOutlineIsWorthATab`).
         #expect(EditorRailTab.minimumPDFBookmarks == 2,
-                "a PDF's Outline no longer needs two bookmarks — README's PDF line is wrong again")
-        #expect(section.contains("the outline when a PDF has two or more bookmarks"),
-                "README's Edit section no longer says when a PDF shows its outline")
+                "a PDF's Outline no longer needs two bookmarks — Help's file-list line is wrong again")
+        #expect(Self.copy(of: edit).joined(separator: " ").contains("with Outline after Pages when the PDF has two or more bookmarks"),
+                "Help no longer says when a PDF shows its outline")
 
         let rows = ShortcutsReference.groups.flatMap(\.items).filter { $0.keys.contains("⌘ O") }
         #expect(rows.map(\.action) == ["New or selected file, in Edit"])
