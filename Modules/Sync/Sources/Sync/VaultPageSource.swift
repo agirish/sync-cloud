@@ -270,7 +270,9 @@ public enum VaultPageSource {
             let taken = keepsEverything(first.finds, inked.finds)
             Logger.shared.debug("Vault: a scan on colored paper was read in its ink alone; "
                                 + (taken ? "that reading was taken" : "the first reading stands"))
-            if taken { lines = ink }
+            // A number printed in red is gone from the ink alone: what the first reading saw in
+            // red stays with the page (VD9).
+            if taken { lines = ink + lines.filter { $0.hasPrefix(VaultReading.redInkMark) } }
             read = taken ? inked : first
             inkTaken = taken
         }

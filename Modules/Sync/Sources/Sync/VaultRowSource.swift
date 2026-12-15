@@ -138,6 +138,27 @@ struct VaultRowSource {
         return (paths, read.facts)
     }
 
+    /// A US visa's foil number, printed in red on the foil (VD9): the one that two readings agree
+    /// on, two of its documents (scans of the foil) or one and a typed paper that names it (a
+    /// DS-160, a Global Entry application). One reading alone, or two numbers that both
+    /// agree, shows none: a misread would look as sure as the rest of the card (owner, 2026-12-14).
+    static func foilNumber(of facts: VaultReadFacts, copies: [VaultFind], mentions: [String: [VaultSource]]) -> String? {
+        func foil(_ facts: VaultReadFacts) -> String? {
+            facts.details.first { $0.label == VaultModel.foilNumberLabel }.flatMap {
+                if case .number(let number) = $0.value { return VaultReading.normalized(number) }
+                return nil
+            }
+        }
+        var read: [String: Set<String>] = [:]
+        for copy in copies { if let number = foil(copy.facts) { read[number, default: []].insert(copy.sourcePath) } }
+        if read.isEmpty, let number = foil(facts) { read[number] = [facts.primary?.path ?? ""] }
+        let papers = Set(read.values.flatMap { $0 })
+        let agreed = read.filter { number, paths in
+            paths.count >= 2 || (mentions[number] ?? []).contains { $0.role == VaultReading.namesFoilNumber && !papers.contains($0.path) }
+        }
+        return agreed.count == 1 ? agreed.first?.key : nil
+    }
+
     /// Merged readings of one rows rebuild, each made once (VT66): a saved number's own copies
     /// and the copies it could be read from are most often the same files. Keyed by the number,
     /// the files and the copy chosen to speak; the copies cannot change within a rebuild, and two
@@ -187,6 +208,18 @@ struct VaultRowSource {
             }
             return facts
         }
+        /// A US visa's foil number as its copies read it (VD9, ``foilNumber(of:copies:mentions:)``).
+        func foiled(_ facts: VaultReadFacts?, _ value: String) -> VaultReadFacts? {
+            guard var facts, facts.category == .usVisa, facts.form != "OCI" else { return facts }
+            let copies = readCopies(of: value).filter { !missingDocuments.contains($0.sourcePath) }
+            let foil = Self.foilNumber(of: facts, copies: copies, mentions: mentions)
+            facts.details.removeAll { $0.label == VaultModel.foilNumberLabel }
+            if let foil {
+                let at = facts.details.firstIndex { $0.label == "In passport" }.map { $0 + 1 } ?? facts.details.endIndex
+                facts.details.insert(VaultDetail(VaultModel.foilNumberLabel, .number(foil)), at: at)
+            }
+            return facts
+        }
         /// `facts` read from the copy the user chose, when it is one of the copies it could be
         /// read from (``sourceChoices(of:shown:chosen:merges:)``), keeping what it was saved as.
         func chosenReading(_ facts: VaultReadFacts?, value: String, chosen: String?) -> ChosenReading {
@@ -209,7 +242,7 @@ struct VaultRowSource {
         }
         var all: [VaultModel.Row] = entries.map { entry in
             let reading = chosenReading(readSince(entry, merges: merges), value: entry.value, chosen: entry.chosenSource)
-            var (facts, read) = corrected(withMentions(reading.facts, entry.value), own: entry.holderName)
+            var (facts, read) = corrected(foiled(withMentions(reading.facts, entry.value), entry.value), own: entry.holderName)
             // Fields added by hand show with its details, after what was read.
             if let added = entry.fields, !added.isEmpty { facts?.details += added }
             // A saved number's person was chosen in the editor; with none, it goes by its name.
@@ -221,7 +254,7 @@ struct VaultRowSource {
         }
         all += finds.map { find in
             let reading = chosenReading(find.facts, value: find.value, chosen: find.chosenSource)
-            let (facts, read) = corrected(withMentions(reading.facts, find.value), own: nil)
+            let (facts, read) = corrected(foiled(withMentions(reading.facts, find.value), find.value), own: nil)
             var personID: String?
             switch find.assignment {
             case .person(let id)?: personID = id

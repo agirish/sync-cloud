@@ -345,6 +345,8 @@ public final class VaultModel: ObservableObject {
 
     /// The read index's mark for a copy Refresh found changed and left for Discover More.
     nonisolated static let noticed = "noticed "
+    /// A US visa's foil number, as its card shows it (VD9).
+    public nonisolated static let foilNumberLabel = "Visa foil number"
 
     /// Whether a file's mark in the read index says it was read, or seen, as it now is: read
     /// whole, read with a page left out (VT54), or noticed changed by Refresh (VT107).
@@ -3134,6 +3136,11 @@ public final class VaultModel: ObservableObject {
             Dictionary(uniqueKeysWithValues: toLook.map { ($0, reader.exists(URL(fileURLWithPath: $0))) })
         }.value
         guard !Task.isCancelled, contents == .loaded else { return stopped(at: steps.count) }
+        // A saved ID's document refiled where this read does not open it (an Archive folder,
+        // outside the account areas, beside a newer paper of its year) is followed there (VD6).
+        let moved = await movedDocuments(present: present, there: there, files: files, roots: readFolders, reader: reader)
+        guard !Task.isCancelled, contents == .loaded else { return stopped(at: steps.count) }
+        if !moved.isEmpty { follow(moved) }
         let folders = readFolders
         let reached = Self.reachedFolders(folders, files: present)
         func isGone(_ path: String) -> Bool {
@@ -3144,7 +3151,15 @@ public final class VaultModel: ObservableObject {
             if !folders.isEmpty, !folders.contains(where: { path.hasPrefix($0 + "/") }) { return true }
             return reached.contains { path.hasPrefix($0 + "/") }
         }
-        readIndex = readIndex.filter { !isGone($0.key) }
+        // The size and date a saved ID's document was last read at stay while it is missing:
+        // what finds it again once it is moved back into a folder this read sees (VD6).
+        var pointed = Set<String>()
+        for entry in entries {
+            if let path = entry.savedFrom { pointed.insert(path) }
+            if let path = entry.chosenSource { pointed.insert(path) }
+            for source in entry.facts?.sources ?? [] { pointed.insert(source.path) }
+        }
+        readIndex = readIndex.filter { !isGone($0.key) || pointed.contains($0.key) }
         copyNumbers = copyNumbers.filter { !isGone($0.key) }
         let documents = Set(finds.flatMap { $0.facts.sources.map(\.path) } + mentions.values.flatMap { $0.map(\.path) }
                             + copies.values.flatMap(\.keys))
@@ -3167,6 +3182,7 @@ public final class VaultModel: ObservableObject {
             if let path = entry.savedFrom { pointedAt.insert(path) }
             for source in entry.facts?.sources ?? [] { pointedAt.insert(source.path) }
         }
+        pointedAt.subtract(moved.keys)
         missingDocuments = pointedAt.filter { !present.contains($0) && !(there[$0] ?? reader.exists(URL(fileURLWithPath: $0))) }
         finishRead(ReadingSummary(documents: files.count, opened: tally.opened, newNumbers: tally.added, scope: scope),
                    log: tally.summary(seconds: Date().timeIntervalSince(began)),
@@ -3283,6 +3299,87 @@ public final class VaultModel: ObservableObject {
     /// Lets go of what `path` said: as a source of a waiting number (the number goes when it was
     /// its only document, and is rebuilt from the others when it was not) and as a document
     /// naming one.
+    /// Where each document a saved ID is read from, missing from where it was read, is now (VD6,
+    /// VU6): the one file in the read folders with the size and modification date it was last read
+    /// at, which a move or a rename keeps. When several have both, their bytes must be the same
+    /// (copies of one paper), and the original among them is taken; files whose bytes differ, or a
+    /// document never read here, are not followed, and its row still says "File not found". A file
+    /// that is itself another document a saved ID is read from is never taken for a moved one.
+    private func movedDocuments(present: Set<String>, there: [String: Bool], files: [URL], roots: [String],
+                                reader: VaultDocumentReading) async -> [String: String] {
+        var pointed = Set<String>()
+        for entry in entries {
+            if let path = entry.savedFrom { pointed.insert(path) }
+            if let path = entry.chosenSource { pointed.insert(path) }
+            for source in entry.facts?.sources ?? [] { pointed.insert(source.path) }
+        }
+        var wanted: [String: String] = [:]
+        for path in pointed where !present.contains(path) && there[path] != true {
+            guard let mark = readIndex[path] else { continue }
+            let stamp = [Self.noticed, "partial "].reduce(mark) { $0.hasPrefix($1) ? String($0.dropFirst($1.count)) : $0 }
+            wanted[path] = stamp
+        }
+        guard !wanted.isEmpty else { return [:] }
+        let stamps = Set(wanted.values)
+        let candidates = files.map(\.path).filter { !pointed.contains($0) }
+        return await Task.detached {
+            var byStamp: [String: [String]] = [:]
+            for path in candidates {
+                guard let stamp = reader.stamp(of: URL(fileURLWithPath: path)), stamps.contains(stamp) else { continue }
+                byStamp[stamp, default: []].append(path)
+            }
+            var moved: [String: String] = [:]
+            for (old, stamp) in wanted.sorted(by: { $0.key < $1.key }) {
+                guard let found = byStamp[stamp], !found.isEmpty else { continue }
+                if found.count > 1 {
+                    let keys = await withTaskGroup(of: String?.self) { group in
+                        for path in found { group.addTask { await reader.contentKey(of: URL(fileURLWithPath: path)) } }
+                        var all: [String?] = []
+                        for await key in group { all.append(key) }
+                        return all
+                    }
+                    guard keys.allSatisfy({ $0 != nil }), Set(keys.compactMap { $0 }).count == 1 else { continue }
+                }
+                moved[old] = found.max { a, b in
+                    let (sa, sb) = (VaultReadPlan.originalScore(Self.below(roots, a)), VaultReadPlan.originalScore(Self.below(roots, b)))
+                    return sa != sb ? sa < sb : a > b
+                }
+            }
+            return moved
+        }.value
+    }
+
+    /// `path` below the read folder it is in.
+    nonisolated private static func below(_ roots: [String], _ path: String) -> String {
+        guard let root = roots.filter({ path.hasPrefix($0 + "/") }).max(by: { $0.count < $1.count }) else { return path }
+        return String(path.dropFirst(root.count))
+    }
+
+    /// The saved IDs read from where each moved document is now (``movedDocuments(present:there:files:roots:reader:)``).
+    private func follow(_ moved: [String: String]) {
+        var changed = entries
+        for index in changed.indices {
+            if let path = changed[index].savedFrom, let now = moved[path] { changed[index].savedFrom = now }
+            if let path = changed[index].chosenSource, let now = moved[path] { changed[index].chosenSource = now }
+            guard var facts = changed[index].facts else { continue }
+            for at in facts.sources.indices.reversed() {
+                guard let now = moved[facts.sources[at].path] else { continue }
+                if facts.sources.contains(where: { $0.path == now }) {
+                    facts.sources.remove(at: at)
+                } else {
+                    facts.sources[at].path = now
+                }
+            }
+            changed[index].facts = facts
+        }
+        guard changed != entries else { return }
+        // The size and date it was read at move with it: Refresh opens it only once it changes.
+        for (old, now) in moved { if let mark = readIndex[old] { readIndex[now] = mark } }
+        if write(changed, quietly: true) {
+            Logger.shared.info("Vault: \(moved.count) document(s) saved IDs are read from found moved, and followed")
+        }
+    }
+
     private func forgetSource(_ path: String) {
         var changed = Set<String>()
         for value in Array(copies.keys) where copies[value]?[path] != nil {

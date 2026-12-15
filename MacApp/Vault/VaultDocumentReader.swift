@@ -466,8 +466,73 @@ struct VaultFolderReader: VaultDocumentReading {
     static func read(_ image: CGImage, on processor: Processor) throws -> [String] {
         let (text, barcodes) = try requests(on: processor)
         try VNImageRequestHandler(cgImage: image, options: [:]).perform([text, barcodes])
-        let lines = (text.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-        return lines + payloadLines(barcodes.results ?? [])
+        let observations = (text.results ?? []).compactMap { observation in
+            observation.topCandidates(1).first.map { (line: $0.string, box: observation.boundingBox) }
+        }
+        return redInkMarked(observations, in: image) + payloadLines(barcodes.results ?? [])
+    }
+
+    /// The lines, each followed by a marker for a foil number printed in red ink on it (VD9,
+    /// ``VaultReading/redInkLine(_:)``): only on a page that says "Control" and "Visa" (or holds a
+    /// visa's zone), a US visa foil's, whose own number is printed in red and is in no zone; never
+    /// a pharmacy card's "Processor Control Number". A line's ink is red when at
+    /// least ``redInkShare`` of the darker pixels under its box are red; a black number reads
+    /// none, and on the owner's foils the foil numbers read 0.10 to 0.70.
+    static func redInkMarked(_ observations: [(line: String, box: CGRect)], in image: CGImage) -> [String] {
+        let lines = observations.map(\.line)
+        guard lines.contains(where: { $0.lowercased().contains("control") }),
+              lines.contains(where: { $0.lowercased().contains("visa") || $0.hasPrefix("V<") }),
+              observations.contains(where: { !VaultReading.foilNumbers(in: $0.line).isEmpty }),
+              let pixels = Pixels(image) else { return lines }
+        var marked: [String] = []
+        for observation in observations {
+            marked.append(observation.line)
+            let tokens = VaultReading.foilNumbers(in: observation.line)
+            guard !tokens.isEmpty, pixels.redShare(in: observation.box) >= redInkShare else { continue }
+            marked += tokens.map(VaultReading.redInkLine)
+        }
+        return marked
+    }
+
+    /// The share of a line's ink that makes it printed in red (``redInkMarked(_:in:)``).
+    static let redInkShare = 0.08
+
+    /// An image's pixels, to weigh the ink under a recognised line.
+    struct Pixels {
+        let bytes: [UInt8]
+        let width: Int
+        let height: Int
+
+        init?(_ image: CGImage) {
+            let (w, h) = (image.width, image.height)
+            guard w > 0, h > 0, w * h <= 64_000_000 else { return nil }
+            var bytes = [UInt8](repeating: 0, count: w * h * 4)
+            guard let context = CGContext(data: &bytes, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            (self.bytes, width, height) = (bytes, w, h)
+        }
+
+        /// Of the pixels under `box` (Vision's, from the bottom left, 0 to 1) that are ink, darker
+        /// than paper or strongly red, the share that are red.
+        func redShare(in box: CGRect) -> Double {
+            let x0 = max(0, Int(box.minX * CGFloat(width))), x1 = min(width, Int(box.maxX * CGFloat(width)))
+            let y0 = max(0, Int((1 - box.maxY) * CGFloat(height))), y1 = min(height, Int((1 - box.minY) * CGFloat(height)))
+            guard x1 > x0, y1 > y0 else { return 0 }
+            var ink = 0, red = 0
+            for y in y0..<y1 {
+                for x in x0..<x1 {
+                    let i = (y * width + x) * 4
+                    let (r, g, b) = (Int(bytes[i]), Int(bytes[i + 1]), Int(bytes[i + 2]))
+                    let reddish = r - max(g, b)
+                    guard (r + g + b) / 3 < 200 || reddish > 60 else { continue }
+                    ink += 1
+                    if reddish > 50 { red += 1 }
+                }
+            }
+            return ink == 0 ? 0 : Double(red) / Double(ink)
+        }
     }
 
     /// The two requests a page is read with, each held to the CPU at every stage when asked.
