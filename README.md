@@ -20,7 +20,8 @@ makes can be undone.
 Point **Compare** at two folders: iCloud Drive and Dropbox, say, or two folders on one disk. It
 lists what is only on one side, what is newer, and names that only look the same. Copy
 or move with a click, or step through each difference with **Guided Review**. **One-way sync**
-keeps chosen iCloud Drive folders copied to Dropbox each time you press Sync Now.
+keeps chosen iCloud Drive folders, and the files beside them, copied to Dropbox each time you
+press Sync Now.
 
 ### 🗂️ A Documents folder that stays tidy
 

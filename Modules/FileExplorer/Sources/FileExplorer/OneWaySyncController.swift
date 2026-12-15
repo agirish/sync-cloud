@@ -127,6 +127,8 @@ public struct OneWaySyncSetupDraft: Sendable {
     public var choices: [OneWaySyncFolderChoice]
     /// Why these parents can't be used, or nil.
     public var problem: String?
+    /// The files directly in iCloud's parent that would sync if ticked, by name.
+    public var looseFiles: [String] = []
 }
 
 /// The manual Sync Now: the one place the app drives one-way sync from. Setup and its first run,
@@ -142,6 +144,8 @@ public final class OneWaySyncController: ObservableObject {
 
     @Published public private(set) var record: OneWaySyncRecord? { didSet { if record != oldValue { judgeChangesAgain() } } }
     @Published public private(set) var state: OneWaySyncSavedState?
+    /// Choose Folders opened from the loose files' row (*Add to Sync…*): their row starts ticked.
+    @Published public var chooseFoldersForLooseFiles = false
     @Published public private(set) var exclusions = OneWaySyncExclusions() { didSet { if exclusions != oldValue { judgeChangesAgain() } } }
     @Published public private(set) var firstRun: UUID?
     /// What stops the whole sync now, from the last pass or start check.
@@ -260,10 +264,19 @@ public final class OneWaySyncController: ObservableObject {
         return .notYetSynced
     }
 
-    /// "4 folders · 3 need you", for the Compare strip and Settings.
+    /// Whether the files directly in the parents sync.
+    public var syncsLooseFiles: Bool { record?.looseFiles != nil }
+
+    /// "4 folders · 3 need you", for the Compare strip and Settings; "4 folders + files directly in
+    /// Documents" while those sync too.
     public var summary: String {
         guard let record else { return "Not set up" }
-        var parts = [record.syncedFolders.count == 1 ? "1 folder" : "\(record.syncedFolders.count) folders"]
+        var what = record.syncedFolders.count == 1 ? "1 folder" : "\(record.syncedFolders.count) folders"
+        if record.looseFiles != nil {
+            let loose = "files directly in \(OneWaySyncRows.parentName(record))"
+            what = record.syncedFolders.isEmpty ? loose.prefix(1).uppercased() + loose.dropFirst() : what + " + " + loose
+        }
+        var parts = [what]
         if otherMac == nil, refusal == nil { parts.append("this Mac syncs") }
         let waiting = center.oneWaySync.needsYou.count
         if waiting > 0 { parts.append(waiting == 1 ? "1 needs you" : "\(waiting) need you") }
@@ -443,10 +456,12 @@ public final class OneWaySyncController: ObservableObject {
         guard refusal == nil, let record else { return }
         let parent = OneWaySyncDisk.canonicalPath(URL(fileURLWithPath: record.dropboxParent.path))
         let folders = record.syncedFolders.map { parent + "/" + $0.dropboxPath }
+        // While the loose files sync, the parent itself, which holds the synced folders too.
+        let loose = record.looseFiles != nil ? parent : nil
         let watcher = FolderWatcher(history: .userDefaults(.standard, key: "oneWaySyncWatchHistory"), latency: 0.5) { [weak self] batch in
-            Task { @MainActor in self?.arrivals.note(batch, syncedFolders: folders, at: Date()) }
+            Task { @MainActor in self?.arrivals.note(batch, syncedFolders: folders, looseFilesIn: loose, at: Date()) }
         }
-        watcher.watch(Set(folders.map(FolderWatchRoot.init)), replay: .none)
+        watcher.watch(Set((loose.map { [$0] } ?? folders).map(FolderWatchRoot.init)), replay: .none)
         self.watcher = watcher
     }
 
@@ -824,8 +839,16 @@ public final class OneWaySyncController: ObservableObject {
             if !written.isEmpty { onWrote(Array(Set(written.flatMap { [$0.path, $0.deletingLastPathComponent().path] })).sorted()) }
         }
         let known = Set(state?.knownUnsyncedFolders ?? [])
+        let knownLoose = Set((state?.knownLooseFiles ?? []).map(OneWaySyncSide.iCloud.nameKey))
         let takenOver = state?.takenOverAt != nil
-        let rows = OneWaySyncRows.rows(for: look, knownUnsynced: known, takenOver: takenOver, at: Date())
+        var rows = OneWaySyncRows.rows(for: look, knownUnsynced: known, knownLooseFiles: knownLoose, takenOver: takenOver, at: Date())
+        // The loose files' row, still up, keeps its count current.
+        if look.pass.record.looseFiles == nil, !look.iCloud.looseFilesNotSynced.isEmpty,
+           !rows.contains(where: { $0.id == OneWaySyncRows.looseFilesID }),
+           center.oneWaySync.rows.contains(where: { $0.id == OneWaySyncRows.looseFilesID }) {
+            rows.append(OneWaySyncRows.looseFilesRow(names: look.iCloud.looseFilesNotSynced,
+                                                     parent: OneWaySyncRows.parentName(look.pass.record), at: Date()))
+        }
         // A takeover with nothing only in Dropbox has nothing to ask, once every folder was read.
         if takenOver, look.plan.dropboxOnly.isEmpty, look.plan.notFullyListed.isEmpty { saveState { $0.takenOverAt = nil } }
         let raised = Set(rows.map(\.id))
@@ -835,10 +858,13 @@ public final class OneWaySyncController: ObservableObject {
             return String(row.id.dropFirst("ows:info:new-folder:".count))
         }
         let stillNew = Set(result.look.plan.unsyncedICloudFolders)
+        let loose = result.look.pass.record.looseFiles == nil ? look.iCloud.looseFilesNotSynced : []
         let stale = center.oneWaySync.rows.map(\.id).filter { id in
             guard id.hasPrefix(OneWaySyncRows.prefix), !raised.contains(id) else { return false }
             // An announced folder's row stays, until dismissed, while the folder is there.
             if id.hasPrefix("ows:info:new-folder:") { return !stillNew.contains(String(id.dropFirst("ows:info:new-folder:".count))) }
+            // So does the loose files' row, while any of them is there and they don't sync.
+            if id == OneWaySyncRows.looseFilesID { return loose.isEmpty }
             return true
         }
         center.clearOneWaySync(stale)
@@ -851,6 +877,15 @@ public final class OneWaySyncController: ObservableObject {
         center.raiseOneWaySync(noted.rows)
         if !announced.isEmpty {
             saveState { $0.knownUnsyncedFolders = Array(Set($0.knownUnsyncedFolders).union(announced)).sorted() }
+        }
+        // The loose files told of are known: the row comes back only for one not among them. A
+        // known name no longer there is forgotten, so the list holds only what is there now.
+        if result.look.pass.record.looseFiles == nil, let known = state?.knownLooseFiles ?? (loose.isEmpty ? nil : []) {
+            let key = OneWaySyncSide.iCloud.nameKey
+            let here = Set(loose.map(key))
+            let kept = known.filter { here.contains(key($0)) } + (raised.contains(OneWaySyncRows.looseFilesID) ? loose : [])
+            let next = Array(Set(kept)).sorted()
+            if next != known.sorted() { saveState { $0.knownLooseFiles = next.isEmpty ? nil : next } }
         }
         let synced = result.synced
         let waiting = result.look.plan.waits.filter(\.reason.needsYou).count
@@ -1099,8 +1134,10 @@ public final class OneWaySyncController: ObservableObject {
 
     /// The state a first run starts with: the settings chosen, the folders left unticked, and
     /// whether it follows a takeover.
-    nonisolated static func firstRunState(settings: OneWaySyncSettings, unticked: [String], takingOver: Bool, now: Date) -> OneWaySyncSavedState {
+    nonisolated static func firstRunState(settings: OneWaySyncSettings, unticked: [String], untickedLooseFiles: [String] = [],
+                                          takingOver: Bool, now: Date) -> OneWaySyncSavedState {
         var state = OneWaySyncSavedState(settings: settings, knownUnsyncedFolders: unticked)
+        if !untickedLooseFiles.isEmpty { state.knownLooseFiles = untickedLooseFiles }
         if takingOver { state.takenOverAt = OneWaySyncHistoryStore.seconds(now) }
         return state
     }
@@ -1122,7 +1159,10 @@ public final class OneWaySyncController: ObservableObject {
 
     /// Reads both parents for setup: the folders directly in each, which can be ticked.
     public func draft(iCloudParent: URL, dropboxParent: URL) async -> OneWaySyncSetupDraft {
-        await Task.detached(priority: .userInitiated) {
+        // Counted as the row counts them: not files you stopped syncing.
+        let key = OneWaySyncSide.iCloud.nameKey
+        let stopped = Set(exclusions.files.map { key($0.iCloudPath) })
+        return await Task.detached(priority: .userInitiated) {
             let iCloud = OneWaySyncLister(side: .iCloud, parent: iCloudParent).list(syncedFolders: [])
             let dropbox = OneWaySyncLister(side: .dropbox, parent: dropboxParent).list(syncedFolders: [])
             let account = OneWaySyncSetup.accountFolder(containing: dropboxParent)
@@ -1136,7 +1176,8 @@ public final class OneWaySyncController: ObservableObject {
             }
             return OneWaySyncSetupDraft(iCloudParent: iCloudParent, dropboxParent: dropboxParent, dropboxAccount: account,
                                         iCloud: iCloud, dropbox: dropbox,
-                                        choices: OneWaySyncSetup.choices(iCloud: iCloud, dropbox: dropbox), problem: problem)
+                                        choices: OneWaySyncSetup.choices(iCloud: iCloud, dropbox: dropbox), problem: problem,
+                                        looseFiles: iCloud.looseFilesNotSynced.filter { !stopped.contains(key($0)) })
         }.value
     }
 
@@ -1148,19 +1189,25 @@ public final class OneWaySyncController: ObservableObject {
         watchDropbox()
     }
 
-    /// The record a first run of `folders` starts from.
-    func firstRunRecord(_ draft: OneWaySyncSetupDraft, folders: [String]) -> OneWaySyncRecord? {
+    /// The record a first run of `folders`, and of the loose files when `looseFiles`, starts from.
+    func firstRunRecord(_ draft: OneWaySyncSetupDraft, folders: [String], looseFiles: Bool = false) -> OneWaySyncRecord? {
         guard let account = draft.dropboxAccount else { return nil }
         return OneWaySyncSetup.record(
             binding: .current(dropboxAccountFolder: account.path), iCloudParent: OneWaySyncSetup.parentRecord(draft.iCloudParent),
-            dropboxParent: OneWaySyncSetup.parentRecord(draft.dropboxParent), folders: folders,
+            dropboxParent: OneWaySyncSetup.parentRecord(draft.dropboxParent), folders: folders, looseFiles: looseFiles,
             iCloud: draft.iCloud, dropbox: draft.dropbox)
     }
 
+    /// What a setup log line says it covers: "3 folders", "3 folders and the loose files".
+    nonisolated static func covering(_ folders: Int, looseFiles: Bool) -> String {
+        let words = folders == 1 ? "1 folder" : "\(folders) folders"
+        return looseFiles ? words + " and the loose files" : words
+    }
+
     /// The first run's preview: what Start would do. Offloaded files aren't downloaded for it.
-    public func preview(_ draft: OneWaySyncSetupDraft, folders: [String], settings: OneWaySyncSettings,
+    public func preview(_ draft: OneWaySyncSetupDraft, folders: [String], looseFiles: Bool = false, settings: OneWaySyncSettings,
                         progress: @escaping @MainActor (OneWaySyncLookProgress) -> Void = { _ in }) async -> OneWaySyncLook? {
-        guard let record = firstRunRecord(draft, folders: folders) else { return nil }
+        guard let record = firstRunRecord(draft, folders: folders, looseFiles: looseFiles) else { return nil }
         let places = OneWaySyncPlaces(iCloudParent: draft.iCloudParent, dropboxParent: draft.dropboxParent,
                                       dropboxAccountFolder: draft.dropboxAccount!, staging: staging)
         let exclusions = self.exclusions
@@ -1183,10 +1230,10 @@ public final class OneWaySyncController: ObservableObject {
             cancelled.set(true)
         }
         if Task.isCancelled || cancelled.isSet {
-            Logger.shared.info("One-way sync: setup's preview of \(folders.count) folders stopped, no longer shown")
+            Logger.shared.info("One-way sync: setup's preview of \(Self.covering(folders.count, looseFiles: looseFiles)) stopped, no longer shown")
             return nil
         }
-        Logger.shared.info("One-way sync: setup's preview of \(folders.count) folders read in "
+        Logger.shared.info("One-way sync: setup's preview of \(Self.covering(folders.count, looseFiles: looseFiles)) read in "
                            + "\(Int(Date().timeIntervalSince(started) * 1000)) ms, \(reads.count) files' contents kept for the first run")
         return look
     }
@@ -1220,17 +1267,18 @@ public final class OneWaySyncController: ObservableObject {
 
     /// *Start First Run*: the record saved under a new first run, the marker claimed, the settings
     /// and notifications as chosen, then a pass, which re-checks both sides first.
-    public func startFirstRun(_ draft: OneWaySyncSetupDraft, folders: [String], settings: OneWaySyncSettings,
+    public func startFirstRun(_ draft: OneWaySyncSetupDraft, folders: [String], looseFiles: Bool = false, settings: OneWaySyncSettings,
                               notify: Bool) async -> String? {
-        guard firstRunGate == nil, let store, var record = firstRunRecord(draft, folders: folders) else {
+        guard firstRunGate == nil, let store, var record = firstRunRecord(draft, folders: folders, looseFiles: looseFiles) else {
             return firstRunGate ?? "Choose at least one folder"
         }
-        if record.syncedFolders.isEmpty { return "Choose at least one folder" }
-        // Folders left unticked aren't new later.
+        if record.syncedFolders.isEmpty && record.looseFiles == nil { return "Choose at least one folder" }
+        // Folders left unticked aren't new later, nor are loose files left unticked.
         let unticked = draft.choices.filter { !folders.contains($0.name) && $0.place != .onlyInDropbox }.map(\.name)
         let old = self.record
         record.nextKey = max(record.nextKey, old?.nextKey ?? 1)
-        let state = Self.firstRunState(settings: settings, unticked: unticked, takingOver: takingOver, now: Date())
+        let state = Self.firstRunState(settings: settings, unticked: unticked, untickedLooseFiles: looseFiles ? [] : draft.looseFiles,
+                                       takingOver: takingOver, now: Date())
         takingOver = false
         do {
             try store.startFirstRun(record, state: state)
@@ -1251,7 +1299,7 @@ public final class OneWaySyncController: ObservableObject {
         refreshChangeTally()
         reload()
         watchDropbox()
-        Logger.shared.info("One-way sync: set up, \(record.syncedFolders.count) folders; first run starting")
+        Logger.shared.info("One-way sync: set up, \(Self.covering(record.syncedFolders.count, looseFiles: record.looseFiles != nil)); first run starting")
         syncNow()
         return nil
     }
@@ -1259,14 +1307,23 @@ public final class OneWaySyncController: ObservableObject {
     // MARK: Folders
 
     /// *Choose Folders…*: folders ticked now that weren't start their own first run; ones unticked
-    /// stop syncing, leaving Dropbox's copies as they are.
-    public func chooseFolders(_ names: [String], draft: OneWaySyncSetupDraft) -> String? {
+    /// stop syncing, leaving Dropbox's copies as they are. The loose files likewise, by
+    /// `looseFiles`; nil leaves them as they are.
+    public func chooseFolders(_ names: [String], looseFiles: Bool? = nil, draft: OneWaySyncSetupDraft) -> String? {
         guard var record else { return "One-way sync isn’t set up" }
         let key = OneWaySyncSide.dropbox.nameKey
         let wanted = Set(names.map(key))
         for folder in record.syncedFolders where !wanted.contains(key(folder.iCloudPath)) {
             record = OneWaySyncSetup.removing(folder.iCloudPath, from: record)
             clearRows(ofFolder: folder.iCloudPath)
+        }
+        let looseBefore = record.looseFiles != nil
+        if looseFiles == false, looseBefore {
+            record = OneWaySyncSetup.removingLooseFiles(from: record)
+            clearRows(ofFolder: OneWaySyncLister.looseFilesName)
+        } else if looseFiles == true, !looseBefore {
+            record = OneWaySyncSetup.addingLooseFiles(to: record)
+            center.clearOneWaySync([OneWaySyncRows.looseFilesID])
         }
         for name in names where !record.syncedFolders.contains(where: { key($0.iCloudPath) == key(name) }) {
             if let added = OneWaySyncSetup.adding(name, to: record, iCloud: draft.iCloud, dropbox: draft.dropbox) { record = added }
@@ -1275,9 +1332,15 @@ public final class OneWaySyncController: ObservableObject {
             Logger.shared.error("One-way sync: couldn’t change the synced folders: \(LogError.describe(error))")
             return error.localizedDescription
         }
-        Logger.shared.info("One-way sync: synced folders now \(record.syncedFolders.map(\.iCloudPath).joined(separator: ", "))")
+        Logger.shared.info("One-way sync: synced folders now \(record.syncedFolders.map(\.iCloudPath).joined(separator: ", "))"
+                           + (record.looseFiles != nil ? ", and the loose files" : ""))
         let unticked = draft.choices.filter { !wanted.contains(key($0.name)) && $0.place != .onlyInDropbox }.map(\.name)
-        saveState { $0.knownUnsyncedFolders = Array(Set($0.knownUnsyncedFolders).union(unticked)).sorted() }
+        let looseLeft = record.looseFiles == nil ? draft.looseFiles : []
+        saveState {
+            $0.knownUnsyncedFolders = Array(Set($0.knownUnsyncedFolders).union(unticked)).sorted()
+            // Loose files left unticked aren't new later.
+            if !looseLeft.isEmpty { $0.knownLooseFiles = Array(Set($0.knownLooseFiles ?? []).union(looseLeft)).sorted() }
+        }
         watchDropbox()
         return nil
     }
@@ -1432,9 +1495,9 @@ public final class OneWaySyncController: ObservableObject {
         for path in paths {
             let canonical = OneWaySyncDisk.canonicalPath(URL(fileURLWithPath: path))
             let name = (path as NSString).lastPathComponent
-            // The Dropbox parent itself holds every synced folder.
-            if canonical == places.dropboxParent.path, !record.syncedFolders.isEmpty {
-                return "“\(name)” holds folders synced from iCloud — turn one-way sync off before moving or deleting it."
+            // The Dropbox parent itself holds every synced folder, and the loose files.
+            if canonical == places.dropboxParent.path, !record.syncedFolders.isEmpty || record.looseFiles != nil {
+                return "“\(name)” holds \(record.syncedFolders.isEmpty ? "files" : "folders") synced from iCloud — turn one-way sync off before moving or deleting it."
             }
             guard canonical.hasPrefix(base) else { continue }
             let key = OneWaySyncSide.dropbox.nameKey(String(canonical.dropFirst(base.count)))

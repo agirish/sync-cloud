@@ -143,8 +143,9 @@ public enum OneWaySyncMarkerCheck: Equatable, Sendable {
 }
 
 /// The marker file, in the folder the caller names (the Dropbox parent). A dot file, so neither
-/// Finder nor the panes list it, and outside every synced folder, so the sync never copies or
-/// removes it. Its name doesn't start `.SyncCloud-`, the temporary files' prefix, so a sweep of
+/// Finder nor the panes list it, and never listed (`OneWaySyncLister.isNeverListed`), nor are the
+/// conflicted copies Dropbox makes of it, so the sync never copies or removes them even while the
+/// files directly in the parent sync. Its name doesn't start `.SyncCloud-`, the temporary files' prefix, so a sweep of
 /// those never takes it.
 public struct OneWaySyncMarkerFile: Sendable {
     public static let fileName = ".SyncCloud One-Way Sync.json"

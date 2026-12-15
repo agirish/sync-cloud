@@ -43,18 +43,20 @@ final class OneWaySyncSetupReads: @unchecked Sendable {
     }
 }
 
-/// What setup asked a check for: the two folders, the folders ticked, and the settings, which
-/// change the plan but not what is read.
+/// What setup asked a check for: the two folders, the folders ticked, whether the files directly
+/// in them are, and the settings, which change the plan but not what is read.
 public struct OneWaySyncSetupAsk: Equatable, Sendable {
     public var iCloudParent: String
     public var dropboxParent: String
     public var folders: Set<String>
+    public var looseFiles: Bool
     public var settings: OneWaySyncSettings
 
-    public init(iCloudParent: String, dropboxParent: String, folders: Set<String>, settings: OneWaySyncSettings) {
+    public init(iCloudParent: String, dropboxParent: String, folders: Set<String>, looseFiles: Bool = false, settings: OneWaySyncSettings) {
         self.iCloudParent = iCloudParent
         self.dropboxParent = dropboxParent
         self.folders = folders
+        self.looseFiles = looseFiles
         self.settings = settings
     }
 }
@@ -77,15 +79,19 @@ public struct OneWaySyncSetupCheck: Sendable {
 public struct OneWaySyncSetupAway: Sendable {
     public var draft: OneWaySyncSetupDraft
     public var ticked: Set<String>
+    /// The files directly in the parents ticked.
+    public var looseTicked: Bool
     public var whenDeleted: OneWaySyncSettings.WhenDeletedRenamedOrMoved
     public var whenEdited: OneWaySyncSettings.WhenEdited
     public var notify: Bool
     public var notShared: Bool
 
-    public init(draft: OneWaySyncSetupDraft, ticked: Set<String>, whenDeleted: OneWaySyncSettings.WhenDeletedRenamedOrMoved,
+    public init(draft: OneWaySyncSetupDraft, ticked: Set<String>, looseTicked: Bool = false,
+                whenDeleted: OneWaySyncSettings.WhenDeletedRenamedOrMoved,
                 whenEdited: OneWaySyncSettings.WhenEdited, notify: Bool, notShared: Bool) {
         self.draft = draft
         self.ticked = ticked
+        self.looseTicked = looseTicked
         self.whenDeleted = whenDeleted
         self.whenEdited = whenEdited
         self.notify = notify
@@ -109,7 +115,7 @@ extension OneWaySyncController {
                 if Task.isCancelled { return }
             }
             guard let self else { return }
-            let look = await preview(draft, folders: Array(ask.folders), settings: ask.settings) { [weak self] report in
+            let look = await preview(draft, folders: Array(ask.folders), looseFiles: ask.looseFiles, settings: ask.settings) { [weak self] report in
                 // Reports reach the main actor late: none for another ask, or after the result.
                 guard let self, setupCheck?.ask == ask, setupCheck?.isReading == true else { return }
                 setupCheck?.progress = report

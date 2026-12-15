@@ -311,9 +311,10 @@ private struct Keeper {
             // The IDs the files have now, wherever the match found them.
             if case .found(let item, _) = iMatch, let id = plan.matches.iCloud.recordableID(of: item) { file.iCloudID = id }
             if case .found(let item, _) = dMatch, let id = plan.matches.dropbox.recordableID(of: item) { file.dropboxID = id }
-            let isHeld = held.contains(dKey(OneWaySyncPath.top(file.iCloudPath))) || held.contains(dKey(OneWaySyncPath.top(file.dropboxPath)))
-                || iMatch.item.map { held.contains(dKey(OneWaySyncPath.top($0.path))) } == true
-                || dMatch.item.map { held.contains(dKey(OneWaySyncPath.top($0.path))) } == true
+            func scope(_ path: String) -> String { dKey(OneWaySyncPath.scope(ofFile: path)) }
+            let isHeld = held.contains(scope(file.iCloudPath)) || held.contains(scope(file.dropboxPath))
+                || iMatch.item.map { held.contains(scope($0.path)) } == true
+                || dMatch.item.map { held.contains(scope($0.path)) } == true
             let waits = waiting.iCloud.contains(iKey(file.iCloudPath)) || waiting.dropbox.contains(dKey(file.dropboxPath))
             let agreed = !isHeld && !waits && fate.allCounted && fate.location != nil && !fate.folderMoveFailed
             // Agreed, Dropbox's copy is where it is; otherwise where SyncCloud's own moves left it.
@@ -437,15 +438,22 @@ private struct Keeper {
         let held = heldTops
         // A first run is done once nothing it decided by first-run rules is still open: no pair
         // waiting on contents or on you, and every step for a new file landed.
+        // Not an offloaded iCloud package, which waits until it is downloaded, perhaps never: its
+        // first run left open would count no removal in its folder meanwhile. Closed, a Dropbox
+        // file of its name is never written over once it is back.
+        let offloaded = Set(pass.iCloud.offloadedPackages.map { iKey($0.path) })
         var unfinished = Set<String>()
         for wait in plan.waits {
             switch wait.reason {
             case .contentsNotRead, .dropboxNewerOnFirstRun, .sameDateOnFirstRun, .futureDateOnFirstRun:
-                if case .file(let i, let d) = wait.subject { unfinished.insert(dKey(OneWaySyncPath.top(i ?? d ?? ""))) }
+                if case .file(let i, let d) = wait.subject, let path = i ?? d {
+                    if wait.reason == .contentsNotRead, let i, offloaded.contains(iKey(i)) { continue }
+                    unfinished.insert(dKey(OneWaySyncPath.scope(ofFile: path)))
+                }
             default: break
             }
         }
-        for (key, fate) in newFates where !fate.allCounted { unfinished.insert(dKey(OneWaySyncPath.top(key))) }
+        for (key, fate) in newFates where !fate.allCounted { unfinished.insert(dKey(OneWaySyncPath.scope(ofFile: key))) }
         var syncedNames = Set<String>()
         for index in record.syncedFolders.indices {
             let folder = record.syncedFolders[index]
@@ -459,6 +467,8 @@ private struct Keeper {
             }
             if !unfinished.contains(dKey(folder.iCloudPath)) { record.syncedFolders[index].firstRunCompleted = true }
         }
+        let loose = OneWaySyncLister.looseFilesName
+        if record.looseFiles != nil, !held.contains(loose), !unfinished.contains(loose) { record.looseFiles?.firstRunCompleted = true }
 
         var recordedKeyByPath: [String: UInt64] = [:]
         for folder in record.subfolders {

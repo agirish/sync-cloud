@@ -83,9 +83,9 @@ import Testing
         #expect(OneWaySyncRecord.load(Data("not json".utf8), on: OneWayWorld.binding) == .needsNewFirstRun(.unreadable))
 
         var json = try JSONSerialization.jsonObject(with: Self.record.encoded()) as! [String: Any]
-        json["version"] = 4
+        json["version"] = 5
         let newer = try JSONSerialization.data(withJSONObject: json)
-        #expect(OneWaySyncRecord.load(newer, on: OneWayWorld.binding) == .needsNewFirstRun(.unsupportedVersion(4)))
+        #expect(OneWaySyncRecord.load(newer, on: OneWayWorld.binding) == .needsNewFirstRun(.unsupportedVersion(5)))
 
         // A version 2 record (without Dropbox's own dates and pending uploads) still reads.
         json["version"] = 2

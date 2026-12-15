@@ -164,6 +164,8 @@ public struct OneWaySyncPass: Sendable {
         confirmed: Set<UInt64> = [], outside: [UInt64: String] = [:], now: Date
     ) {
         self.record = record
+        var iCloud = iCloud
+        if Self.iCloudParentLooksEmptied(record: record, iCloud: iCloud) { iCloud.incompleteFolders.insert(OneWaySyncLister.looseFilesName) }
         self.iCloud = iCloud
         self.dropbox = dropbox
         self.settings = settings
@@ -171,6 +173,25 @@ public struct OneWaySyncPass: Sendable {
         self.confirmed = confirmed
         self.outside = outside
         self.now = now
+    }
+}
+
+extension OneWaySyncPass {
+    /// Whether iCloud's parent reads as if emptied while the loose files sync: every synced folder
+    /// gone from it at once, or, with none synced, nothing in it at all while the record holds
+    /// files there. iCloud re-listing Documents, or a reset, looks like this; a synced folder
+    /// gone waits for you (`syncedFolderMovedOrDeletedInICloud`), so the loose files wait too,
+    /// as not fully listed, rather than all reading as deleted.
+    static func iCloudParentLooksEmptied(record: OneWaySyncRecord, iCloud: OneWaySyncListing) -> Bool {
+        guard record.looseFiles != nil else { return false }
+        let top = iCloud.items.filter { OneWaySyncPath.isLoose($0.path) }
+        if !record.syncedFolders.isEmpty {
+            let key = OneWaySyncSide.iCloud.nameKey
+            let names = Set(record.syncedFolders.map { key($0.iCloudPath) })
+            let ids = Set(record.syncedFolders.compactMap(\.iCloudID))
+            return !top.contains { $0.kind == .folder && (names.contains(key($0.path)) || $0.folderID.map(ids.contains) == true) }
+        }
+        return top.isEmpty && record.files.contains { OneWaySyncPath.isLoose($0.iCloudPath) }
     }
 }
 
@@ -327,6 +348,9 @@ private struct PlanBuilder {
     var firstRun = Set<String>()
     /// Synced folder record keys by Dropbox name key.
     var syncedFolderKey: [String: UInt64] = [:]
+    /// The loose files' key, while they sync, and whether they are on their first run.
+    var looseKey: UInt64?
+    var looseFirstRun = false
 
     /// Recorded files whose change time moved and whose contents read as unchanged.
     var settledChangeTimes = Set<UInt64>()
@@ -362,6 +386,8 @@ private struct PlanBuilder {
                 firstRun.insert(dKey(folder.dropboxPath))
             }
         }
+        looseKey = record.looseFiles?.key
+        looseFirstRun = record.looseFiles.map { !$0.firstRunCompleted } ?? false
         incomplete = Set((pass.iCloud.incompleteFolders.union(pass.dropbox.incompleteFolders)).map { dKey($0) })
         offloaded = Set(pass.iCloud.offloadedPackages.map { dKey($0.path) })
         offloadedIDs = Set(pass.iCloud.offloadedPackages.compactMap(\.documentID))
@@ -407,12 +433,12 @@ private struct PlanBuilder {
     // MARK: Holding
 
     func isHeld(iCloudPath path: String) -> Bool {
-        let top = OneWaySyncPath.top(path)
+        let top = OneWaySyncPath.scope(ofFile: path)
         return heldICloud.contains(iKey(top)) || incomplete.contains(dKey(top)) || isOffloaded(path)
     }
 
     func isHeld(dropboxPath path: String) -> Bool {
-        let top = OneWaySyncPath.top(path)
+        let top = OneWaySyncPath.scope(ofFile: path)
         return heldDropbox.contains(dKey(top)) || incomplete.contains(dKey(top)) || isOffloaded(path)
     }
 
@@ -432,7 +458,7 @@ private struct PlanBuilder {
     /// waits as a whole already.
     mutating func planOffloadedPackages() {
         for package in pass.iCloud.offloadedPackages {
-            let top = OneWaySyncPath.top(package.path)
+            let top = OneWaySyncPath.scope(ofFile: package.path)
             guard !heldICloud.contains(iKey(top)), !incomplete.contains(dKey(top)) else { continue }
             let recorded = record.files.first { file in
                 (package.documentID != nil && file.iCloudID == package.documentID)
@@ -442,7 +468,15 @@ private struct PlanBuilder {
         }
     }
 
-    func isFirstRun(_ path: String) -> Bool { firstRun.contains(dKey(OneWaySyncPath.top(path))) }
+    func isFirstRun(_ path: String) -> Bool {
+        OneWaySyncPath.isLoose(path) ? looseFirstRun : firstRun.contains(dKey(OneWaySyncPath.top(path)))
+    }
+
+    /// The key the removal limit counts a recorded file under: its synced folder's, or the loose
+    /// files'.
+    func limitKey(_ file: OneWaySyncFileRecord) -> UInt64? {
+        OneWaySyncPath.isLoose(file.dropboxPath) ? looseKey : syncedFolderKey[dKey(OneWaySyncPath.top(file.dropboxPath))]
+    }
 
     // MARK: Synced folders
 
@@ -569,8 +603,7 @@ private struct PlanBuilder {
     }
 
     func change(_ file: OneWaySyncFileRecord, _ kind: OneWaySyncRemovalWindow.Change.Kind, seenAt: Int64) -> OneWaySyncRemovalWindow.Change? {
-        guard !pass.confirmed.contains(file.key), !isFirstRun(file.dropboxPath),
-              let folder = syncedFolderKey[dKey(OneWaySyncPath.top(file.dropboxPath))] else { return nil }
+        guard !pass.confirmed.contains(file.key), !isFirstRun(file.dropboxPath), let folder = limitKey(file) else { return nil }
         return OneWaySyncRemovalWindow.Change(file: file.key, folder: folder, kind: kind, seenAt: seenAt)
     }
 
@@ -983,9 +1016,14 @@ private struct PlanBuilder {
                 kind: .copy(iCloudPath: item.path, needsDownload: !item.isDownloaded), target: item.path,
                 subject: .file(iCloudPath: item.path, dropboxPath: nil))
             // Moved in from a folder that isn't synced: where it was is what Reverse needs. Not
-            // from a folder synced now: a folder just ticked copies its own files, moved nowhere.
+            // from somewhere synced now: a folder just ticked, or the loose files just ticked,
+            // copy their own files, moved nowhere.
             op.movedInFrom = matches.iCloud.recordableID(of: item).flatMap { pass.outside[$0] }
-                .flatMap { syncedICloudTops.contains(iKey(OneWaySyncPath.top($0))) ? nil : $0 }
+                .flatMap { origin in
+                    let synced = OneWaySyncPath.isLoose(origin) ? record.looseFiles != nil
+                        : syncedICloudTops.contains(iKey(OneWaySyncPath.top(origin)))
+                    return synced ? nil : origin
+                }
             ops.append(op)
         }
     }
@@ -1051,7 +1089,7 @@ private struct PlanBuilder {
         guard !candidates.isEmpty else { return nil }
         var fileCounts: [UInt64: Int] = [:]
         for file in record.files {
-            if let folder = syncedFolderKey[dKey(OneWaySyncPath.top(file.dropboxPath))] { fileCounts[folder, default: 0] += 1 }
+            if let folder = limitKey(file) { fileCounts[folder, default: 0] += 1 }
         }
         let verdict = pass.window.verdict(adding: candidates.compactMap { ops[$0].counted }, folderFileCounts: fileCounts, now: now)
         for index in candidates {

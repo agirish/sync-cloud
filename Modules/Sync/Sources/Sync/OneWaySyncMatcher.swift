@@ -31,7 +31,8 @@ public enum OneWaySyncMatch: Equatable, Sendable {
 public struct OneWaySyncSideMatches: Equatable, Sendable {
     public var folders: [UInt64: OneWaySyncMatch]
     public var files: [UInt64: OneWaySyncMatch]
-    /// Files inside the synced folders that no record claimed, by path.
+    /// Files inside the synced folders, or directly in the parent while the loose files sync, that
+    /// no record claimed, by path.
     public var unclaimed: [OneWaySyncItem]
     /// IDs seen at more than one path (hard links). Never matched by and never recorded.
     public var sharedIDs: Set<UInt64>
@@ -222,8 +223,12 @@ public enum OneWaySyncMatcher {
         for folder in record.syncedFolders {
             if case .found(let item, _) = folderMatches[folder.key] { scope.insert(side.nameKey(item.path)) }
         }
+        // A file directly in the parent is in scope while the loose files sync.
+        let syncsLooseFiles = record.looseFiles != nil
         func inScope(_ item: OneWaySyncItem) -> Bool {
-            !item.isExcluded && OneWaySyncPath.depth(item.path) >= 2 && scope.contains(side.nameKey(OneWaySyncPath.top(item.path)))
+            guard !item.isExcluded else { return false }
+            if OneWaySyncPath.isLoose(item.path) { return syncsLooseFiles && item.kind == .file }
+            return scope.contains(side.nameKey(OneWaySyncPath.top(item.path)))
         }
 
         matchFolders(record.subfolders, inScope: inScope)
@@ -303,13 +308,15 @@ public enum OneWaySyncMatcher {
         // within one folder: a Dropbox file filed elsewhere stays where it was filed, and iCloud's
         // is copied.
         let firstRun = Set(record.syncedFolders.filter { !$0.firstRunCompleted }.flatMap { [key($0.iCloudPath), key($0.dropboxPath)] })
-        if !firstRun.isEmpty {
+        let looseFirstRun = record.looseFiles.map { !$0.firstRunCompleted } ?? false
+        if !firstRun.isEmpty || looseFirstRun {
             struct Shape: Hashable { var folder: String; var size: Int64; var type: String }
             func shape(_ item: OneWaySyncItem) -> Shape {
                 Shape(folder: key(OneWaySyncPath.parent(item.path)), size: item.size, type: (item.path as NSString).pathExtension.lowercased())
             }
             func candidate(_ item: OneWaySyncItem) -> Bool {
-                firstRun.contains(key(OneWaySyncPath.top(item.path))) && item.size > contentsPairingMinimumSize
+                let onFirstRun = OneWaySyncPath.isLoose(item.path) ? looseFirstRun : firstRun.contains(key(OneWaySyncPath.top(item.path)))
+                return onFirstRun && item.size > contentsPairingMinimumSize
             }
             var iCloudByShape: [Shape: [Int]] = [:]
             for (index, item) in iCloud.enumerated() where !takenICloud.contains(index) && candidate(item) {

@@ -117,7 +117,7 @@ public enum OneWaySyncRows {
                        "SyncCloud syncs only while Dropbox runs, so Dropbox’s copies here are current.", [.openDropbox, .retry])
         case .dropboxNeverQuiet:
             return row("busy", "Sync stopped: Dropbox hasn’t been quiet for 30 minutes",
-                       "Changes keep arriving in the synced folders, so SyncCloud waits rather than write over them.", [.retry])
+                       "Changes keep arriving in what syncs, so SyncCloud waits rather than write over them.", [.retry])
         case .dropboxNotUploading:
             return row("uploading", "Sync stopped: Dropbox hasn’t uploaded a changed file for 30 minutes",
                        "Dropbox’s copies here may not be reaching Dropbox. SyncCloud waits rather than add to them.",
@@ -153,7 +153,7 @@ public enum OneWaySyncRows {
                        "This sync needs \(bytes(needed)); \(bytes(free)) is free.", [.retry])
         case .dropboxFilesNotHere(let count):
             return row("online-only", count == 1 ? "Sync stopped: a Dropbox file isn’t on this Mac" : "Sync stopped: \(count) Dropbox files aren’t on this Mac",
-                       "One-way sync works from the files on this Mac. Make the synced folders available offline in Dropbox.",
+                       "One-way sync works from the files on this Mac. Make them available offline in Dropbox.",
                        [.showThem, .retry])
         case .failed(let why):
             return row("failed", "Sync stopped: \(why)", nil, [.retry])
@@ -206,10 +206,14 @@ public enum OneWaySyncRows {
     /// The rows a look raises: what waits, folder by folder and file by file, and what is only
     /// for your information. `knownUnsynced` are iCloud folders already announced or declined.
     /// `takenOver`: this Mac took the sync over and hasn't answered for the Dropbox-only files yet.
-    public static func rows(for look: OneWaySyncLook, knownUnsynced: Set<String>, takenOver: Bool = false,
-                            at now: Date) -> [OneWaySyncNotice] {
+    public static func rows(for look: OneWaySyncLook, knownUnsynced: Set<String>, knownLooseFiles: Set<String> = [],
+                            takenOver: Bool = false, at now: Date) -> [OneWaySyncNotice] {
         var rows: [OneWaySyncNotice] = []
         let plan = look.plan
+        let parent = parentName(look.pass.record)
+        /// A synced folder's name, or for the loose files (`""`) "Files directly in Documents": the
+        /// parent's name alone would read as all of it, and clash with a synced folder of that name.
+        func named(_ folder: String) -> String { folder.isEmpty ? "Files directly in \(parent)" : folder }
         if case .overRemovalLimitAcrossFolders(let count) = plan.stop {
             rows.append(stop(.overRemovalLimitAcrossFolders(count: count), at: now))
         }
@@ -218,8 +222,9 @@ public enum OneWaySyncRows {
         // Counted as Review lists them, so the row and the sheet agree on what each one is.
         var overLimit: [String: (removals: Int, replacements: Int)] = [:]
         if plan.stop == nil {
+            let dropboxPath = Dictionary(look.pass.record.files.map { ($0.key, $0.dropboxPath) }, uniquingKeysWith: { a, _ in a })
             for pending in OneWaySyncAnswers.pendingRemovals(in: look, folder: nil) {
-                let folder = OneWaySyncPath.top(pending.iCloudPath)
+                let folder = OneWaySyncPath.scope(ofFile: dropboxPath[pending.record] ?? pending.iCloudPath)
                 var count = overLimit[folder] ?? (0, 0)
                 if pending.kind == .replaced { count.replacements += 1 } else { count.removals += 1 }
                 overLimit[folder] = count
@@ -229,10 +234,12 @@ public enum OneWaySyncRows {
             let total = count.removals + count.replacements
             let what = count.replacements == 0 ? (total == 1 ? "removal" : "removals")
                 : count.removals == 0 ? (total == 1 ? "replacement" : "replacements") : "removals and replacements"
+            let over = folder.isEmpty ? "the files directly in \(parent)" : folder
+            // "…for Legal in 24 hours" would read "…directly in Documents in 24 hours".
             rows.append(OneWaySyncNotice(
                 id: "ows:folder:\(folder):limit", kind: .needsYou, scope: .folder(folder),
-                title: "\(folder): \(total) \(what) \(total == 1 ? "waits" : "wait") for you",
-                detail: "Over the removal limit for \(folder) in 24 hours. Everything else keeps syncing.",
+                title: "\(named(folder)): \(total) \(what) \(total == 1 ? "waits" : "wait") for you",
+                detail: "Over the 24-hour removal limit for \(over). Everything else keeps syncing.",
                 buttons: [.review], raisedAt: now))
         }
 
@@ -241,13 +248,22 @@ public enum OneWaySyncRows {
             case .folder(let name):
                 rows.append(folderRow(name, wait.reason, at: now))
             case .file(let iCloudPath, let dropboxPath):
-                rows.append(fileRow(iCloudPath: iCloudPath, dropboxPath: dropboxPath, wait.reason, at: now))
+                rows.append(fileRow(iCloudPath: iCloudPath, dropboxPath: dropboxPath, wait.reason, parentName: parent, at: now))
             }
         }
 
         let iCloudIncomplete = Set(look.pass.iCloud.incompleteFolders.map(OneWaySyncSide.iCloud.nameKey))
         for folder in plan.notFullyListed {
-            if iCloudIncomplete.contains(OneWaySyncSide.iCloud.nameKey(folder)) {
+            if folder.isEmpty {
+                // A file directly in the parent couldn't be read, on one side or the other.
+                rows.append(OneWaySyncNotice(
+                    id: "ows:folder::listing", kind: .needsYou, scope: .folder(folder),
+                    title: "The files directly in \(parent) couldn’t all be read",
+                    detail: OneWaySyncPass.iCloudParentLooksEmptied(record: look.pass.record, iCloud: look.pass.iCloud)
+                        ? "iCloud’s \(parent) reads as if emptied all at once. None of them syncs, and nothing anywhere is removed, until it reads normally."
+                        : "One isn’t on this Mac, or can’t be read. None of them syncs, and nothing anywhere is removed, until it can.",
+                    buttons: [.retry], raisedAt: now))
+            } else if iCloudIncomplete.contains(OneWaySyncSide.iCloud.nameKey(folder)) {
                 rows.append(OneWaySyncNotice(
                     id: "ows:folder:\(folder):listing", kind: .needsYou, scope: .folder(folder),
                     title: "iCloud hasn’t listed \(folder) fully on this Mac",
@@ -279,7 +295,13 @@ public enum OneWaySyncRows {
             rows.append(OneWaySyncNotice(
                 id: "ows:info:dropbox-only", kind: .information, scope: .wholeSync,
                 title: count == 1 ? "1 file is only in Dropbox" : "\(count) files are only in Dropbox",
-                detail: "Inside synced folders · left alone", buttons: [.showThem], raisedAt: now))
+                detail: dropboxOnlyWhere(plan.dropboxOnly, parent: parent) + " · left alone", buttons: [.showThem], raisedAt: now))
+        }
+        // Files directly in the parent, while they don't sync: told once, and again for a new one.
+        let loose = look.iCloud.looseFilesNotSynced
+        if look.pass.record.looseFiles == nil, !loose.isEmpty,
+           loose.contains(where: { !knownLooseFiles.contains(OneWaySyncSide.iCloud.nameKey($0)) }) {
+            rows.append(looseFilesRow(names: loose, parent: parent, at: now))
         }
         let dropboxTops = Set(look.pass.dropbox.items.filter { $0.kind == .folder && OneWaySyncPath.depth($0.path) == 1 }
             .map { OneWaySyncSide.dropbox.nameKey($0.path) })
@@ -353,16 +375,48 @@ public enum OneWaySyncRows {
         }
     }
 
-    static func fileRow(iCloudPath: String?, dropboxPath: String?, _ reason: OneWaySyncWaitReason, at now: Date) -> OneWaySyncNotice {
+    /// The row for files directly in the parent that don't sync.
+    public static let looseFilesID = "ows:info:loose-files"
+
+    /// The row names the files, so one replaced by a new name says something new: a row you
+    /// dismissed comes back for it, as a dismissed row does once its words change.
+    public static func looseFilesRow(names: [String], parent: String, at now: Date) -> OneWaySyncNotice {
+        let count = names.count
+        let shown = names.prefix(2).joined(separator: ", ") + (count > 2 ? " and \((count - 2).formatted()) more" : "")
+        return OneWaySyncNotice(
+            id: looseFilesID, kind: .information, scope: .wholeSync,
+            title: count == 1 ? "1 file directly in \(parent) isn’t synced" : "\(count.formatted()) files directly in \(parent) aren’t synced",
+            detail: shown + (count == 1 ? " is" : " are") + " outside every synced folder.",
+            buttons: [.showThem, .addLooseFiles], raisedAt: now)
+    }
+
+    /// Where the Dropbox-only files are, as their row says it.
+    static func dropboxOnlyWhere(_ paths: [String], parent: String) -> String {
+        let loose = paths.filter(OneWaySyncPath.isLoose).count
+        if loose == 0 { return "Inside synced folders" }
+        return loose == paths.count ? "Directly in \(parent)" : "In synced folders or directly in \(parent)"
+    }
+
+    /// The parent's name as rows say it: "Documents".
+    /// "Documents", or "iCloud Drive" for its root, as the setup sheet says it.
+    public static func parentName(_ record: OneWaySyncRecord) -> String {
+        let name = URL(fileURLWithPath: record.iCloudParent.path).lastPathComponent
+        return name == "com~apple~CloudDocs" ? "iCloud Drive" : name
+    }
+
+    static func fileRow(iCloudPath: String?, dropboxPath: String?, _ reason: OneWaySyncWaitReason, parentName: String = "Documents",
+                        at now: Date) -> OneWaySyncNotice {
         // A conflicted copy is its own row, by the copy's path: the synced file it was made from
         // can wait on something else at the same time.
         let isCopy: Bool
         if case .conflictedCopy = reason { isCopy = true } else { isCopy = false }
         let path = (isCopy ? dropboxPath ?? iCloudPath : iCloudPath ?? dropboxPath) ?? ""
         let name = OneWaySyncPath.name(isCopy ? iCloudPath ?? path : path)
-        let folder = OneWaySyncPath.top(path)
+        // A loose file's scope is `""`, and its rows name the parent.
+        let folder = OneWaySyncPath.scope(ofFile: path)
         let scope = OneWaySyncNotice.Scope.file(folder: folder, path: path)
-        let rest = "\(folder) · this file waits; the rest keeps syncing"
+        let place = folder.isEmpty ? "Directly in \(parentName)" : folder
+        let rest = "\(place) · this file waits; the rest keeps syncing"
         func row(_ title: String, _ detail: String, _ buttons: [OneWaySyncNoticeButton]) -> OneWaySyncNotice {
             OneWaySyncNotice(id: "ows:file:\(path)", kind: .needsYou, scope: scope, title: title, detail: detail,
                              buttons: buttons, raisedAt: now)
@@ -377,18 +431,18 @@ public enum OneWaySyncRows {
         case .conflictedCopy:
             return row("Dropbox made a conflicted copy of \(name)", rest, [.chooseAVersion])
         case .dropboxNewerOnFirstRun:
-            return row("\(name) is newer in Dropbox", "\(folder) · first run · this file waits", [.chooseAVersion])
+            return row("\(name) is newer in Dropbox", "\(place) · first run · this file waits", [.chooseAVersion])
         case .sameDateOnFirstRun, .futureDateOnFirstRun:
-            return row("\(name) differs, and which is newer is unclear", "\(folder) · first run · this file waits", [.chooseAVersion])
+            return row("\(name) differs, and which is newer is unclear", "\(place) · first run · this file waits", [.chooseAVersion])
         case .deletedOrMovedInDropbox:
             return row("\(name) was deleted, renamed or moved in Dropbox", rest, [.matchICloud, .stopSyncingThisFile])
         case .changedInDropboxAgainToday:
-            return row("\(name) was changed in Dropbox again today", "\(folder) · SyncCloud put it back once already; this file waits",
+            return row("\(name) was changed in Dropbox again today", "\(place) · SyncCloud put it back once already; this file waits",
                        [.matchICloud, .stopSyncingThisFile])
         case .changedOnBothSides:
             return row("\(name) was changed in iCloud and in Dropbox", rest, [.matchICloud, .stopSyncingThisFile])
         case .nameTakenByDropboxOnlyFile(let other), .nameTaken(let other):
-            return row("\(name)’s name is taken in Dropbox", "\(folder) · \(OneWaySyncPath.name(other)) is there with other contents · this file waits",
+            return row("\(name)’s name is taken in Dropbox", "\(place) · \(OneWaySyncPath.name(other)) is there with other contents · this file waits",
                        [.showBoth, .renameIClouds])
         default:
             return row("\(name) waits", rest, [.syncNow])

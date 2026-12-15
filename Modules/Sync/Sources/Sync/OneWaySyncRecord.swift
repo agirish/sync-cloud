@@ -21,8 +21,14 @@ public struct OneWaySyncRecord: Codable, Equatable, Sendable {
     /// (before Dropbox's own dates and uploads not yet reported) are read and carried forward; a
     /// record of any other version is never read as this one, so a build that doesn't know a field
     /// can't drop it by writing the record back.
-    public static let currentVersion = 3
-    static let readableVersions: Set<Int> = [1, 2, currentVersion]
+    ///
+    /// Version 4 adds `looseFiles`, and is written only while they sync: a build before it would
+    /// read their records as files moved out of the synced folders and remove Dropbox's copies.
+    /// Without them the record is written as version 3, which every build since reads.
+    public static let currentVersion = 4
+    static let readableVersions: Set<Int> = [1, 2, 3, currentVersion]
+    /// The version written for a record with no loose files.
+    static let versionWithoutLooseFiles = 3
 
     public var version: Int
     public var binding: OneWaySyncBinding
@@ -30,6 +36,10 @@ public struct OneWaySyncRecord: Codable, Equatable, Sendable {
     public var dropboxParent: OneWaySyncParentRecord
     /// The folders directly inside both parents that the user ticked.
     public var syncedFolders: [OneWaySyncFolderRecord]
+    /// The files directly in both parents, when the user ticked them: synced as if a folder of
+    /// their own, with a key for the removal limit and a first run of their own. Nil when they
+    /// don't sync, and then the lister never lists them.
+    public var looseFiles: OneWaySyncLooseFiles?
     /// Folders below the synced folders, followed by their own IDs so a renamed or moved folder
     /// becomes one move in Dropbox rather than a move per file.
     public var subfolders: [OneWaySyncFolderRecord]
@@ -53,6 +63,7 @@ public struct OneWaySyncRecord: Codable, Equatable, Sendable {
         iCloudParent: OneWaySyncParentRecord,
         dropboxParent: OneWaySyncParentRecord,
         syncedFolders: [OneWaySyncFolderRecord] = [],
+        looseFiles: OneWaySyncLooseFiles? = nil,
         subfolders: [OneWaySyncFolderRecord] = [],
         files: [OneWaySyncFileRecord] = [],
         removed: [OneWaySyncRemovedFile] = [],
@@ -65,6 +76,7 @@ public struct OneWaySyncRecord: Codable, Equatable, Sendable {
         self.iCloudParent = iCloudParent
         self.dropboxParent = dropboxParent
         self.syncedFolders = syncedFolders
+        self.looseFiles = looseFiles
         self.subfolders = subfolders
         self.files = files
         self.removed = removed
@@ -73,8 +85,8 @@ public struct OneWaySyncRecord: Codable, Equatable, Sendable {
         self.nextKey = nextKey
     }
 
-    /// Reads every field; `refused`, which version 1 didn't have, and `pendingUploads`, which
-    /// versions 1 and 2 didn't, read as none.
+    /// Reads every field; `refused`, which version 1 didn't have, `pendingUploads`, which
+    /// versions 1 and 2 didn't, and `looseFiles`, which only version 4 has, read as none.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decode(Int.self, forKey: .version)
@@ -82,12 +94,36 @@ public struct OneWaySyncRecord: Codable, Equatable, Sendable {
         iCloudParent = try container.decode(OneWaySyncParentRecord.self, forKey: .iCloudParent)
         dropboxParent = try container.decode(OneWaySyncParentRecord.self, forKey: .dropboxParent)
         syncedFolders = try container.decode([OneWaySyncFolderRecord].self, forKey: .syncedFolders)
+        looseFiles = try container.decodeIfPresent(OneWaySyncLooseFiles.self, forKey: .looseFiles)
         subfolders = try container.decode([OneWaySyncFolderRecord].self, forKey: .subfolders)
         files = try container.decode([OneWaySyncFileRecord].self, forKey: .files)
         removed = try container.decode([OneWaySyncRemovedFile].self, forKey: .removed)
         refused = try container.decodeIfPresent([OneWaySyncRefusedFile].self, forKey: .refused) ?? []
         pendingUploads = try container.decodeIfPresent([OneWaySyncPendingUpload].self, forKey: .pendingUploads) ?? []
         nextKey = try container.decode(UInt64.self, forKey: .nextKey)
+    }
+
+    /// Writes every field, with version 4 only while loose files sync, so a build before them
+    /// still reads a record without any.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(looseFiles == nil ? Self.versionWithoutLooseFiles : Self.currentVersion, forKey: .version)
+        try container.encode(binding, forKey: .binding)
+        try container.encode(iCloudParent, forKey: .iCloudParent)
+        try container.encode(dropboxParent, forKey: .dropboxParent)
+        try container.encode(syncedFolders, forKey: .syncedFolders)
+        try container.encodeIfPresent(looseFiles, forKey: .looseFiles)
+        try container.encode(subfolders, forKey: .subfolders)
+        try container.encode(files, forKey: .files)
+        try container.encode(removed, forKey: .removed)
+        try container.encode(refused, forKey: .refused)
+        try container.encode(pendingUploads, forKey: .pendingUploads)
+        try container.encode(nextKey, forKey: .nextKey)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case version, binding, iCloudParent, dropboxParent, syncedFolders, looseFiles, subfolders, files, removed, refused,
+             pendingUploads, nextKey
     }
 }
 
@@ -158,6 +194,19 @@ public struct OneWaySyncFolderID: Codable, Hashable, Sendable {
         if let providerItemID, !providerItemID.isEmpty { keys.append("p:" + providerItemID) }
         if let inode, inode != 0 { keys.append("i:\(inode)") }
         return keys
+    }
+}
+
+/// The files directly in both parents, synced as one more scope beside the synced folders.
+public struct OneWaySyncLooseFiles: Codable, Equatable, Sendable {
+    /// From the record's `nextKey`, like a synced folder's: what the removal limit counts by.
+    public var key: UInt64
+    /// False until their first run is applied. Ticked again after Stop Syncing, a first run again.
+    public var firstRunCompleted: Bool
+
+    public init(key: UInt64, firstRunCompleted: Bool) {
+        self.key = key
+        self.firstRunCompleted = firstRunCompleted
     }
 }
 
@@ -384,6 +433,14 @@ public extension OneWaySyncRecord {
         record.version = currentVersion
         if let reason = record.binding.mismatch(with: binding) { return .needsNewFirstRun(reason) }
         return .ready(record)
+    }
+
+    /// Whether a file at `path` on `side` is in the sync: below a synced folder, under its recorded
+    /// name, or directly in the parent while the loose files sync.
+    func covers(file path: String, on side: OneWaySyncSide) -> Bool {
+        if OneWaySyncPath.isLoose(path) { return looseFiles != nil }
+        let top = side.nameKey(OneWaySyncPath.top(path))
+        return syncedFolders.contains { side.nameKey($0.path(on: side)) == top }
     }
 
     /// The stored form. Keys are sorted so an unchanged record writes the same bytes.

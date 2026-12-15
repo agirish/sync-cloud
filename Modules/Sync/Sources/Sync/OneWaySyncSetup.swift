@@ -152,6 +152,37 @@ public enum OneWaySyncSetup {
         return record
     }
 
+    /// The record a first run starts from, with the loose files too when `looseFiles`: their own
+    /// first run still to do.
+    public static func record(
+        binding: OneWaySyncBinding, iCloudParent: OneWaySyncParentRecord, dropboxParent: OneWaySyncParentRecord,
+        folders: [String], looseFiles: Bool, iCloud: OneWaySyncSideListing, dropbox: OneWaySyncSideListing,
+        keeping old: OneWaySyncRecord? = nil
+    ) -> OneWaySyncRecord {
+        let made = record(binding: binding, iCloudParent: iCloudParent, dropboxParent: dropboxParent, folders: folders,
+                          iCloud: iCloud, dropbox: dropbox, keeping: old)
+        return looseFiles ? addingLooseFiles(to: made) : made
+    }
+
+    /// Adds the loose files to a running sync, for their own first run: *Choose Folders…* or
+    /// *Add to Sync…* ticking them. Unchanged when they sync already.
+    public static func addingLooseFiles(to record: OneWaySyncRecord) -> OneWaySyncRecord {
+        guard record.looseFiles == nil else { return record }
+        var record = record
+        record.looseFiles = OneWaySyncLooseFiles(key: record.nextKey, firstRunCompleted: false)
+        record.nextKey += 1
+        return record
+    }
+
+    /// *Stop Syncing* the loose files: their record goes, with every file recorded directly in the
+    /// parent. Dropbox's copies stay as they are; syncing them again is a first run.
+    public static func removingLooseFiles(from record: OneWaySyncRecord) -> OneWaySyncRecord {
+        var record = record
+        record.looseFiles = nil
+        dropFiles(in: &record) { OneWaySyncPath.isLoose($0) }
+        return record
+    }
+
     /// *Stop Syncing* a folder: its record goes, with every file and folder recorded below it.
     /// Dropbox's copy stays as it is; syncing it again is a first run.
     public static func removing(_ name: String, from record: OneWaySyncRecord) -> OneWaySyncRecord {
@@ -160,10 +191,20 @@ public enum OneWaySyncSetup {
         var record = record
         let dropped = record.syncedFolders.filter { key($0.iCloudPath) == target || key($0.dropboxPath) == target }
         let tops = Set(dropped.flatMap { [key($0.iCloudPath), key($0.dropboxPath)] })
-        func below(_ path: String) -> Bool { tops.contains(key(OneWaySyncPath.top(path))) }
+        func below(_ path: String) -> Bool { !OneWaySyncPath.isLoose(path) && tops.contains(key(OneWaySyncPath.top(path))) }
         record.syncedFolders.removeAll { tops.contains(key($0.iCloudPath)) }
         record.subfolders.removeAll { below($0.iCloudPath) || below($0.dropboxPath) }
-        record.files.removeAll { below($0.iCloudPath) || below($0.dropboxPath) }
+        dropFiles(in: &record, where: below)
         return record
+    }
+
+    /// Drops every file record with a path `inScope` on either side, with what else the record
+    /// keeps of them: refused copies, and uploads not yet reported, which would otherwise outlive
+    /// them (a *Dropbox full* stop held for a file no longer synced).
+    private static func dropFiles(in record: inout OneWaySyncRecord, where inScope: (String) -> Bool) {
+        let dropped = Set(record.files.filter { inScope($0.iCloudPath) || inScope($0.dropboxPath) }.map(\.key))
+        record.files.removeAll { dropped.contains($0.key) }
+        record.pendingUploads.removeAll { dropped.contains($0.record) || inScope($0.dropboxPath) }
+        record.refused.removeAll { inScope($0.iCloudPath) || inScope($0.dropboxPath) }
     }
 }

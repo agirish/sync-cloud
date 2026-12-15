@@ -34,12 +34,17 @@ public struct OneWaySyncSideListing: Equatable, Sendable {
     /// Files a swap of names parked under a temporary name and never put back (the app quit
     /// mid-swap), relative to the parent: what the next pass puts back first.
     public var parked: [String]
+    /// The files directly in the parent, by name, while they aren't listed (the loose files don't
+    /// sync): the ones that would sync if they did, for setup's count and *not synced* row.
+    public var looseFilesNotSynced: [String]
 
-    public init(listing: OneWaySyncListing, skipped: [OneWaySyncSkippedItem] = [], sharedFolders: [String] = [], parked: [String] = []) {
+    public init(listing: OneWaySyncListing, skipped: [OneWaySyncSkippedItem] = [], sharedFolders: [String] = [], parked: [String] = [],
+                looseFilesNotSynced: [String] = []) {
         self.listing = listing
         self.skipped = skipped
         self.sharedFolders = sharedFolders
         self.parked = parked
+        self.looseFilesNotSynced = looseFilesNotSynced
     }
 }
 
@@ -90,60 +95,118 @@ public struct OneWaySyncLister: Sendable {
     /// Packages whose app writes inside them while it runs: a copy would be torn.
     public static let liveLibraryExtensions: Set<String> = ["photoslibrary", "musiclibrary", "tvlibrary", "aplibrary", "photolibrary"]
 
-    /// Whether a name is one the sync never lists: ignored, temporary, or one of SyncCloud's own.
+    /// Whether a name is one the sync never lists: ignored, temporary, or one of SyncCloud's own
+    /// (the marker, and the conflicted copies Dropbox makes of it).
     public static func isNeverListed(_ name: String) -> Bool {
         ignoredNames.contains(name) || name.hasPrefix(OneWaySyncPlanner.temporaryNamePrefix)
             || name.hasPrefix("~$") || name.hasPrefix(".~lock.") || name == OneWaySyncMarkerFile.fileName
+            || !OneWaySyncMarkerFile.conflictedCopies(in: [name]).isEmpty
     }
 
     /// Lists the parent: each folder directly in it, and the contents of `syncedFolders` (names as
     /// they are on this side). `alsoInside` names folders outside the sync whose contents are
     /// listed as excluded, so a file moved there reads as moved out rather than deleted.
-    public func list(syncedFolders: Set<String>, alsoInside: Set<String> = []) -> OneWaySyncSideListing {
+    /// `looseFiles` lists the files directly in the parent too, as the folders' contents are
+    /// listed; a file there that can't be read leaves `""` not fully listed.
+    public func list(syncedFolders: Set<String>, alsoInside: Set<String> = [], looseFiles: Bool = false) -> OneWaySyncSideListing {
+        var listed = Listed()
+        let syncedKeys = Set(syncedFolders.map(side.nameKey))
+        let alsoKeys = Set(alsoInside.map(side.nameKey))
+
+        // The parent unreadable: every synced folder reads as gone, which holds it; the loose
+        // files are held as not fully listed, never read as deleted.
+        let names = names(in: parent.path)
+        if names == nil, looseFiles { listed.incomplete.insert(Self.looseFilesName) }
+        for name in names ?? [] {
+            // Always: a swap parked here before the loose files stopped syncing is still put back.
+            if OneWaySyncPlanner.parkedOriginal(name) != nil { listed.parked.append(name) }
+            guard !Self.isNeverListed(name) else { continue }
+            let url = parent.appendingPathComponent(name)
+            var info = stat()
+            guard lstat(url.path, &info) == 0 else {
+                if looseFiles { listed.incomplete.insert(Self.looseFilesName) }
+                continue
+            }
+            guard info.st_mode & S_IFMT == S_IFDIR, !OneWaySyncDisk.isPackage(url) else {
+                if looseFiles {
+                    if side == .dropbox, info.st_mode & S_IFMT == S_IFDIR, isDataless(url, info.st_flags) {
+                        // An online-only package of Dropbox's own beside the loose files: listed as a
+                        // file not on this Mac, which is left alone unless the sync has it
+                        // (`OneWaySyncLook.dropboxNotHere`), rather than holding every loose file.
+                        listed.items.append(fileItem(name, url: url, size: Int64(info.st_size),
+                                                     modifiedNanoseconds: OneWaySyncDisk.nanoseconds(info.st_mtimespec),
+                                                     changedNanoseconds: OneWaySyncDisk.nanoseconds(info.st_ctimespec),
+                                                     flags: info.st_flags | MaterializationStatus.datalessFlag, excluded: false))
+                    } else if !list(name, url: url, info: info, excluded: false, into: &listed) {
+                        listed.incomplete.insert(Self.looseFilesName)
+                    }
+                } else if side == .iCloud {
+                    // Read as if they synced, to name the ones that would (the row about them
+                    // counts iCloud's), and listed as outside the sync, as an unsynced folder's
+                    // files are: a synced file moved here reads as moved out, not deleted, and
+                    // one moved from here into a synced folder as moved in.
+                    var would = Listed()
+                    if info.st_mode & S_IFMT == S_IFDIR {
+                        // A package: named and its ID kept, without reading inside it every pass
+                        // (its size, a symlink in it) only to say it would sync.
+                        if !Self.liveLibraryExtensions.contains((name as NSString).pathExtension.lowercased()) {
+                            would.items.append(fileItem(name, url: url, size: Int64(info.st_size),
+                                                        modifiedNanoseconds: OneWaySyncDisk.nanoseconds(info.st_mtimespec),
+                                                        changedNanoseconds: OneWaySyncDisk.nanoseconds(info.st_ctimespec),
+                                                        flags: info.st_flags, excluded: false))
+                        }
+                    } else {
+                        _ = list(name, url: url, info: info, excluded: false, into: &would)
+                    }
+                    if !would.items.isEmpty || !would.offloaded.isEmpty { listed.notSynced.append(name) }
+                    listed.items += would.items.map { item in
+                        var item = item
+                        item.isExcluded = true
+                        return item
+                    }
+                }
+                continue
+            }
+            let isSharedFolder = isShared(url)
+            if isSharedFolder { listed.shared.append(name) }
+            let managed = side == .dropbox && Self.dropboxManagedNames.contains(name)
+            listed.items.append(folderItem(name, info: info, excluded: isSharedFolder || managed))
+            let key = side.nameKey(name)
+            guard !managed else { continue }
+            if isDataless(url, info.st_flags) {
+                if syncedKeys.contains(key) { listed.incomplete.insert(name) }
+            } else if syncedKeys.contains(key) {
+                if !walk(name, excluded: isSharedFolder, into: &listed) { listed.incomplete.insert(name) }
+            } else if alsoKeys.contains(key) {
+                var ignored = Listed()
+                _ = walk(name, excluded: true, into: &ignored)
+                listed.items += ignored.items
+            }
+        }
+        return OneWaySyncSideListing(
+            listing: OneWaySyncListing(items: listed.items, incompleteFolders: listed.incomplete, offloadedPackages: listed.offloaded),
+            skipped: listed.skipped, sharedFolders: listed.shared.sorted(), parked: side == .dropbox ? listed.parked.sorted() : [],
+            looseFilesNotSynced: listed.notSynced.sorted { $0.localizedStandardCompare($1) == .orderedAscending })
+    }
+
+    /// How `notFullyListed` and `incompleteFolders` name the files directly in the parent.
+    public static let looseFilesName = ""
+
+    /// What a listing gathers as it goes.
+    private struct Listed {
         var items: [OneWaySyncItem] = []
         var skipped: [OneWaySyncSkippedItem] = []
         var shared: [String] = []
         var parked: [String] = []
         var offloaded: [OneWaySyncOffloadedPackage] = []
         var incomplete = Set<String>()
-        let syncedKeys = Set(syncedFolders.map(side.nameKey))
-        let alsoKeys = Set(alsoInside.map(side.nameKey))
-
-        for name in names(in: parent.path) {
-            guard !Self.isNeverListed(name) else { continue }
-            let url = parent.appendingPathComponent(name)
-            var info = stat()
-            guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR, !OneWaySyncDisk.isPackage(url) else { continue }
-            let isSharedFolder = isShared(url)
-            if isSharedFolder { shared.append(name) }
-            let managed = side == .dropbox && Self.dropboxManagedNames.contains(name)
-            items.append(folderItem(name, info: info, excluded: isSharedFolder || managed))
-            let key = side.nameKey(name)
-            guard !managed else { continue }
-            if isDataless(url, info.st_flags) {
-                if syncedKeys.contains(key) { incomplete.insert(name) }
-            } else if syncedKeys.contains(key) {
-                if !walk(name, excluded: isSharedFolder, into: &items, skipped: &skipped, parked: &parked, offloaded: &offloaded) {
-                    incomplete.insert(name)
-                }
-            } else if alsoKeys.contains(key) {
-                var ignored: [OneWaySyncSkippedItem] = []
-                var ignoredParked: [String] = []
-                var ignoredOffloaded: [OneWaySyncOffloadedPackage] = []
-                _ = walk(name, excluded: true, into: &items, skipped: &ignored, parked: &ignoredParked, offloaded: &ignoredOffloaded)
-            }
-        }
-        return OneWaySyncSideListing(
-            listing: OneWaySyncListing(items: items, incompleteFolders: incomplete, offloadedPackages: offloaded), skipped: skipped,
-            sharedFolders: shared.sorted(), parked: side == .dropbox ? parked.sorted() : [])
+        var notSynced: [String] = []
     }
 
-    /// Lists `relative`'s contents into `items`, and iCloud's offloaded packages into `offloaded`.
-    /// False when the folder couldn't be read whole: a read failed, a folder below is still
-    /// cloud-only, Dropbox holds an offloaded package, or the pass was cancelled.
-    private func walk(_ relative: String, excluded: Bool, into items: inout [OneWaySyncItem],
-                      skipped: inout [OneWaySyncSkippedItem], parked: inout [String],
-                      offloaded: inout [OneWaySyncOffloadedPackage]) -> Bool {
+    /// Lists `relative`'s contents into `listed`. False when the folder couldn't be read whole: a
+    /// read failed, a folder below is still cloud-only, Dropbox holds an offloaded package, or the
+    /// pass was cancelled.
+    private func walk(_ relative: String, excluded: Bool, into listed: inout Listed) -> Bool {
         var complete = true
         var pending = [(relative, excluded)]
         while let (folder, folderExcluded) = pending.popLast() {
@@ -154,7 +217,7 @@ public struct OneWaySyncLister: Sendable {
                 continue
             }
             for name in children.sorted() {
-                if OneWaySyncPlanner.parkedOriginal(name) != nil { parked.append(folder + "/" + name) }
+                if OneWaySyncPlanner.parkedOriginal(name) != nil { listed.parked.append(folder + "/" + name) }
                 guard !Self.isNeverListed(name) else { continue }
                 let path = folder + "/" + name
                 let url = folderURL.appendingPathComponent(name)
@@ -164,68 +227,80 @@ public struct OneWaySyncLister: Sendable {
                     continue
                 }
                 if Self.refusedByDropbox.contains(name) {
-                    if !folderExcluded { skipped.append(OneWaySyncSkippedItem(path: path, reason: OneWaySyncSkippedItem.dropboxWontTakeIt)) }
+                    if !folderExcluded { listed.skipped.append(OneWaySyncSkippedItem(path: path, reason: OneWaySyncSkippedItem.dropboxWontTakeIt)) }
                     continue
                 }
-                switch info.st_mode & S_IFMT {
-                case S_IFLNK:
-                    if !folderExcluded { skipped.append(OneWaySyncSkippedItem(path: path, reason: "a symlink")) }
-                case S_IFDIR where OneWaySyncDisk.isPackage(url) && isDataless(url, info.st_flags):
-                    // An offloaded package: its size can't be read without reading inside it. In
-                    // iCloud it waits alone; Dropbox keeps every file on this Mac, so one there
-                    // leaves the folder not fully listed.
-                    guard !folderExcluded else { continue }
-                    if side == .iCloud {
-                        let id = (try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.documentIdentifierKey]))?
-                            .documentIdentifier.flatMap { $0 > 0 ? UInt64($0) : nil }
-                        offloaded.append(OneWaySyncOffloadedPackage(path: path, documentID: id))
-                    } else {
-                        complete = false
-                    }
-                case S_IFDIR where OneWaySyncDisk.isPackage(url):
-                    if Self.liveLibraryExtensions.contains((name as NSString).pathExtension.lowercased()) {
-                        if !folderExcluded { skipped.append(OneWaySyncSkippedItem(path: path, reason: "a live library")) }
-                        continue
-                    }
-                    // Its copy would always be refused, pass after pass. Dropbox's item of its name
-                    // is set aside too (`OneWaySyncRun.look`), so nothing is written for it.
-                    if side == .iCloud, !folderExcluded, OneWaySyncDisk.firstSymlink(inside: url.path) != nil {
-                        skipped.append(OneWaySyncSkippedItem(path: path, reason: OneWaySyncSkippedItem.holdsSymlink))
-                        continue
-                    }
-                    guard let state = try? OneWaySyncDisk.state(at: url.path) else {
-                        complete = false
-                        continue
-                    }
-                    items.append(fileItem(path, url: url, size: state.size, modifiedNanoseconds: state.modified,
-                                          changedNanoseconds: state.changed, flags: info.st_flags, excluded: folderExcluded))
-                case S_IFDIR:
+                if info.st_mode & S_IFMT == S_IFDIR, !OneWaySyncDisk.isPackage(url) {
                     // A folder iCloud hasn't listed here yet: reading it would download its listing,
                     // and until then what it holds is unknown.
                     // Never read, even outside the sync.
                     if isDataless(url, info.st_flags) {
                         if !folderExcluded { complete = false }
-                        items.append(folderItem(path, info: info, excluded: folderExcluded))
+                        listed.items.append(folderItem(path, info: info, excluded: folderExcluded))
                         continue
                     }
                     let sharedHere = folderExcluded || isShared(url)
-                    items.append(folderItem(path, info: info, excluded: sharedHere))
+                    listed.items.append(folderItem(path, info: info, excluded: sharedHere))
                     pending.append((path, sharedHere))
-                case S_IFREG:
-                    items.append(fileItem(path, url: url, size: Int64(info.st_size),
-                                          modifiedNanoseconds: OneWaySyncDisk.nanoseconds(info.st_mtimespec),
-                                          changedNanoseconds: OneWaySyncDisk.nanoseconds(info.st_ctimespec),
-                                          flags: info.st_flags, excluded: folderExcluded))
-                default:
-                    continue
+                } else if !list(path, url: url, info: info, excluded: folderExcluded, into: &listed) {
+                    complete = false
                 }
             }
         }
         return complete
     }
 
-    private func names(in path: String) -> [String] {
-        ((try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []).sorted()
+    /// Lists one item that isn't a folder: a file, a package, or a symlink or a name Dropbox
+    /// won't take, listed as skipped. False when it couldn't be read whole.
+    private func list(_ path: String, url: URL, info: stat, excluded: Bool, into listed: inout Listed) -> Bool {
+        let name = OneWaySyncPath.name(path)
+        if Self.refusedByDropbox.contains(name) {
+            if !excluded { listed.skipped.append(OneWaySyncSkippedItem(path: path, reason: OneWaySyncSkippedItem.dropboxWontTakeIt)) }
+            return true
+        }
+        switch info.st_mode & S_IFMT {
+        case S_IFLNK:
+            if !excluded { listed.skipped.append(OneWaySyncSkippedItem(path: path, reason: "a symlink")) }
+        case S_IFDIR where isDataless(url, info.st_flags):
+            // An offloaded package: its size can't be read without reading inside it. In
+            // iCloud it waits alone; Dropbox keeps every file on this Mac, so one there
+            // leaves the folder not fully listed.
+            guard !excluded else { return true }
+            if side == .iCloud {
+                let id = (try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.documentIdentifierKey]))?
+                    .documentIdentifier.flatMap { $0 > 0 ? UInt64($0) : nil }
+                listed.offloaded.append(OneWaySyncOffloadedPackage(path: path, documentID: id))
+            } else {
+                return false
+            }
+        case S_IFDIR:
+            if Self.liveLibraryExtensions.contains((name as NSString).pathExtension.lowercased()) {
+                if !excluded { listed.skipped.append(OneWaySyncSkippedItem(path: path, reason: "a live library")) }
+                return true
+            }
+            // Its copy would always be refused, pass after pass. Dropbox's item of its name
+            // is set aside too (`OneWaySyncRun.look`), so nothing is written for it.
+            if side == .iCloud, !excluded, OneWaySyncDisk.firstSymlink(inside: url.path) != nil {
+                listed.skipped.append(OneWaySyncSkippedItem(path: path, reason: OneWaySyncSkippedItem.holdsSymlink))
+                return true
+            }
+            guard let state = try? OneWaySyncDisk.state(at: url.path) else { return false }
+            listed.items.append(fileItem(path, url: url, size: state.size, modifiedNanoseconds: state.modified,
+                                         changedNanoseconds: state.changed, flags: info.st_flags, excluded: excluded))
+        case S_IFREG:
+            listed.items.append(fileItem(path, url: url, size: Int64(info.st_size),
+                                         modifiedNanoseconds: OneWaySyncDisk.nanoseconds(info.st_mtimespec),
+                                         changedNanoseconds: OneWaySyncDisk.nanoseconds(info.st_ctimespec),
+                                         flags: info.st_flags, excluded: excluded))
+        default:
+            break
+        }
+        return true
+    }
+
+    /// Nil when the folder can't be read.
+    private func names(in path: String) -> [String]? {
+        (try? FileManager.default.contentsOfDirectory(atPath: path))?.sorted()
     }
 
     private func folderItem(_ path: String, info: stat, excluded: Bool) -> OneWaySyncItem {

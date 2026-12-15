@@ -136,9 +136,9 @@ final class OneWayScratch {
         let store = OneWayScratch().store
         try store.startFirstRun(OneWaySyncRecordTests.record, state: Self.state)
         var json = try JSONSerialization.jsonObject(with: Data(contentsOf: store.recordURL)) as! [String: Any]
-        json["version"] = 4
+        json["version"] = 5
         try JSONSerialization.data(withJSONObject: json).write(to: store.recordURL)
-        #expect(store.loadRecord(on: OneWayWorld.binding) == .needsNewFirstRun(.unsupportedVersion(4)))
+        #expect(store.loadRecord(on: OneWayWorld.binding) == .needsNewFirstRun(.unsupportedVersion(5)))
 
         json["version"] = 3
         json["firstRun"] = nil

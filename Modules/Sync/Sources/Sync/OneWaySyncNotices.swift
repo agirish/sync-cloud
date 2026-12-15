@@ -59,6 +59,41 @@ public struct OneWaySyncNotice: Codable, Equatable, Sendable, Identifiable {
 
     /// What a dismissal is matched against: a row saying something else is a new state.
     var says: String { title + "\n" + (detail ?? "") }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, scope, title, detail, buttons, raisedAt, notifiesOnce, notifiedAt
+    }
+
+    /// Buttons a build may not know, by their titles, are dropped rather than making the whole
+    /// board unreadable.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        kind = try container.decode(Kind.self, forKey: .kind)
+        scope = try container.decode(Scope.self, forKey: .scope)
+        title = try container.decode(String.self, forKey: .title)
+        detail = try container.decodeIfPresent(String.self, forKey: .detail)
+        buttons = try container.decode([String].self, forKey: .buttons).compactMap(OneWaySyncNoticeButton.init(rawValue:))
+        if id == OneWaySyncRows.looseFilesID, !buttons.contains(.addLooseFiles) { buttons.append(.addLooseFiles) }
+        raisedAt = try container.decode(Int64.self, forKey: .raisedAt)
+        notifiesOnce = try container.decode(Bool.self, forKey: .notifiesOnce)
+        notifiedAt = try container.decodeIfPresent(Int64.self, forKey: .notifiedAt)
+    }
+
+    /// *Add to Sync…* isn't saved: a build from before it fails to read a button it doesn't know,
+    /// and with it the whole board. The loose files' row gets it back as it is read.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(kind, forKey: .kind)
+        try container.encode(scope, forKey: .scope)
+        try container.encode(title, forKey: .title)
+        try container.encodeIfPresent(detail, forKey: .detail)
+        try container.encode(buttons.filter { $0 != .addLooseFiles }, forKey: .buttons)
+        try container.encode(raisedAt, forKey: .raisedAt)
+        try container.encode(notifiesOnce, forKey: .notifiesOnce)
+        try container.encodeIfPresent(notifiedAt, forKey: .notifiedAt)
+    }
 }
 
 /// The buttons the design's rows carry, by their titles.
@@ -86,6 +121,8 @@ public enum OneWaySyncNoticeButton: String, Codable, CaseIterable, Sendable {
     case syncNow = "Sync Now"
     case createInDropboxAndSync = "Create in Dropbox & Sync"
     case reviewDropboxOnly = "Review Them…"
+    /// The loose files' row: opens Choose Folders with them ticked.
+    case addLooseFiles = "Add to Sync…"
 
     public var title: String { rawValue }
 
@@ -240,8 +277,13 @@ public struct OneWaySyncNoticeBoard: Codable, Equatable, Sendable, OneWaySyncEmp
             if case .file(let folder, _) = notice.scope,
                let files = filesByFolder[folder], files.count > Self.fileRowsBeforeGrouping {
                 guard grouped.insert(folder).inserted else { continue }
+                // The loose files' scope is `""`: their rows' details start with where they are,
+                // "Directly in Documents · this file waits…", which the group says the same way.
+                let place = folder.isEmpty
+                    ? files.first?.detail?.components(separatedBy: " · ").first ?? "Directly in the parent" : folder
+                let title = "\(place): \(files.count) files wait for you"
                 shown.append(OneWaySyncNoticeRow(
-                    id: "group:" + folder, title: "\(folder): \(files.count) files wait for you",
+                    id: "group:" + folder, title: title,
                     detail: "Everything else keeps syncing.", buttons: [.review],
                     members: files, raisedAt: files.map(\.raisedAt).max() ?? notice.raisedAt))
             } else {

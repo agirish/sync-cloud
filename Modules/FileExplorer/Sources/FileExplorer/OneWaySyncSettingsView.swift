@@ -41,7 +41,7 @@ public struct OneWaySyncSettingsView: View {
                 }
             } else {
                 HStack {
-                    Text("Copies chosen folders from iCloud Drive to Dropbox, one way: iCloud wins, and nothing in Dropbox is deleted outright.")
+                    Text("Copies chosen folders, and the files directly beside them if you like, from iCloud Drive to Dropbox, one way: iCloud wins, and nothing in Dropbox is deleted outright.")
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer()

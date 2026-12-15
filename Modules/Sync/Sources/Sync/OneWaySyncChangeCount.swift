@@ -23,6 +23,8 @@ public struct OneWaySyncChangeScope: Sendable {
     /// The synced folders, each side's own name.
     public let iCloudFolders: [String]
     public let dropboxFolders: [String]
+    /// The files directly in the parents sync too.
+    public let looseFiles: Bool
     var files: [OneWaySyncSide: [String: Recorded]] = [.iCloud: [:], .dropbox: [:]]
     var folders: [OneWaySyncSide: Set<String>] = [.iCloud: [], .dropbox: []]
     var excluded: [OneWaySyncSide: Set<String>] = [.iCloud: [], .dropbox: []]
@@ -35,6 +37,7 @@ public struct OneWaySyncChangeScope: Sendable {
         self.dropboxParent = dropboxParent
         iCloudFolders = record.syncedFolders.map(\.iCloudPath)
         dropboxFolders = record.syncedFolders.map(\.dropboxPath)
+        looseFiles = record.looseFiles != nil
         let i = OneWaySyncSide.iCloud.nameKey, d = OneWaySyncSide.dropbox.nameKey
         for folder in record.syncedFolders + record.subfolders {
             folders[.iCloud]?.insert(i(folder.iCloudPath))
@@ -54,9 +57,11 @@ public struct OneWaySyncChangeScope: Sendable {
         }
     }
 
-    /// The roots to watch: every synced folder on both sides.
+    /// The roots to watch: every synced folder on both sides, or, while the loose files sync, the
+    /// two parents, which hold them all.
     public var roots: [String] {
-        iCloudFolders.map { iCloudParent + "/" + $0 } + dropboxFolders.map { dropboxParent + "/" + $0 }
+        if looseFiles { return [iCloudParent, dropboxParent] }
+        return iCloudFolders.map { iCloudParent + "/" + $0 } + dropboxFolders.map { dropboxParent + "/" + $0 }
     }
 
     func parent(_ side: OneWaySyncSide) -> String { side == .iCloud ? iCloudParent : dropboxParent }
@@ -65,8 +70,12 @@ public struct OneWaySyncChangeScope: Sendable {
     /// synced folder, and not a file you stopped syncing.
     func canCount(_ tagged: String) -> Bool {
         let (side, path) = Self.untag(tagged)
-        let names = side == .iCloud ? iCloudFolders : dropboxFolders
-        return names.contains { OneWaySyncDisk.isWithin(path, $0) } && excluded[side]?.contains(side.nameKey(path)) != true
+        return (isInSyncedFolder(path, side: side) || looseFiles && OneWaySyncPath.isLoose(path))
+            && excluded[side]?.contains(side.nameKey(path)) != true
+    }
+
+    func isInSyncedFolder(_ path: String, side: OneWaySyncSide) -> Bool {
+        (side == .iCloud ? iCloudFolders : dropboxFolders).contains { OneWaySyncDisk.isWithin(path, $0) }
     }
 
     static func tag(_ side: OneWaySyncSide, _ path: String) -> String { (side == .iCloud ? "i:" : "d:") + path }
@@ -80,6 +89,15 @@ public struct OneWaySyncChangeScope: Sendable {
             let parent = self.parent(side)
             for name in names where OneWaySyncDisk.isWithin(path, parent + "/" + name) {
                 return (side, String(path.dropFirst(parent.count + 1)))
+            }
+            // Directly in the parent: one of the loose files, or a folder beside them; or inside a
+            // loose package, which `Judge.item` makes the package.
+            if looseFiles, path.hasPrefix(parent + "/") {
+                let relative = String(path.dropFirst(parent.count + 1))
+                let top = OneWaySyncPath.top(relative)
+                if !top.isEmpty, top == relative || OneWaySyncChangeCount.isPackage(top, at: parent + "/" + top) {
+                    return (side, relative)
+                }
             }
         }
         return nil
@@ -187,7 +205,18 @@ public final class OneWaySyncChangeCount: @unchecked Sendable {
         self.scope = scope
         guard let scope else { return }
         let before = saved
-        saved.items.removeAll { !$0.paths.contains(where: scope.canCount) }
+        var judge = Judge(scope: scope)
+        saved.items.removeAll { item in
+            !item.paths.contains { tagged in
+                guard scope.canCount(tagged) else { return false }
+                // A path directly in the parent outside every synced folder counts only as one of
+                // the loose files: a folder counted while it synced (renamed, say) stops once it
+                // doesn't, as it would sitting beside the loose files.
+                let (side, path) = OneWaySyncChangeScope.untag(tagged)
+                guard OneWaySyncPath.isLoose(path), !scope.isInSyncedFolder(path, side: side) else { return true }
+                return judge.differs(tagged: tagged) != false
+            }
+        }
         settle(since: before)
     }
 
@@ -227,8 +256,14 @@ public final class OneWaySyncChangeCount: @unchecked Sendable {
         let before = saved
         releaseHolds(now: now)
         for rescan in batch.rescans where rescan.id > saved.after {
-            // At or under a synced folder, or above one (a moved parent).
-            guard scope.place(rescan.path) != nil || scope.roots.contains(where: { OneWaySyncDisk.isWithin($0, rescan.path) }) else { continue }
+            // At or under a synced folder, or above one (a moved parent); while the loose files
+            // sync, the parent itself or a package in it. Not a folder beside the loose files:
+            // nothing synced is in it.
+            let placed = scope.place(rescan.path).map { side, path in
+                scope.isInSyncedFolder(path, side: side) || OneWaySyncPath.depth(path) > 1
+                    || OneWaySyncChangeCount.isPackage(path, at: scope.parent(side) + "/" + path)
+            }
+            guard placed == true || scope.roots.contains(where: { OneWaySyncDisk.isWithin($0, rescan.path) }) else { continue }
             saved.unknownSince = max(saved.unknownSince ?? 0, rescan.id)
         }
         var judge = Judge(scope: scope)
@@ -340,7 +375,8 @@ public final class OneWaySyncChangeCount: @unchecked Sendable {
         let later = leftForLater.map(OneWaySyncSide.dropbox.nameKey)
         func isLeft(_ tagged: String) -> Bool {
             let path = OneWaySyncSide.dropbox.nameKey(OneWaySyncChangeScope.untag(tagged).1)
-            return later.contains { OneWaySyncDisk.isWithin(path, $0) }
+            // `""` is the loose files, not fully listed.
+            return later.contains { $0.isEmpty ? OneWaySyncPath.isLoose(path) : OneWaySyncDisk.isWithin(path, $0) }
         }
         if !stopped {
             saved.after = max(saved.after, startedAt)
@@ -395,8 +431,9 @@ public final class OneWaySyncChangeCount: @unchecked Sendable {
             for (index, name) in names.enumerated() {
                 if OneWaySyncLister.isNeverListed(name) || OneWaySyncLister.refusedByDropbox.contains(name) { return nil }
                 if OneWaySyncLister.liveLibraryExtensions.contains((name as NSString).pathExtension.lowercased()) { return nil }
-                // The synced folder itself is never a package.
-                guard index > 0 else { continue }
+                // The synced folder itself is never a package; a loose file directly in the parent
+                // may be one.
+                guard index > 0 || scope.looseFiles else { continue }
                 let prefix = names[...index].joined(separator: "/")
                 let tagged = OneWaySyncChangeScope.tag(side, prefix)
                 let isPackage: Bool
@@ -453,6 +490,10 @@ public final class OneWaySyncChangeCount: @unchecked Sendable {
                 if offloaded { return nil }
                 guard let state = try? OneWaySyncDisk.state(at: full) else { return true }
                 return state.size != recorded.size || state.modifiedSecond != recorded.modified
+            case S_IFDIR where OneWaySyncPath.isLoose(path) && !scope.isInSyncedFolder(path, side: side):
+                // A folder beside the loose files that isn't synced: no change, unless it took a
+                // recorded file's name.
+                return recorded != nil
             case S_IFDIR:
                 return scope.folders[side]?.contains(key) != true
             case S_IFLNK:

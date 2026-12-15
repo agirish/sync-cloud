@@ -28,18 +28,29 @@ public struct OneWaySyncArrivals: Equatable, Sendable {
     public init() {}
 
     /// Notes a watcher batch delivered at `now`. `syncedFolders` are the Dropbox synced folders,
-    /// spelled as the watcher's root is. A rescan means changes may have been missed anywhere
-    /// below it, which counts as an arrival no file can be set aside for.
-    public mutating func note(_ batch: FolderWatchBatch, syncedFolders: [String], at now: Date) {
-        func inside(_ path: String) -> Bool {
-            !OneWaySyncPath.name(path).hasPrefix(OneWaySyncPlanner.temporaryNamePrefix)
-                && syncedFolders.contains { OneWaySyncDisk.isWithin(path, $0) }
+    /// spelled as the watcher's root is; `looseFilesIn`, the Dropbox parent while the files
+    /// directly in it sync. A rescan means changes may have been missed anywhere below it, which
+    /// counts as an arrival no file can be set aside for.
+    public mutating func note(_ batch: FolderWatchBatch, syncedFolders: [String], looseFilesIn parent: String? = nil, at now: Date) {
+        func inside(_ event: FolderWatchEvent) -> Bool {
+            let path = event.path
+            guard !OneWaySyncPath.name(path).hasPrefix(OneWaySyncPlanner.temporaryNamePrefix) else { return false }
+            if syncedFolders.contains(where: { OneWaySyncDisk.isWithin(path, $0) }) { return true }
+            guard let parent, path.hasPrefix(parent + "/") else { return false }
+            // Directly in the parent: a file, or anything inside a package there, as the lister
+            // takes a package for one file. Not an unsynced folder, nor anything in one.
+            let relative = String(path.dropFirst(parent.count + 1))
+            let top = OneWaySyncPath.top(relative)
+            guard !OneWaySyncLister.isNeverListed(top) else { return false }
+            if top == relative, !event.change.contains(.isDirectory) { return true }
+            return OneWaySyncChangeCount.isPackage(top, at: parent + "/" + top)
         }
         // Not attribute-only changes: an opened stamp, quarantine, a tag, Dropbox marking an
         // upload. They change nothing a write could land on stale.
-        let changed = Set(batch.events.filter { !$0.isOwn && !$0.change.isOnlyExtendedAttributes && inside($0.path) }.map(\.path))
+        let changed = Set(batch.events.filter { !$0.isOwn && !$0.change.isOnlyExtendedAttributes && inside($0) }.map(\.path))
         let rescanned = batch.rescans.contains { rescan in
             syncedFolders.contains { OneWaySyncDisk.isWithin(rescan.path, $0) || OneWaySyncDisk.isWithin($0, rescan.path) }
+                || parent.map { OneWaySyncDisk.isWithin($0, rescan.path) } == true
         }
         guard !changed.isEmpty || rescanned else { return }
         forgetQuietPaths(at: now)

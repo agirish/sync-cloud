@@ -16,12 +16,19 @@ public struct OneWaySyncLook: Sendable {
     public var dropbox: OneWaySyncSideListing
     /// Offloaded iCloud files whose contents a decision still needs: compared only once downloaded.
     public var contentsLeftUnread: [String]
-    /// Dropbox files in the synced folders that aren't on this Mac. Dropbox keeps every file here
+    /// Dropbox files in the sync that aren't on this Mac. Dropbox keeps every file here
     /// (measured), so one that isn't stops the whole sync as unsupported.
+    ///
+    /// Directly in the parent Dropbox keeps files of its own beside the loose files: only one the
+    /// sync has recorded, or would write over (an iCloud file of its name), stops it.
     public var dropboxNotHere: [String] {
-        let synced = Set(pass.record.syncedFolders.map { OneWaySyncSide.dropbox.nameKey($0.dropboxPath) })
-        return pass.dropbox.items.filter {
-            $0.kind == .file && !$0.isDownloaded && !$0.isExcluded && synced.contains(OneWaySyncSide.dropbox.nameKey(OneWaySyncPath.top($0.path)))
+        let key = OneWaySyncSide.dropbox.nameKey
+        lazy var claimed: Set<String> = Set(
+            pass.record.files.map(\.dropboxPath).filter(OneWaySyncPath.isLoose).map(key)
+                + pass.iCloud.items.filter { $0.kind == .file && OneWaySyncPath.isLoose($0.path) }.map { key($0.path) })
+        return pass.dropbox.items.filter { item in
+            guard item.kind == .file, !item.isDownloaded, !item.isExcluded, pass.record.covers(file: item.path, on: .dropbox) else { return false }
+            return !OneWaySyncPath.isLoose(item.path) || claimed.contains(key(item.path))
         }.map(\.path)
     }
 
@@ -109,9 +116,8 @@ public struct OneWaySyncSummary: Equatable, Sendable {
         for path in look.contentsLeftUnread { downloadBytes += iCloud[OneWaySyncSide.iCloud.nameKey(path)]?.size ?? 0 }
         waitsForYou = look.plan.waits.filter(\.reason.needsYou).count
         dropboxOnly = look.plan.dropboxOnly.count
-        let synced = Set(look.pass.record.syncedFolders.map { OneWaySyncSide.iCloud.nameKey($0.iCloudPath) })
         syncedBytes = look.pass.iCloud.items
-            .filter { $0.kind == .file && !$0.isExcluded && synced.contains(OneWaySyncSide.iCloud.nameKey(OneWaySyncPath.top($0.path))) }
+            .filter { $0.kind == .file && !$0.isExcluded && look.pass.record.covers(file: $0.path, on: .iCloud) }
             .reduce(0) { $0 + $1.size }
     }
 }
@@ -171,7 +177,8 @@ extension OneWaySyncRunResult {
         lines += LogNames.lines("didn’t go through", notDone.map { "\($0.path) (\($0.why))" })
         lines += LogNames.lines("Dropbox won’t take", refusedWhy)
         lines += LogNames.lines("not yet reported uploaded", unconfirmed)
-        lines += LogNames.lines("not fully listed, so nothing in it was decided", look.plan.notFullyListed)
+        lines += LogNames.lines("not fully listed, so nothing in it was decided",
+                                look.plan.notFullyListed.map { $0.isEmpty ? "the files directly in the parent" : $0 })
         var kinds: [String: Int] = [:]
         for wait in look.plan.waits { kinds[OneWaySyncRun.words(wait.reason), default: 0] += 1 }
         if !kinds.isEmpty { lines.append("waits: " + kinds.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }.joined(separator: ", ")) }
@@ -292,11 +299,19 @@ public enum OneWaySyncRun {
         // Every other iCloud folder is read too, so a file moved out of the sync is told from one
         // deleted; Dropbox's others are none of the sync's business.
         let iCloudTop = (try? FileManager.default.contentsOfDirectory(atPath: iCloudLister.parent.path)) ?? []
-        var iCloud = iCloudLister.list(syncedFolders: iCloudSynced, alsoInside: Set(iCloudTop).subtracting(iCloudSynced))
-        var dropbox = dropboxLister.list(syncedFolders: dropboxSynced)
+        let looseFiles = record.looseFiles != nil
+        var iCloud = iCloudLister.list(syncedFolders: iCloudSynced, alsoInside: Set(iCloudTop).subtracting(iCloudSynced),
+                                       looseFiles: looseFiles)
+        var dropbox = dropboxLister.list(syncedFolders: dropboxSynced, looseFiles: looseFiles)
         exclude(exclusions, from: &iCloud.listing, side: .iCloud)
         exclude(exclusions, from: &dropbox.listing, side: .dropbox)
         exclude(setAside(iCloud.skipped, record: record), from: &dropbox.listing, side: .dropbox)
+        // The loose files' row counts what *Add to Sync…* would sync: not files you stopped syncing.
+        if !exclusions.files.isEmpty {
+            let key = OneWaySyncSide.iCloud.nameKey
+            let stopped = Set(exclusions.files.map { key($0.iCloudPath) })
+            iCloud.looseFilesNotSynced.removeAll { stopped.contains(key($0)) }
+        }
 
         // An item emptied from SyncCloud Removed since it went there (Choose Items to Empty…, or by
         // hand) can't be moved back: a file of its ID back in iCloud syncs as a new one.
@@ -357,13 +372,15 @@ public enum OneWaySyncRun {
         let firstRun = Set(pass.record.syncedFolders.filter { !$0.firstRunCompleted }.flatMap {
             [OneWaySyncSide.dropbox.nameKey($0.iCloudPath), OneWaySyncSide.dropbox.nameKey($0.dropboxPath)]
         })
-        guard !firstRun.isEmpty else { return ([], []) }
+        let looseFirstRun = pass.record.looseFiles.map { !$0.firstRunCompleted } ?? false
+        guard !firstRun.isEmpty || looseFirstRun else { return ([], []) }
         // In one folder, as the matcher pairs them.
         struct Shape: Hashable { var folder: String; var size: Int64; var type: String }
         func candidates(_ items: [OneWaySyncItem]) -> [Shape: [OneWaySyncItem]] {
             var shapes: [Shape: [OneWaySyncItem]] = [:]
             for item in items where item.kind == .file && !item.isExcluded && item.size > OneWaySyncMatcher.contentsPairingMinimumSize
-                && firstRun.contains(OneWaySyncSide.dropbox.nameKey(OneWaySyncPath.top(item.path))) {
+                && (OneWaySyncPath.isLoose(item.path) ? looseFirstRun
+                    : firstRun.contains(OneWaySyncSide.dropbox.nameKey(OneWaySyncPath.top(item.path)))) {
                 let shape = Shape(folder: OneWaySyncSide.dropbox.nameKey(OneWaySyncPath.parent(item.path)), size: item.size,
                                   type: (item.path as NSString).pathExtension.lowercased())
                 shapes[shape, default: []].append(item)

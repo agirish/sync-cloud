@@ -611,7 +611,9 @@ public enum OneWaySyncWords {
             let emptied = step.emptied?.count ?? 0
             return "Replaced, the old one kept" + (emptied > 0 ? " · the oldest kept version went to Dropbox’s deleted files" : "")
         case .moveBackFromRemoved: return "Moved back from SyncCloud Removed"
-        case .copy: return step.step.movedInFrom == nil ? "Copied" : "Copied, from a folder that isn’t synced"
+        case .copy:
+            guard let origin = step.step.movedInFrom else { return "Copied" }
+            return OneWaySyncPath.isLoose(origin) ? "Copied, from outside every synced folder" : "Copied, from a folder that isn’t synced"
         case .setTags: return "Tags set"
         case .adopt: return "Recorded"
         case .forget: return "Forgotten"

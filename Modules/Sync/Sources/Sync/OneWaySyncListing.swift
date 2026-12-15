@@ -122,6 +122,15 @@ public enum OneWaySyncPath {
 
     public static func top(_ path: String) -> String { components(path).first ?? "" }
 
+    /// Whether a file's path is directly in the parent, outside every folder: one of the loose
+    /// files (`OneWaySyncRecord.looseFiles`).
+    public static func isLoose(_ path: String) -> Bool { depth(path) == 1 }
+
+    /// The synced folder a file's path is in, by name, or `OneWaySyncLister.looseFilesName` (`""`)
+    /// for a loose file: what holding and first runs go by. Only for a file's path; a folder's is
+    /// always its `top`.
+    public static func scope(ofFile path: String) -> String { isLoose(path) ? OneWaySyncLister.looseFilesName : top(path) }
+
     public static func parent(_ path: String) -> String { components(path).dropLast().joined(separator: "/") }
 
     public static func name(_ path: String) -> String { components(path).last ?? "" }

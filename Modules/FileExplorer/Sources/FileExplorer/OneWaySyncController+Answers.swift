@@ -34,6 +34,9 @@ extension OneWaySyncController {
             sheet = .chooseItemsToEmpty
         case .reviewDropboxOnly:
             sheet = .reviewDropboxOnly
+        case .addLooseFiles:
+            chooseFoldersForLooseFiles = true
+            open(.chooseFolders, from: host)
         case .review:
             if row.id.hasPrefix("group:") {
                 sheet = .group(String(row.id.dropFirst("group:".count)))
@@ -457,6 +460,8 @@ extension OneWaySyncController {
         case OneWaySyncRows.stopPrefix + "online-only": return look.dropboxNotHere.map { places.dropboxParent.appendingPathComponent($0).path }
         case "ows:info:skipped": return look.skipped.map { places.iCloudParent.appendingPathComponent($0.path).path }
         case "ows:info:unread": return look.unread.map { places.iCloudParent.appendingPathComponent($0).path }
+        case OneWaySyncRows.looseFilesID:
+            return look.iCloud.looseFilesNotSynced.map { places.iCloudParent.appendingPathComponent($0).path }
         default: return []
         }
     }
@@ -571,10 +576,19 @@ extension OneWaySyncController {
         panel.canChooseFiles = false
         panel.message = iCloudMoved ? "Find the iCloud folder one-way sync copies from" : "Find the Dropbox folder one-way sync copies to"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let lister = OneWaySyncLister(side: iCloudMoved ? .iCloud : .dropbox, parent: url).list(syncedFolders: [])
+        let lister = OneWaySyncLister(side: iCloudMoved ? .iCloud : .dropbox, parent: url)
+            .list(syncedFolders: [], looseFiles: record.syncedFolders.isEmpty)
         let inodes = Set(lister.listing.items.compactMap { $0.folderID?.inode })
         let recorded = record.syncedFolders.compactMap { (iCloudMoved ? $0.iCloudID : $0.dropboxID)?.inode }
-        guard !recorded.isEmpty, recorded.allSatisfy(inodes.contains) else {
+        // With only the loose files synced, their recorded IDs: most must be there. None recorded
+        // is no evidence either way, and nothing recorded can be removed there: it is taken.
+        let ids = Set(lister.listing.items.compactMap(\.documentID))
+        let looseIDs = record.files.filter { OneWaySyncPath.isLoose(iCloudMoved ? $0.iCloudPath : $0.dropboxPath) }
+            .compactMap { iCloudMoved ? $0.iCloudID : $0.dropboxID }
+        let same = record.syncedFolders.isEmpty
+            ? looseIDs.isEmpty || looseIDs.filter(ids.contains).count * 2 > looseIDs.count
+            : !recorded.isEmpty && recorded.allSatisfy(inodes.contains)
+        guard same else {
             let alert = NSAlert()
             alert.messageText = "That isn’t the same folder"
             alert.informativeText = "Its folders aren’t the ones one-way sync recorded. To sync a different folder, turn one-way sync off and set it up again."

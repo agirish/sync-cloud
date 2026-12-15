@@ -221,7 +221,7 @@ public enum OneWaySyncAnswers {
         }
         try OneWaySyncDisk.makeFolders(folder.dropboxPath, in: writer.places.dropboxParent)
         var failed: [String] = []
-        for file in look.pass.record.files where key(OneWaySyncPath.top(file.dropboxPath)) == key(folder.dropboxPath) {
+        for file in look.pass.record.files where !OneWaySyncPath.isLoose(file.dropboxPath) && key(OneWaySyncPath.top(file.dropboxPath)) == key(folder.dropboxPath) {
             guard case .found(let i, _) = look.plan.matches.iCloud.files[file.key] ?? .gone else { continue }
             do { try writer.copy(from: i.path, to: i.path, needsDownload: !i.isDownloaded) } catch {
                 failed.append("\(i.path) (\(OneWaySyncRun.describe(error)))")
@@ -267,7 +267,7 @@ public enum OneWaySyncAnswers {
         let old = record.syncedFolders[index]
         try writer.move(from: old.dropboxPath, to: renamed.path)
         func moved(_ path: String, from top: String) -> String {
-            key(OneWaySyncPath.top(path)) == key(top)
+            !OneWaySyncPath.isLoose(path) && key(OneWaySyncPath.top(path)) == key(top)
                 ? ([renamed.path] + OneWaySyncPath.components(path).dropFirst()).joined(separator: "/") : path
         }
         record.syncedFolders[index].iCloudPath = renamed.path
@@ -301,7 +301,7 @@ public enum OneWaySyncAnswers {
         guard stillGone else { throw OneWaySyncFolderRemovalRefusal.notGone(folder.iCloudPath) }
         try checkGoneFromICloud(folder.iCloudPath, iCloudParent: writer.places.iCloudParent)
         var failed: [String] = []
-        for file in record.files where key(OneWaySyncPath.top(file.dropboxPath)) == key(folder.dropboxPath) {
+        for file in record.files where !OneWaySyncPath.isLoose(file.dropboxPath) && key(OneWaySyncPath.top(file.dropboxPath)) == key(folder.dropboxPath) {
             guard let d = look.plan.matches.dropbox.files[file.key]?.item else { continue }
             do {
                 let item = try writer.moveToRemoved(dropboxPath: d.path, cause: .deletedInICloud, iCloudPath: file.iCloudPath,
@@ -385,7 +385,9 @@ public enum OneWaySyncAnswers {
         var pending: [OneWaySyncPendingRemoval] = []
         for wait in look.plan.waits where wait.reason == .overRemovalLimit || wait.reason == .overRemovalLimitAcrossFolders {
             guard let file = record(for: wait.subject, in: look.pass.record) else { continue }
-            if let folder, key(OneWaySyncPath.top(file.iCloudPath)) != key(folder) { continue }
+            // By Dropbox's path, as the limit counts it (`limitKey`): the two differ only while a
+            // move went through and the replace after it didn't.
+            if let folder, key(OneWaySyncPath.scope(ofFile: file.dropboxPath)) != key(folder) { continue }
             let kind: OneWaySyncPendingRemoval.Kind
             switch look.plan.matches.iCloud.files[file.key] ?? .gone {
             case .found: kind = .replaced

@@ -134,6 +134,9 @@ struct OneWaySyncSetupSheet: View {
         ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/CloudStorage/Dropbox/Documents")
     @State private var draft: OneWaySyncSetupDraft?
     @State private var ticked: Set<String> = []
+    /// The files directly in the parents: ticked for a new pair; in Choose Folders, as they sync,
+    /// or ticked when opened from their row's *Add to Sync…*.
+    @State private var looseTicked = true
     /// The iCloud and Dropbox folders the ticks were set for; another pair starts all ticked again.
     @State private var tickedPair: [String]?
     @State private var whenDeleted: OneWaySyncSettings.WhenDeletedRenamedOrMoved = .matchICloud
@@ -165,7 +168,7 @@ struct OneWaySyncSetupSheet: View {
                 if !choosingFolders, step != .check, let check, check.isReading {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.mini)
-                        Text("Reading the \(ticked.count) ticked folder\(ticked.count == 1 ? "" : "s") in the background · "
+                        Text("Reading \(readingWhat) in the background · "
                              + (check.progress.map(OneWaySyncWords.looking) ?? "Listing both folders…"))
                             .scaledFont(.system(size: 11))
                             .foregroundStyle(.secondary)
@@ -217,7 +220,7 @@ struct OneWaySyncSetupSheet: View {
                     }
                     .keyboardShortcut(.defaultAction)
                     .accentedProminent()
-                    .disabled(step == .folders && (ticked.isEmpty || draft?.problem != nil))
+                    .disabled(step == .folders && ((ticked.isEmpty && !looseTicked) || draft?.problem != nil))
                 }
             }
         }
@@ -226,6 +229,7 @@ struct OneWaySyncSetupSheet: View {
         .onAppear { if !choosingFolders, controller.setupAway == nil { controller.setupOpened(dropboxParent: dropboxParent) } }
         .onDisappear {
             controller.setupPrefill = nil
+            controller.chooseFoldersForLooseFiles = false
             // *Check in Background* leaves the check and the Dropbox watch running.
             if !choosingFolders, controller.setupAway == nil {
                 controller.dropSetupCheck()
@@ -269,9 +273,9 @@ struct OneWaySyncSetupSheet: View {
         if starting { return "Starting" }
         if controller.isRunning || controller.isAnswering { return "A sync is running" }
         if draft?.problem != nil { return draft?.problem }
-        if ticked.isEmpty { return "Tick at least one folder" }
+        if ticked.isEmpty && !looseTicked { return "Tick a folder, or the files directly in \(parentName)" }
         if preview == nil { return "Working out what the first sync will do" }
-        if !notShared { return "Confirm these folders aren’t shared on Dropbox" }
+        if !notShared { return notSharedRefusal }
         return controller.firstRunGate
     }
 
@@ -282,7 +286,7 @@ struct OneWaySyncSetupSheet: View {
     /// What the check is asked for now: these folders, ticked as they are, with these settings.
     var ask: OneWaySyncSetupAsk? {
         draft.map { OneWaySyncSetupAsk(iCloudParent: $0.iCloudParent.path, dropboxParent: $0.dropboxParent.path,
-                                       folders: ticked, settings: settings) }
+                                       folders: ticked, looseFiles: looseTicked, settings: settings) }
     }
 
     /// The controller's check, when it is of what the sheet asks now.
@@ -341,6 +345,11 @@ struct OneWaySyncSetupSheet: View {
                             synced: controller.record.map { Set($0.syncedFolders.map(\.iCloudPath)) },
                             startsFromSynced: choosingFolders || (replacing && ticked.isEmpty && !fromPanes), current: ticked,
                             freshPair: freshPair, lookingAt: lookingAt)
+        // Set once per pair, so a reload (Add to Dropbox) keeps your untick.
+        if freshPair {
+            looseTicked = Self.looseTicks(choosingFolders: choosingFolders, recorded: controller.record != nil,
+                                          syncing: controller.syncsLooseFiles, fromTheirRow: controller.chooseFoldersForLooseFiles)
+        }
         tickedPair = pair
         askCheck(after: .seconds(1))
     }
@@ -354,6 +363,7 @@ struct OneWaySyncSetupSheet: View {
         dropboxParent = away.draft.dropboxParent
         tickedPair = [iCloudParent.path, dropboxParent.path]
         ticked = away.ticked
+        looseTicked = away.looseTicked
         whenDeleted = away.whenDeleted
         whenEdited = away.whenEdited
         notify = away.notify
@@ -365,7 +375,7 @@ struct OneWaySyncSetupSheet: View {
     /// The sheet closes; the check goes on, and the pill reopens setup here.
     func checkInBackground() {
         guard let draft else { return }
-        controller.checkInBackground(OneWaySyncSetupAway(draft: draft, ticked: ticked, whenDeleted: whenDeleted,
+        controller.checkInBackground(OneWaySyncSetupAway(draft: draft, ticked: ticked, looseTicked: looseTicked, whenDeleted: whenDeleted,
                                                          whenEdited: whenEdited, notify: notify, notShared: notShared))
         dismiss()
     }
@@ -390,12 +400,21 @@ struct OneWaySyncSetupSheet: View {
         return current.intersection(offered)
     }
 
+    /// Whether the loose files start ticked for a pair read for the first time: always for a new
+    /// first run with no record to go by (a new setup, or one after a reset, a mismatch or a
+    /// takeover); in Choose Folders, and Review First Run over a record, as they sync, or ticked
+    /// when Choose Folders opened from their row's *Add to Sync…*.
+    nonisolated static func looseTicks(choosingFolders: Bool, recorded: Bool, syncing: Bool, fromTheirRow: Bool) -> Bool {
+        if choosingFolders { return syncing || fromTheirRow }
+        return recorded ? syncing : true
+    }
+
     /// Asks the controller to check what the first sync would do for the folders ticked now,
     /// after `delay` while ticks and settings may still change. Nothing ticked, or folders that
     /// can't be used, stop any check.
     func askCheck(after delay: Duration = .zero, again: Bool = false) {
         guard !choosingFolders else { return }
-        guard let draft, draft.problem == nil, !ticked.isEmpty, let ask else {
+        guard let draft, draft.problem == nil, !ticked.isEmpty || looseTicked, let ask else {
             controller.dropSetupCheck()
             return
         }
@@ -412,11 +431,12 @@ struct OneWaySyncSetupSheet: View {
                 end(.dropbox, url: dropboxParent) { dropboxParent = $0 }
             }
         }
-        Text("Which folders should Dropbox keep a copy of?")
+        Text("What should Dropbox keep a copy of?")
             .scaledFont(.system(size: 13, weight: .semibold))
         folderList
         // The "not shared" confirmation holds for a folder ticked later too: its first run sends
-        // changes into whatever shares it on Dropbox, which SyncCloud can't see.
+        // changes into whatever shares it on Dropbox, which SyncCloud can't see. The parent's own
+        // files ask none: they go into Dropbox's parent, which holds the synced folders already.
         if choosingFolders, !added.isEmpty {
             Toggle(added.count == 1 ? "\(added.sorted()[0]) isn’t shared with anyone on Dropbox"
                                     : "These \(added.count) folders aren’t shared with anyone on Dropbox", isOn: $notShared)
@@ -488,6 +508,8 @@ struct OneWaySyncSetupSheet: View {
     var folderList: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let draft {
+                looseRow(draft)
+                Divider()
                 if draft.choices.isEmpty {
                     Text("Neither folder has folders in it yet.").foregroundStyle(.secondary).padding(8)
                 }
@@ -505,6 +527,64 @@ struct OneWaySyncSetupSheet: View {
             }
         }
         .background(RoundedRectangle(cornerRadius: Radius.control).strokeBorder(Color.primary.opacity(0.12)))
+    }
+
+    /// The files directly in the parents, above the folders: one level only, each folder below
+    /// keeping its own tick.
+    func looseRow(_ draft: OneWaySyncSetupDraft) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 6) {
+                Toggle(isOn: Binding(get: { looseTicked }, set: { looseTicked = $0; askCheck(after: .seconds(1)) })) {
+                    Text("Files directly in \(parentName)")
+                }
+                .accessibilityValue(Self.looseCount(draft.looseFiles.count))
+                if looseIsNew {
+                    Text("New")
+                        .scaledFont(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(OneWaySyncPalette.source)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(Capsule().strokeBorder(OneWaySyncPalette.source.opacity(0.6)))
+                        .help("These files don’t sync yet")
+                        .accessibilityLabel("Not synced yet")
+                }
+                Spacer()
+                Text(Self.looseCount(draft.looseFiles.count))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .accessibilityHidden(true)
+            }
+            Text("Only the files at this level; each folder below has its own tick.")
+                .scaledFont(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 20)
+        }
+        .scaledFont(.system(size: 12))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+    }
+
+    /// Choose Folders on a sync whose parents' own files don't sync yet.
+    var looseIsNew: Bool { choosingFolders && !controller.syncsLooseFiles }
+
+    /// "none yet", "1 file", "1,204 files".
+    static func looseCount(_ count: Int) -> String {
+        count == 0 ? "none yet" : count == 1 ? "1 file" : "\(count.formatted()) files"
+    }
+
+    /// iCloud's parent as the sheet names it: "Documents", or "iCloud Drive" for its root.
+    var parentName: String {
+        Self.displayName(draft?.iCloudParent ?? iCloudParent, side: .iCloud).components(separatedBy: " ▸ ").last ?? "the folder"
+    }
+
+    /// What the background read covers, for step 1's line.
+    var readingWhat: String {
+        let folders = "the \(ticked.count) ticked folder\(ticked.count == 1 ? "" : "s")"
+        switch (ticked.isEmpty, looseTicked) {
+        case (true, _): return "the files directly in \(parentName)"
+        case (false, true): return folders + " and the files directly in \(parentName)"
+        case (false, false): return folders
+        }
     }
 
     @ViewBuilder func folderRow(_ choice: OneWaySyncFolderChoice) -> some View {
@@ -645,15 +725,37 @@ struct OneWaySyncSetupSheet: View {
                 .foregroundStyle(OneWaySyncPalette.hold)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        Toggle("These folders aren’t shared with anyone on Dropbox", isOn: $notShared)
+        if looseTicked, let draft {
+            Text(draft.looseFiles.isEmpty ? "Includes the files directly in \(parentName), none yet"
+                 : "Includes \(Self.looseCount(draft.looseFiles.count)) directly in \(parentName)")
+                .scaledFont(.system(size: 11))
+                .foregroundStyle(.secondary)
+        }
+        Toggle(Self.notSharedAtStart(folders: ticked.count, loose: looseTicked,
+                                     dropboxParent: Self.displayName(dropboxParent, side: .dropbox)), isOn: $notShared)
             .padding(.top, 4)
         Text("SyncCloud can’t see Dropbox’s sharing; a shared folder would send your changes to everyone in it.")
             .scaledFont(.system(size: 11))
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
-        if preview != nil, let gate = startRefusal, gate != "Confirm these folders aren’t shared on Dropbox",
+        if preview != nil, let gate = startRefusal, gate != notSharedRefusal,
            !controller.dropboxChangedSinceSetupOpened {
             Text(gate).scaledFont(.system(size: 11)).foregroundStyle(OneWaySyncPalette.hold)
+        }
+    }
+
+    /// Why Start waits for the confirmation, in its words: what is ticked.
+    var notSharedRefusal: String {
+        ticked.isEmpty && looseTicked ? "Confirm \(Self.displayName(dropboxParent, side: .dropbox)) isn’t shared on Dropbox"
+            : "Confirm these folders aren’t shared on Dropbox"
+    }
+
+    /// Step 3's confirmation: the folders, and Dropbox's parent itself when its own files sync.
+    static func notSharedAtStart(folders: Int, loose: Bool, dropboxParent: String) -> String {
+        switch (folders, loose) {
+        case (0, true): return "\(dropboxParent) isn’t shared with anyone on Dropbox"
+        case (_, true): return "\(dropboxParent) and these folders aren’t shared with anyone on Dropbox"
+        default: return "These folders aren’t shared with anyone on Dropbox"
         }
     }
 
@@ -705,7 +807,8 @@ struct OneWaySyncSetupSheet: View {
         starting = true
         problem = nil
         Task {
-            if let failure = await controller.startFirstRun(draft, folders: Array(ticked), settings: settings, notify: notify) {
+            if let failure = await controller.startFirstRun(draft, folders: Array(ticked), looseFiles: looseTicked, settings: settings,
+                                                            notify: notify) {
                 problem = failure
                 starting = false
             } else {
@@ -732,7 +835,7 @@ struct OneWaySyncSetupSheet: View {
 
     func saveFolders() {
         guard let draft else { return }
-        if let failure = controller.chooseFolders(Array(ticked), draft: draft) {
+        if let failure = controller.chooseFolders(Array(ticked), looseFiles: looseTicked, draft: draft) {
             problem = failure
         } else {
             dismiss()
@@ -766,10 +869,12 @@ struct OneWaySyncOverviewSheet: View {
                     // OW9: the folders as a count, named in its tooltip, with Choose… beside it.
                     let names = record.syncedFolders.map(\.iCloudPath).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
                     HStack(spacing: 6) {
-                        Text(Self.foldersLine(names))
+                        let loose = record.looseFiles.map { _ in "the files directly in \(OneWaySyncRows.parentName(record))" }
+                        let all = names + (loose.map { [$0] } ?? [])
+                        Text(Self.foldersLine(names, looseIn: record.looseFiles == nil ? nil : OneWaySyncRows.parentName(record)))
                             .foregroundStyle(.secondary)
-                            .help(names.joined(separator: ", "))
-                            .accessibilityLabel("Synced folders: \(names.joined(separator: ", "))")
+                            .help(all.joined(separator: ", "))
+                            .accessibilityLabel("Synced: \(all.joined(separator: ", "))")
                         Button("Choose…") { controller.open(.chooseFolders, from: .main) }
                             .buttonStyle(.link)
                             .disabled(controller.isRunning || !controller.isSetUp)
@@ -865,13 +970,18 @@ struct OneWaySyncOverviewSheet: View {
         .background(RoundedRectangle(cornerRadius: Radius.control).strokeBorder(Color.primary.opacity(0.12)))
     }
 
-    /// The synced folders as the header says them: up to three by name, more as a count.
-    static func foldersLine(_ names: [String]) -> String {
+    /// The synced folders as the header says them: up to three by name, more as a count; then
+    /// the parent's own files when they sync too.
+    static func foldersLine(_ names: [String], looseIn parent: String? = nil) -> String {
+        let folders: String
         switch names.count {
-        case 0: return "No folders"
-        case 1...3: return names.joined(separator: ", ")
-        default: return "\(names.count.formatted()) folders"
+        case 0: return parent.map { "The files directly in \($0)" } ?? "No folders"
+        case 1...3: folders = names.joined(separator: ", ")
+        default: folders = "\(names.count.formatted()) folders"
         }
+        // "Legal and the files…", "4 folders and the files…"; "Legal, Work, and the files…".
+        let joiner = (2...3).contains(names.count) ? ", and" : " and"
+        return parent.map { folders + joiner + " the files directly in \($0)" } ?? folders
     }
 
     /// A running pass in the status card's words: "Comparing 4,200 of 15,300 files" over its bar
@@ -958,7 +1068,9 @@ struct OneWaySyncReviewSheet: View {
     }
 
     var body: some View {
-        OneWaySyncSheetFrame(title: Self.title(folder: folder, pending: pending, loaded: look != nil), width: 560) {
+        OneWaySyncSheetFrame(title: Self.title(folder: folder.map { $0 == OneWaySyncLister.looseFilesName
+                                                                     ? "Files directly in \(controller.record.map(OneWaySyncRows.parentName) ?? "Documents")" : $0 },
+                                               pending: pending, loaded: look != nil), width: 560) {
             VStack(alignment: .leading, spacing: 10) {
                 if look == nil {
                     ProgressView().controlSize(.small)
@@ -1023,7 +1135,9 @@ struct OneWaySyncReviewSheet: View {
     func describe(_ kind: OneWaySyncPendingRemoval.Kind) -> String {
         switch kind {
         case .deleted: return "deleted"
-        case .movedOut(let to): return "moved to \(OneWaySyncPath.top(to))"
+        case .movedOut(let to):
+            // Up to the parent itself: name the parent, not the file.
+            return "moved to \(OneWaySyncPath.isLoose(to) ? controller.record.map(OneWaySyncRows.parentName) ?? "Documents" : OneWaySyncPath.top(to))"
         case .replaced: return "edited · replace"
         }
     }
@@ -1458,12 +1572,12 @@ struct OneWaySyncGroupSheet: View {
     let folder: String
     @Environment(\.dismiss) private var dismiss
 
-    var members: [OneWaySyncNotice] {
-        center.oneWaySync.needsYou.first { $0.id == "group:" + folder }?.members ?? []
-    }
+    var group: OneWaySyncNoticeRow? { center.oneWaySync.needsYou.first { $0.id == "group:" + folder } }
+    var members: [OneWaySyncNotice] { group?.members ?? [] }
 
     var body: some View {
-        OneWaySyncSheetFrame(title: "\(folder): \(members.count) files wait for you", width: 600) {
+        // The group's own title says where: "Legal: 4 files…", "Directly in Documents: 4 files…".
+        OneWaySyncSheetFrame(title: group?.title ?? "\(folder): \(members.count) files wait for you", width: 600) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(members) { notice in

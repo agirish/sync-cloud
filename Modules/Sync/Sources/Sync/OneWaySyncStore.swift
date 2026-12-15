@@ -255,6 +255,10 @@ public struct OneWaySyncSavedState: Codable, Equatable, Sendable, OneWaySyncEmpt
     /// told of, or left unticked at setup: only a folder not here is *new in iCloud*. The
     /// record keeps no list of them (`OneWaySyncPlan.unsyncedICloudFolders`).
     public var knownUnsyncedFolders: [String]
+    /// Files directly in the iCloud parent, while they don't sync, that the user has already been
+    /// told of: their row is raised again only for a file not here. Nil, in a state saved before
+    /// it, reads as none.
+    public var knownLooseFiles: [String]?
     /// Files (record keys) whose removal or replacement the user confirmed and the sync hasn't
     /// applied yet (`OneWaySyncPass.confirmed`): a quit before it does keeps the answer.
     public var confirmed: [UInt64]
@@ -315,8 +319,8 @@ public struct OneWaySyncExclusions: Codable, Equatable, Sendable, OneWaySyncEmpt
     public static var empty: OneWaySyncExclusions { OneWaySyncExclusions() }
 }
 
-/// iCloud's files in folders outside the synced ones at a pass — in folders that aren't synced, or
-/// shared ones; not files loose in the parent, which isn't listed — by document ID. At the next
+/// iCloud's files outside the sync at a pass — in folders that aren't synced, shared ones, and
+/// directly in the parent while those don't sync — by document ID. At the next
 /// pass, a new file in a synced folder with one of these IDs was moved in from there: its copy's
 /// History step says where from, and *Reverse in iCloud* can move it back. iCloud keeps a file's
 /// ID across a move (measured).
