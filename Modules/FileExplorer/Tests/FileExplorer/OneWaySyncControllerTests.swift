@@ -243,9 +243,12 @@ import Sync
         #expect(OneWaySyncOverviewSheet.progressWords(.syncing(done: 0, of: 0)) == nil)
         let midway = try #require(OneWaySyncOverviewSheet.progressWords(.comparing(OneWaySyncLookProgress(
             phase: .comparing, filesDone: 4_200, files: 15_300, bytesDone: 1_200_000_000, bytes: 9_000_000_000))))
-        #expect(midway.title == "Comparing \(4_200.formatted()) of \(15_300.formatted()) files")
+        // "contents": the look counts only the files it reads, a handful on most syncs.
+        #expect(midway.title == "Comparing contents: \(4_200.formatted()) of \(15_300.formatted()) files")
         #expect(abs(midway.fraction - 4_200.0 / 15_300.0) < 0.0001)
-        #expect(midway.detail == "\(OneWaySyncWords.bytes(1_200_000_000)) of \(OneWaySyncWords.bytes(9_000_000_000)) compared")
+        #expect(midway.detail == "\(OneWaySyncWords.bytes(1_200_000_000)) of \(OneWaySyncWords.bytes(9_000_000_000)) read")
+        #expect(OneWaySyncOverviewSheet.progressWords(.comparing(OneWaySyncLookProgress(phase: .comparing, files: 1)))?.title
+                == "Comparing contents: 0 of 1 file")
         let writing = try #require(OneWaySyncOverviewSheet.progressWords(.syncing(done: 12, of: 40)))
         #expect(writing.title == "Syncing 12 of 40 changes")
         #expect(writing.fraction == 0.3)
@@ -283,6 +286,39 @@ import Sync
         #expect(!controller.shownRows.contains(id))
         controller.perform(.showThem, row: row)
         #expect(controller.shownRows.contains(id))
+
+        // A newer look is what the open list shows: the list isn't kept from the look before.
+        try Data("more".utf8).write(to: scratch.dropbox.appendingPathComponent("Legal/more.txt"))
+        controller.lookThisRun = try #require(await controller.preview(draft, folders: ["Legal"], settings: OneWaySyncSettings()))
+        #expect(controller.filesShown(for: id).map(\.shown).sorted() == ["Legal/mine.txt", "Legal/more.txt"])
+        #expect(controller.foldersShown(for: id) == 1)
+    }
+
+    /// OW10: a list closes with its row (answered, cleared, dismissed), so the row raised again
+    /// later comes back closed; another row's open list stays open.
+    @Test func aListClosesWithItsRow() async throws {
+        let scratch = try Scratch()
+        try Data("mine".utf8).write(to: scratch.dropbox.appendingPathComponent("Legal/mine.txt"))
+        let (controller, center) = scratch.controller()
+        let draft = await controller.draft(iCloudParent: scratch.iCloud, dropboxParent: scratch.dropbox)
+        controller.lookThisRun = try #require(await controller.preview(draft, folders: ["Legal"], settings: OneWaySyncSettings()))
+        func notice(_ id: String) -> OneWaySyncNotice {
+            OneWaySyncNotice(id: id, kind: .information, scope: .wholeSync, title: id, buttons: [.showThem], raisedAt: Date())
+        }
+        let only = "ows:info:dropbox-only", other = "ows:info:unread"
+        center.raiseOneWaySync([notice(only), notice(other)])
+        controller.perform(.showThem, row: OneWaySyncNoticeRow(notice(only)))
+        controller.shownRows.insert(other)   // as if its look had come back
+        #expect(controller.shownRows == [only, other])
+
+        center.raiseOneWaySync([notice(only)])   // updated in place: stays open
+        #expect(controller.shownRows == [only, other])
+        center.dismissOneWaySync(only)
+        #expect(controller.shownRows == [other])
+        center.raiseOneWaySync([notice(only)])
+        #expect(controller.shownRows == [other])
+        center.clearOneWaySync([other])
+        #expect(controller.shownRows.isEmpty)
     }
 
     /// Step 3 counts what the preview has compared, and the toolbar says it shorter.

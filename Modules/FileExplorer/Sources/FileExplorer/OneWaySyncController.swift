@@ -142,7 +142,9 @@ public struct OneWaySyncSetupDraft: Sendable {
 public final class OneWaySyncController: ObservableObject {
     public static let shared = OneWaySyncController()
 
-    @Published public private(set) var record: OneWaySyncRecord? { didSet { if record != oldValue { judgeChangesAgain() } } }
+    @Published public private(set) var record: OneWaySyncRecord? {
+        didSet { if record != oldValue { judgeChangesAgain(); listsShown = [:] } }
+    }
     @Published public private(set) var state: OneWaySyncSavedState?
     /// Choose Folders opened from the loose files' row (*Add to Sync…*): their row starts ticked.
     @Published public var chooseFoldersForLooseFiles = false
@@ -155,15 +157,19 @@ public final class OneWaySyncController: ObservableObject {
     /// What a pass is doing now; nil while none runs.
     @Published public internal(set) var activity: String?
     /// The last pass's look: what the sheets of Events' rows read until a fresher one.
-    @Published public private(set) var lastLook: OneWaySyncLook?
+    @Published public private(set) var lastLook: OneWaySyncLook? { didSet { listsShown = [:] } }
     /// The look of the sync running now, once it has one: what *Show Them* shows from while the
     /// sync applies, before `lastLook` is set at its end.
-    var lookThisRun: OneWaySyncLook?
+    var lookThisRun: OneWaySyncLook? { didSet { listsShown = [:] } }
     /// The row whose *Show Them* is waiting for a look, so it says so and isn't asked twice.
     @Published public internal(set) var finding: String?
     /// The rows whose *Show Them* list is open (OW10), by row id: the overview's rows and
     /// Activity's agree.
     @Published public internal(set) var shownRows: Set<String> = []
+    /// The open lists' files, by row, for the look shown now: mapped once per look rather than at
+    /// every render, which a running pass's bar asks for several times a second (20,000 paths
+    /// took about 130 ms to map). Emptied whenever the look, the record or running changes.
+    var listsShown: [String: OneWaySyncShownList] = [:]
     /// How far the running pass is, for the overview's bar (OW9): the look's counts while it
     /// compares, the steps written once it syncs; nil while none runs or before it counts.
     @Published public internal(set) var passProgress: OneWaySyncPassProgress?
@@ -208,7 +214,7 @@ public final class OneWaySyncController: ObservableObject {
     private var changesWatcher: FolderWatcher?
     /// The event id the running pass started at: what changed before it is that pass's to sync.
     private var passStartedAt: UInt64 = 0
-    private var running: Task<Void, Never>?
+    private var running: Task<Void, Never>? { didSet { listsShown = [:] } }
     /// Asked between a pass's steps, off the main thread: Pause and Stop reach a pass that writes.
     private let stopFlag = OneWaySyncStopFlag()
     /// An answer is writing: no pass starts until it is done, and no second answer.
@@ -232,7 +238,12 @@ public final class OneWaySyncController: ObservableObject {
         changeTally = changes.tally
         // The ladder reads Now's rows: whoever shows it (the pill, and what the bar reserves for
         // it) hears a change of rows as a change of the controller.
-        rowsWatch = center.$oneWaySync.dropFirst().sink { [weak self] _ in self?.objectWillChange.send() }
+        rowsWatch = center.$oneWaySync.dropFirst().sink { [weak self] board in
+            self?.objectWillChange.send()
+            // A list closes with its row (answered, cleared, dismissed), so the row raised again
+            // later doesn't come back open. Rows are updated in place, never dropped and raised.
+            MainActor.assumeIsolated { self?.closeListsWithout(board) }
+        }
     }
 
     private var rowsWatch: AnyCancellable?

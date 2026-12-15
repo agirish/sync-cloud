@@ -324,7 +324,7 @@ public struct OneWaySyncNowRows: View {
                 .help("Close the list of files")
             if !files.isEmpty {
                 Button("Show All in Browse") { controller.showInBrowse(files.map(\.path)) }
-                    .help(Self.showAllHelp(files))
+                    .help(Self.showAllHelp(folders: controller.foldersShown(for: row.id)))
                 Button("Show in Finder") { controller.showInFinder(row.id) }
                     .help("Select them in Finder")
             }
@@ -340,8 +340,7 @@ public struct OneWaySyncNowRows: View {
     /// The most folders *Show All in Browse* opens a tab for.
     public static let browseFolderLimit = 10
 
-    static func showAllHelp(_ files: [OneWaySyncShownFile]) -> String {
-        let folders = Set(files.map { ($0.path as NSString).deletingLastPathComponent }).count
+    static func showAllHelp(folders: Int) -> String {
         if folders <= 1 { return "Open their folder in Browse, with them selected" }
         return folders <= browseFolderLimit
             ? "Open a Browse tab for each of their \(folders) folders, with them selected"

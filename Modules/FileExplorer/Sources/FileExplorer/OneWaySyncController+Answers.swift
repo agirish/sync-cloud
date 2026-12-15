@@ -452,13 +452,35 @@ extension OneWaySyncController {
     /// The files a row's *Show Them* lists, from the last look: each one's full path, and the path
     /// under its side's folder as the list shows it. Empty without a look, or when none are left.
     public func filesShown(for rowID: String) -> [OneWaySyncShownFile] {
-        guard let record else { return [] }
+        listShown(for: rowID).files
+    }
+
+    /// How many folders a row's files are in: what *Show All in Browse* opens a tab for each of.
+    public func foldersShown(for rowID: String) -> Int {
+        listShown(for: rowID).folders
+    }
+
+    private func listShown(for rowID: String) -> OneWaySyncShownList {
+        if let list = listsShown[rowID] { return list }
+        guard let record else { return OneWaySyncShownList(files: [], folders: 0) }
         let places = places(for: record)
-        return Self.paths(showing: rowID, in: lookShown, places: places).map { path in
-            let parents = [places.dropboxParent.path, places.iCloudParent.path]
+        let parents = [places.dropboxParent.path, places.iCloudParent.path]
+        let files = Self.paths(showing: rowID, in: lookShown, places: places).map { path in
             let under = parents.first { path.hasPrefix($0 + "/") }.map { String(path.dropFirst($0.count + 1)) }
             return OneWaySyncShownFile(path: path, shown: under ?? path)
         }
+        let list = OneWaySyncShownList(files: files,
+                                       folders: Set(files.map { ($0.path as NSString).deletingLastPathComponent }).count)
+        listsShown[rowID] = list
+        return list
+    }
+
+    /// Closes the lists of rows `board` no longer has.
+    func closeListsWithout(_ board: OneWaySyncNoticeBoard) {
+        guard !shownRows.isEmpty else { return }
+        let rows = Set(board.needsYou.map(\.id)).union(board.information.map(\.id))
+        let open = shownRows.intersection(rows)
+        if open != shownRows { shownRows = open }
     }
 
     /// *Show in Finder* on an open list: the row's files selected in Finder, as Show Them did
@@ -633,4 +655,10 @@ extension OneWaySyncController {
 public struct OneWaySyncShownFile: Hashable, Sendable {
     public let path: String
     public let shown: String
+}
+
+/// A row's list as worked out once for the look shown now: its files, and their folders' count.
+struct OneWaySyncShownList {
+    let files: [OneWaySyncShownFile]
+    let folders: Int
 }

@@ -984,15 +984,17 @@ struct OneWaySyncOverviewSheet: View {
         return parent.map { folders + joiner + " the files directly in \($0)" } ?? folders
     }
 
-    /// A running pass in the status card's words: "Comparing 4,200 of 15,300 files" over its bar
-    /// and "1.2 GB of 9.1 GB compared", then "Syncing 12 of 40 changes". Nil until there is a
-    /// count to show: listing the folders has none.
+    /// A running pass in the status card's words: "Comparing contents: 4,200 of 15,300 files" over
+    /// its bar and "1.2 GB of 9.1 GB read", then "Syncing 12 of 40 changes". Nil until there is a
+    /// count to show: listing the folders has none. The look counts only the files whose contents
+    /// it reads (nearly all on a first run, a handful on most), so the title says contents: a bare
+    /// "3 of 3 files" would read as the whole sync.
     static func progressWords(_ progress: OneWaySyncPassProgress) -> (title: String, fraction: Double, detail: String?)? {
         switch progress {
         case .comparing(let look):
             guard look.phase == .comparing, look.files > 0 else { return nil }
-            let detail = look.bytes > 0 ? "\(OneWaySyncWords.bytes(look.bytesDone)) of \(OneWaySyncWords.bytes(look.bytes)) compared" : nil
-            return ("Comparing \(look.filesDone.formatted()) of \(look.files.formatted()) files",
+            let detail = look.bytes > 0 ? "\(OneWaySyncWords.bytes(look.bytesDone)) of \(OneWaySyncWords.bytes(look.bytes)) read" : nil
+            return ("Comparing contents: \(look.filesDone.formatted()) of \(look.files.formatted()) \(look.files == 1 ? "file" : "files")",
                     min(1, Double(look.filesDone) / Double(look.files)), detail)
         case .syncing(let done, let of):
             guard of > 0 else { return nil }

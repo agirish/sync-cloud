@@ -145,7 +145,7 @@ Requires **macOS 26**, unchanged from v7.2.
   Finder is still there.
 - **The One-Way Sync sheet is simpler.** More than three synced folders read as a count beside
   Choose…, named in its tooltip; History, Activity and Settings are links on the bottom row; and a
-  running sync shows a bar, with files and sizes compared, then changes synced.
+  running sync shows a bar while it reads files to compare them, then while it syncs changes.
 - **Setup ticks every folder it offers.** The two folders you pick are what you asked to sync, so
   each folder found in both starts ticked; untick any to leave it out. Choose Folders still starts
   from what syncs now.
