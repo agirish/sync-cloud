@@ -182,10 +182,24 @@ public struct PersonRegistry: Sendable {
     /// Person → the given names among ``leads``: the ones a paper shortens to an initial, or a
     /// scan misreads. What the tree calls them otherwise ("Mom") is never printed that way.
     let nameLeads: [String: Set<String>]
-    /// Person → every whole word of every name of theirs.
+    /// Person → every whole word of every name of theirs, a title in front of one left out.
     let nameWords: [String: Set<String>]
     /// Every whole word of anyone's names.
     let everyWord: Set<String>
+    /// Person → each name of theirs as its words, a title in front left out.
+    let nameForms: [String: [[String]]]
+    /// Person → the first letter of each word their papers print: of what the tree calls them and
+    /// their full names, never of an alias ("Grandad").
+    let paperInitials: [String: [String: Set<String>]]
+    /// Person → the words their names end with that they do not go by: where a surname is.
+    let surnames: [String: Set<String>]
+    /// The words of somebody's names that they do not go by: surnames and middle names. One
+    /// that someone else does go by is a father's given name under a patronymic.
+    let familyWords: Set<String>
+    /// A first name two people share → the one the tree calls by that word alone, and the
+    /// others. Weaker than ``given``: it yields to any word on the line that is one of the
+    /// others' and not theirs (``explain(in:)``).
+    let givenAlone: [String: (id: String, sharers: [String])]
 
     public var isEmpty: Bool { people.isEmpty }
 
@@ -204,6 +218,11 @@ public struct PersonRegistry: Sendable {
         var givenClaims: [String: [String]] = [:]
         var leadWords: [String: Set<String>] = [:]
         var givenNames: [String: Set<String>] = [:]
+        var said: [String: Set<String>] = [:]
+        var forms: [String: [[String]]] = [:]
+        var lastWords: [String: Set<String>] = [:]
+        var initials: [String: [String: Set<String>]] = [:]
+        var family = Set<String>()
         // A first name two people share is the one's the tree calls by that word and nothing
         // more: with "Anna" and "Anna Lindqvist" in People, "Anna" alone is the first.
         var exactClaims: [String: [String]] = [:]
@@ -221,6 +240,18 @@ public struct PersonRegistry: Sendable {
             leadWords[p.id] = lead.names.union(lead.aliases)
             givenNames[p.id] = lead.names
             tokensByPerson[p.id] = tokens
+            let called = PersonRegistry.untitled(PersonRegistry.words(p.displayName)).first
+            let written = p.nameForms.map { PersonRegistry.untitled(PersonRegistry.words($0), keeping: called) }
+                .filter { !$0.isEmpty }
+            let goesBy = lead.names.union(lead.aliases)
+            forms[p.id] = written
+            // Initial → the words it stands for, so a word can be left out of its own initial.
+            for word in written.prefix(1 + p.fullNames.count).joined() where word.count >= 2 {
+                initials[p.id, default: [:]][String(word.prefix(1)), default: []].insert(word)
+            }
+            said[p.id] = Set(written.joined().filter { $0.count >= 2 })
+            lastWords[p.id] = Set(written.compactMap { $0.count >= 2 ? $0.last : nil }).subtracting(goesBy)
+            family.formUnion(said[p.id, default: []].subtracting(goesBy))
             let shown = PersonRegistry.words(p.displayName)
             if let first = shown.first, first.count >= 2 {
                 givenClaims[first, default: []].append(p.id)
@@ -235,18 +266,24 @@ public struct PersonRegistry: Sendable {
         for (token, ids) in owners where ids.count == 1 { strongMap[token] = ids.first! }
         strong = strongMap
         var givenMap: [String: String] = [:]
+        var alone: [String: (id: String, sharers: [String])] = [:]
         for (token, claims) in givenClaims where (owners[token]?.count ?? 0) > 1 {
             if claims.count == 1 {
                 givenMap[token] = claims[0]
             } else if let exact = exactClaims[token], exact.count == 1 {
-                givenMap[token] = exact[0]
+                alone[token] = (exact[0], claims.filter { $0 != exact[0] })
             }
         }
         given = givenMap
+        givenAlone = alone
         leads = leadWords
         nameLeads = givenNames
-        nameWords = tokensByPerson
-        everyWord = tokensByPerson.values.reduce(into: Set<String>()) { $0.formUnion($1) }
+        nameWords = said
+        everyWord = said.values.reduce(into: Set<String>()) { $0.formUnion($1) }
+        nameForms = forms
+        surnames = lastWords
+        paperInitials = initials
+        familyWords = family
         phrases = phraseList.sorted {
             $0.tokens.count != $1.tokens.count ? $0.tokens.count > $1.tokens.count
                                                : $0.tokens.lexicographicallyPrecedes($1.tokens)
@@ -293,28 +330,28 @@ public struct PersonRegistry: Sendable {
 
     /// The words a person goes by, read off how their names are written rather than declared:
     /// - `names`: the first word of what the tree calls them, and the word each full name starts
-    ///   with, unless that full name is written surname first: it ends with the name the tree
-    ///   calls them ("Lindqvist Sigrid"), or starts with a word another name of theirs ends with.
-    ///   Someone called by a middle name still answers to their first ("Ingrid Majken Holm").
+    ///   with, unless that full name may be written surname first: the name the tree calls them
+    ///   comes later in it ("Lindqvist Sigrid", "Eriksson Anna Maria"), or it starts with a word
+    ///   another name of theirs ends with. Someone the tree calls by a middle name ("Majken", of
+    ///   "Ingrid Majken Holm") looks the same, so their first name is not gone by either: the
+    ///   name as written is still theirs (``named(by:)``), and a relative's never is.
     /// - `aliases`: the first word of each alias ("Mom").
     ///
-    /// Never a middle name or a surname, and never an initial.
+    /// Never a middle name, a surname, a title or an initial.
     static func leadWords(of person: Person) -> (names: Set<String>, aliases: Set<String>) {
-        let shown = words(person.displayName).first
-        let lasts = Set(person.nameForms.compactMap { form -> String? in
-            let all = words(form)
-            return all.count >= 2 ? all.last : nil
-        })
+        let shown = untitled(words(person.displayName)).first
+        let forms = person.nameForms.map { untitled(words($0), keeping: shown) }
+        let lasts = Set(forms.compactMap { $0.count >= 2 ? $0.last : nil })
         var names = Set<String>()
         if let shown { names.insert(shown) }
         for name in person.fullNames {
-            let all = words(name)
+            let all = untitled(words(name), keeping: shown)
             guard let first = all.first, first != shown else { continue }
-            if all.count >= 2, all.last == shown { continue }
+            if let shown, all.dropFirst().contains(shown) { continue }
             if lasts.contains(first) { continue }
             names.insert(first)
         }
-        let aliases = Set(person.aliases.compactMap { words($0).first })
+        let aliases = Set(person.aliases.compactMap { untitled(words($0)).first })
         return (names.filter { $0.count >= 2 }, aliases.filter { $0.count >= 2 })
     }
 
@@ -322,42 +359,101 @@ public struct PersonRegistry: Sendable {
     /// name in People stays a name.
     static let titles: Set<String> = ["mr", "mrs", "ms", "miss", "mx", "dr", "shri", "smt", "sri"]
 
+    /// What follows a name behind a comma and is no given name: "Holm, Jr."
+    static let suffixes: Set<String> = ["jr", "sr", "ii", "iii", "iv"]
+
+    /// A name's words with the titles in front of it dropped ("Dr. Anna Eriksson"), unless the
+    /// title is all there is, or is what the tree calls them (`shown`).
+    static func untitled(_ words: [String], keeping shown: String? = nil) -> [String] {
+        var words = words[...]
+        while words.count > 1, let first = words.first, titles.contains(first), first != shown {
+            words = words.dropFirst()
+        }
+        return Array(words)
+    }
+
+    /// One holder's name off a name line.
+    struct PrintedName: Equatable {
+        /// Its words as a name is said, given names first: what follows a comma leads.
+        var words: [String]
+        /// Its words as printed, when a comma put the surname first; nil when it was read
+        /// straight off, and nothing says which order it is in.
+        var surnameFirst: [String]?
+    }
+
+    /// The holders a name line prints: joint holders apart ("… and …", "… or …", "&", ";"), and
+    /// each one's words in the order a name is said, so "ERIKSSON, ANNA MARIA" is Anna Maria
+    /// Eriksson. A comma before a suffix ("Holm, Jr.") turns nothing round.
+    static func holders(in line: String) -> [PrintedName] {
+        let spaced = line.replacingOccurrences(of: "&", with: " and ").replacingOccurrences(of: ";", with: " and ")
+        let chunks = spaced.split(whereSeparator: \.isWhitespace).map(String.init)
+        var groups: [[String]] = [[]]
+        for (index, chunk) in chunks.enumerated() {
+            let joins = ["and", "or"].contains(chunk.lowercased())
+            // "Or Holm" is a name, and so is a line's last word: a joint line has a holder each side.
+            if joins, groups[groups.count - 1].contains(where: { !words($0).isEmpty }),
+               chunks[(index + 1)...].contains(where: { !["and", "or"].contains($0.lowercased()) && !words($0).isEmpty }) {
+                groups.append([])
+            } else {
+                groups[groups.count - 1].append(chunk)
+            }
+        }
+        return groups.compactMap { group in
+            let text = group.joined(separator: " ")
+            let halves = text.split(separator: ",", omittingEmptySubsequences: false).map { words(String($0)) }
+            if halves.count == 2, !halves[0].isEmpty, !halves[1].isEmpty,
+               !halves[1].allSatisfy(suffixes.contains) {
+                return PrintedName(words: halves[1] + halves[0], surnameFirst: halves[0] + halves[1])
+            }
+            let all = words(text)
+            return all.isEmpty ? nil : PrintedName(words: all, surnameFirst: nil)
+        }
+    }
+
     /// Who a printed personal name is: a line known to be one person's name, as the holder on an
     /// ID is. Stricter than ``detect(in:)``, which reads any text. In a file's name a surname only
     /// one person has says the paper is theirs; on a name line it says only that the holder is of
     /// their family: "Greta Lindqvist" is not Sigrid, the one Lindqvist in People, and under a
     /// patronymic neither is "Henrik Lindqvist", her father, though both words are in her name.
     ///
-    /// So the line names a person only by their given name, where a given name is printed: one
-    /// of ``leads``, with nothing before it but their own names. "Sigrid H. Lindqvist" and
-    /// "LINDQVIST, SIGRID" are hers; "Henrik Sigrid" is a Henrik, whatever follows. Without it:
-    /// - its initial, when every whole word on the line is theirs: "S. H. Lindqvist" is Sigrid,
-    ///   as a bank prints it, and "G. Lindqvist" and "S. Greta Lindqvist" are not;
-    /// - or the given name one letter off, as a scan misreads it, when it is four letters or more,
-    ///   is nobody's name in People, and every other word is theirs: "Sigrld Lindqvist".
+    /// The line names a person in one of four ways, and no other:
+    /// - **A name of theirs as written**, word for word, each whole or cut to its initial:
+    ///   "Sigrid H. Lindqvist" and "S. H. Lindqvist" for Sigrid Henrik Lindqvist.
+    /// - **A name they go by** (``leads``) with nothing before it but their own names: "Sigrid
+    ///   Lindqvist", "LINDQVIST, SIGRID", "Sigrid Holm". "Henrik Sigrid" is a Henrik. When the
+    ///   name is also a surname or middle name of someone else in People, as a father's given
+    ///   name is under a patronymic, it takes more: another word of theirs beside it, or nothing
+    ///   else on the line, and no initial before it that is not their own. So "Henrik Lindqvist"
+    ///   is Henrik, and "HENRIK OLOF" and "O. Henrik" are not: an Olof Henrik is as likely.
+    /// - **The initial of a given name**, where a given name is printed, when every whole word
+    ///   on the line is theirs: "S. Lindqvist", "LINDQVIST S". Not "G. Lindqvist", "S. Greta
+    ///   Lindqvist" or "Henrik S. Lindqvist".
+    /// - **A given name a scan misread** (``misread(_:as:)``), four letters or more, the word
+    ///   nobody's name in People, and every other word theirs: "Sigrld Lindqvist".
     ///
-    /// When the line fits two people, it is the one more of whose names it prints ("Anna
-    /// Lindqvist" with two Annas in People); a tie names both, and the caller has no one.
-    /// Joint holders ("… and …") are each read alone.
+    /// A comma puts the surname first, so what follows it is read as the given names. When the
+    /// line fits two people, it is the one more of whose names it prints ("Anna Lindqvist" with
+    /// two Annas in People); a tie names both, and the caller has no one. Joint holders are each
+    /// read alone (``holders(in:)``).
     public func named(by printedName: String) -> Set<String> {
         var named = Set<String>()
-        let joined = printedName.replacingOccurrences(of: "&", with: " and ").replacingOccurrences(of: ";", with: " and ")
-        for holder in PersonRegistry.words(joined).split(separator: "and") {
-            named.formUnion(goingBy(Array(holder)))
+        for holder in PersonRegistry.holders(in: printedName) {
+            named.formUnion(goingBy(holder))
         }
         return named
     }
 
-    /// ``named(by:)`` for one holder's words.
-    private func goingBy(_ line: [String]) -> Set<String> {
-        let words = line.filter { !PersonRegistry.titles.contains($0) || everyWord.contains($0) }
-        let whole = words.filter { $0.count >= 2 }
-        guard !whole.isEmpty else { return [] }
-        let initials = Set(words.filter { $0.count == 1 })
+    /// ``named(by:)`` for one holder.
+    private func goingBy(_ holder: PrintedName) -> Set<String> {
+        func untitled(_ line: [String]) -> [String] {
+            line.filter { !PersonRegistry.titles.contains($0) || everyWord.contains($0) }
+        }
+        let name = PrintedName(words: untitled(holder.words), surnameFirst: holder.surnameFirst.map(untitled))
+        guard name.words.contains(where: { $0.count >= 2 }) else { return [] }
         var most = 0
         var winners = Set<String>()
         for person in people {
-            guard let printed = namesPrinted(of: person.id, whole: whole, initials: initials) else { continue }
+            guard let printed = namesPrinted(of: person.id, in: name) else { continue }
             if printed > most {
                 most = printed
                 winners = [person.id]
@@ -368,41 +464,99 @@ public struct PersonRegistry: Sendable {
         return winners
     }
 
-    /// How many of the line's whole words are this person's names, or nil when the line is not
-    /// their name (``named(by:)``).
-    private func namesPrinted(of id: String, whole: [String], initials: Set<String>) -> Int? {
-        guard let theirs = nameWords[id], let leads = leads[id], let given = nameLeads[id] else { return nil }
-        if let at = whole.firstIndex(where: leads.contains) {
-            guard whole[..<at].allSatisfy(theirs.contains) else { return nil }
-            return whole.count(where: theirs.contains)
+    /// How many of the name's whole words are this person's names, or nil when it is not their
+    /// name (``named(by:)``).
+    private func namesPrinted(of id: String, in name: PrintedName) -> Int? {
+        guard let theirs = nameWords[id], let leads = leads[id], let given = nameLeads[id],
+              let forms = nameForms[id] else { return nil }
+        let words = name.words
+        let whole = words.filter { $0.count >= 2 }
+        let covered = whole.count(where: theirs.contains)
+
+        // A name of theirs as written.
+        if forms.contains(where: { form in
+            PersonRegistry.prints(form, as: words) || name.surnameFirst.map { PersonRegistry.prints(form, as: $0) } == true
+        }) { return covered }
+
+        // A name they go by.
+        if let at = words.firstIndex(where: leads.contains) {
+            let before = words[..<at]
+            guard before.allSatisfy({ $0.count < 2 || theirs.contains($0) }) else { return nil }
+            if familyWords.contains(words[at]) {
+                // An initial before it stands for another word of theirs, as a father's name does
+                // in front of a given one ("H. Sigrid"); any other is somebody else's given name.
+                let lead = words[at]
+                let initials = paperInitials[id] ?? [:]
+                guard before.allSatisfy({ $0.count >= 2 || initials[$0]?.contains(where: { $0 != lead }) == true }),
+                      covered >= 2 || whole.count == 1 else { return nil }
+            }
+            return covered
         }
+
+        // The initial of a given name, where a given name is printed.
         let others = whole.filter { !theirs.contains($0) }
         if others.isEmpty {
-            return given.contains { initials.contains(String($0.prefix(1))) } ? whole.count : nil
+            func isGiven(_ word: String) -> Bool { word.count == 1 && given.contains { $0.hasPrefix(word) } }
+            if let first = words.first, isGiven(first) { return covered }
+            // Surname first with no comma: "LINDQVIST S".
+            let surname = words.prefix { $0.count >= 2 }
+            if name.surnameFirst == nil, !surname.isEmpty, surname.count < words.count,
+               surname.allSatisfy({ surnames[id]?.contains($0) == true }), isGiven(words[surname.count]) {
+                return covered
+            }
+            return nil
         }
-        guard others.count == 1, whole.count >= 2, let misread = others.first, misread.count >= 4,
-              !everyWord.contains(misread),
-              given.contains(where: { $0.count >= 4 && PersonRegistry.oneLetterApart($0, misread) }) else { return nil }
-        return whole.count
+
+        // A given name a scan misread.
+        guard others.count == 1, whole.count >= 2, let read = others.first, read.count >= 4,
+              !everyWord.contains(read),
+              given.contains(where: { $0.count >= 4 && PersonRegistry.misread($0, as: read) }) else { return nil }
+        return covered + 1
     }
 
-    /// Whether one letter changed, added or dropped turns `a` into `b`.
-    static func oneLetterApart(_ a: String, _ b: String) -> Bool {
-        let (a, b) = (Array(a), Array(b))
-        guard a != b, abs(a.count - b.count) <= 1 else { return false }
-        var same = 0
-        while same < min(a.count, b.count), a[same] == b[same] { same += 1 }
-        if a.count == b.count { return a[(same + 1)...] == b[(same + 1)...] }
-        let (long, short) = a.count > b.count ? (a, b) : (b, a)
-        return long[(same + 1)...] == short[same...]
+    /// Whether `printed` is the name `form`, word for word, each one whole or cut to its initial,
+    /// and one at least whole.
+    static func prints(_ form: [String], as printed: [String]) -> Bool {
+        guard form.count == printed.count else { return false }
+        var whole = false
+        for (word, said) in zip(form, printed) {
+            if word == said {
+                whole = whole || word.count >= 2
+            } else if said.count != 1 || !word.hasPrefix(said) {
+                return false
+            }
+        }
+        return whole
     }
 
-    /// Who a folder's name says its papers are: a whole name of theirs, or a name they go by.
-    /// Never a surname alone, which is a family's folder ("Lindqvist"), or a relative's ("Greta
-    /// Lindqvist", when Sigrid is the one Lindqvist in People).
+    /// Letters and digits a scan takes for one another.
+    static let lookAlikes: [Set<Character>] = [["i", "l", "1"], ["o", "0"], ["u", "v"], ["s", "5"],
+                                               ["b", "8"], ["z", "2"], ["g", "6", "9"]]
+
+    /// Whether a scan could have read `name` as `read`: one letter taken for its look-alike
+    /// ("Sigrld", "S1grid"), or "rn" for "m" ("Bemard"). Not any one letter off: Erika is not
+    /// Erik, and Anne is not Anna.
+    static func misread(_ name: String, as read: String) -> Bool {
+        guard name != read else { return false }
+        let (a, b) = (Array(name), Array(read))
+        if a.count == b.count {
+            let differing = zip(a, b).filter { $0 != $1 }
+            guard differing.count == 1, let (was, seen) = differing.first else { return false }
+            return lookAlikes.contains { $0.contains(was) && $0.contains(seen) }
+        }
+        return abs(a.count - b.count) == 1
+            && name.replacingOccurrences(of: "rn", with: "m") == read.replacingOccurrences(of: "rn", with: "m")
+    }
+
+    /// Who a folder's name says its papers are: a whole name of theirs, or a name of theirs with
+    /// a name they go by somewhere in it. Never a surname alone, which is a family's folder
+    /// ("Lindqvist"), or a relative's ("Greta Lindqvist", when Sigrid is the one Lindqvist in
+    /// People). A folder's name is not known to be a name, so its order says nothing: "Olof
+    /// Henrik" is still Henrik's.
     public func named(inFolder name: String) -> Set<String> {
-        Set(explain(in: name).matches.filter { match in
-            match.isPhrase || match.words.contains { leads[match.personId]?.contains($0) == true }
+        let present = Set(PersonRegistry.words(name))
+        return Set(explain(in: name).matches.filter { match in
+            match.isPhrase || leads[match.personId]?.isDisjoint(with: present) == false
         }.map(\.personId))
     }
 
@@ -450,7 +604,7 @@ public struct PersonRegistry: Sendable {
         }
 
         for (i, t) in tokens.enumerated() where consumedBy[i] == nil && t.count >= 2 {
-            guard let id = strong[t] ?? given[t] else { continue }
+            guard let id = strong[t] ?? given[t] ?? calledAlone(t, among: tokens) else { continue }
             // Compared on `words`, not `form`: `form` is the roster's spelling (`Mom`) and `t` is
             // lowercased, so comparing `form` would list `Mom - Mom passport.pdf`'s match twice.
             if matches.contains(where: { $0.personId == id && !$0.isPhrase && $0.words == [t] }) { continue }
@@ -458,6 +612,19 @@ public struct PersonRegistry: Sendable {
                                        words: [t], isPhrase: false))
         }
         return PersonMatchReport(matches: matches, absorbed: absorbed)
+    }
+
+    /// Who a first name two people share means when it is not inside a whole name: the one the
+    /// tree calls by that word alone, unless the text carries a word of the other's that is not
+    /// theirs: in "Lindqvist, Anna" the surname has said which Anna.
+    private func calledAlone(_ token: String, among tokens: [String]) -> String? {
+        guard let alone = givenAlone[token] else { return nil }
+        let own = nameWords[alone.id] ?? []
+        for other in alone.sharers {
+            guard let theirs = nameWords[other] else { continue }
+            if tokens.contains(where: { theirs.contains($0) && !own.contains($0) }) { return nil }
+        }
+        return alone.id
     }
 
     /// A single matched word, spelled the way the roster spells it: `Mom`, not `mom`.

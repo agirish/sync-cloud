@@ -449,11 +449,23 @@ public final class VaultModel: ObservableObject {
     public var people: [Person] = [] {
         willSet { if newValue != people { objectWillChange.send() } }
         didSet {
+            compiledPeople = nil
             rowsRevision &+= 1
             resplitWaiting()
             keepSelectionVisible()
         }
     }
+
+    /// People's names compiled for matching, once between changes to People: compiling
+    /// tokenises every name (VT66), and a menu or a card asks as it draws.
+    public var peopleRegistry: PersonRegistry {
+        if let compiledPeople { return compiledPeople }
+        let compiled = PersonRegistry(people: people)
+        compiledPeople = compiled
+        return compiled
+    }
+
+    private var compiledPeople: PersonRegistry?
 
     /// Current, Archive or Other Finds.
     @Published public var tab: VaultStanding.Tab = .current { didSet { keepSelectionVisible() } }
@@ -523,7 +535,7 @@ public final class VaultModel: ObservableObject {
     private(set) var rowsMerges = 0
 
     /// The person in the household a printed name answers to, when exactly one does. By their
-    /// given name, its initial or a one-letter misreading of it, never a surname or a middle name
+    /// given name, its initial or a scan's misreading of it, never a surname or a middle name
     /// alone (``PersonRegistry/named(by:)``): a parent's card is not their child's for sharing
     /// those.
     public nonisolated static func person(named holder: String?, among people: [Person]) -> String? {
@@ -675,6 +687,21 @@ public final class VaultModel: ObservableObject {
         let before = visibleIDs
         choose(.assignment(assignment), for: id)
         keepSelection(near: before)
+    }
+
+    /// Makes an ID a person's. By its document's name when that already makes it theirs, as it
+    /// does once they are added by it, so nothing is chosen that the Vault works out itself and
+    /// a later correction of the name still moves it. By choice otherwise: the name is not
+    /// theirs, or it is another ID's lent to this one (a visa's, from the passport it is in)
+    /// while that one is someone else's.
+    public func give(_ id: UUID, to person: String) {
+        let holder = rows.first { $0.id == id }?.facts?.holder
+        guard VaultModel.person(named: holder, in: peopleRegistry) == person else {
+            assign(id, to: .person(person))
+            return
+        }
+        assign(id, to: nil)
+        if rows.first(where: { $0.id == id })?.personID != person { assign(id, to: .person(person)) }
     }
 
     /// The rows the tab, the person filter and the search leave. A search looks in every tab:

@@ -2578,6 +2578,7 @@ struct ContentView: View {
             onAddPerson: { name, fullNames in
                 syncManager.filingPeopleStore?.add(displayName: name, fullNames: fullNames, fromVault: true)
             },
+            peopleRefusal: { SettingsPeople(store: syncManager.filingPeopleStore).refusal },
             // What Quick Look shows for the Vault, if anything: so Space toggles it, it follows the
             // chosen number, and it closes when that number may no longer be shown.
             quickLookPath: quickLookFromVault ? quickLookURL?.path : nil,

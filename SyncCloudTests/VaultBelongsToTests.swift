@@ -85,15 +85,47 @@ import Testing
                 == .add(displayName: "Greta", fullNames: ["Greta Maria Eriksson"]))
         let greta = Person(id: "greta", displayName: "Greta", fullNames: ["Greta Maria Eriksson"])
         rig.model.people = rig.model.people + [greta]
-        #expect(VaultCard.choice(giving: holder, to: "greta", among: rig.model.people) == nil)
-        #expect(rig.model.rows.first { $0.id == relative }?.personID == "greta")
+        rig.model.give(relative, to: "greta")
+        var row = try #require(rig.model.rows.first { $0.id == relative })
+        #expect(row.personID == "greta" && row.assignment == nil)
         #expect(try Self.offers(rig.model, relative).reset == nil, "nothing chosen, so nothing to take back")
         // A card that prints no name, or another's, is theirs only by choice.
-        #expect(VaultCard.choice(giving: nil, to: "greta", among: rig.model.people) == .person("greta"))
-        #expect(VaultCard.choice(giving: "Anna Maria Eriksson", to: "greta", among: rig.model.people) == .person("greta"))
+        rig.model.give(nameless, to: "greta")
+        row = try #require(rig.model.rows.first { $0.id == nameless })
+        #expect(row.personID == "greta" && row.assignment == .person("greta"))
+        rig.model.give(relative, to: "erik")
+        row = try #require(rig.model.rows.first { $0.id == relative })
+        #expect(row.personID == "erik" && row.assignment == .person("erik"))
         // An ID is there to be given while the Vault holds it, and not one it never had.
         #expect(rig.model.canChoose(for: nameless))
         #expect(!rig.model.canChoose(for: UUID()))
+    }
+
+    /// Given to Anna before its own person could be added, the card is that person's once they
+    /// are: the choice for Anna is taken back, and nothing is chosen in its place.
+    @Test func addingTheirOwnPersonTakesAnEarlierChoiceBack() async throws {
+        let (rig, relative, _) = try await Self.read(); defer { rig.cleanUp() }
+        rig.model.assign(relative, to: .person("anna"))
+        #expect(try Self.offers(rig.model, relative).addNamed != nil)
+        rig.model.people = rig.model.people + [Person(id: "greta", displayName: "Greta", fullNames: ["Greta Maria Eriksson"])]
+        #expect(rig.model.rows.first { $0.id == relative }?.personID == "anna", "a choice outlasts People changing")
+        rig.model.give(relative, to: "greta")
+        let row = try #require(rig.model.rows.first { $0.id == relative })
+        #expect(row.personID == "greta" && row.assignment == nil)
+        #expect(rig.model.peopleRegistry.named(by: "Greta Maria Eriksson") == ["greta"], "People's names are compiled again when People changes")
+    }
+
+    /// A line of two holders, or of no name, is not one person to add in a click.
+    @Test func aLineThatIsNoOneNameIsNotOfferedToAdd() async throws {
+        let (rig, relative, _) = try await Self.read(); defer { rig.cleanUp() }
+        var row = try #require(rig.model.rows.first { $0.id == relative })
+        for holder in ["GRETA ERIKSSON AND MATTIAS ERIKSSON", "Greta & Mattias Holm", "G.", "—"] {
+            row.facts?.holder = holder
+            let offers = VaultCard.belongsToOffers(row, people: rig.model.people)
+            #expect(offers.addNamed == nil && offers.matches == 0, "\(holder)")
+        }
+        row.facts?.holder = "Mattias Holm"
+        #expect(VaultCard.belongsToOffers(row, people: rig.model.people).addNamed == "Mattias Holm")
     }
 
     /// Someone People already lists by the document's name is not offered again.

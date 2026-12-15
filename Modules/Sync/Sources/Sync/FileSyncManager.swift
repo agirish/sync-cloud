@@ -1143,13 +1143,16 @@ public class FileSyncManager: ObservableObject {
             filingPersonRegistry = filingPeopleStore?.registry ?? filingPersonRegistry
             peopleCancellable = filingPeopleStore?.$people
                 .dropFirst()
-                .sink { [weak self] _ in
+                .sink { [weak self] people in
                     guard let self, let store = self.filingPeopleStore else { return }
                     // Announced on THIS object explicitly, for the reason `keptNamesStore` is: the
                     // store is a separate ObservableObject behind a plain var, so a view watching
                     // only the manager sees nothing.
                     self.objectWillChange.send()
-                    self.filingPersonRegistry = store.registry
+                    // From the list being published: this runs before the store holds it, so
+                    // `store.registry` is still the list before, and an add to a list in the
+                    // user's own order, which publishes once, would be left out.
+                    self.filingPersonRegistry = PersonRegistry(people: people, source: store.source)
                 }
             peopleSaveCancellable = filingPeopleStore?.$savedRevision
                 .dropFirst()

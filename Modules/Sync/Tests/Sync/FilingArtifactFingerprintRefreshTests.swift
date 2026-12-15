@@ -75,6 +75,23 @@ import Testing
                 "the registry is no longer recompiled when the roster changes")
     }
 
+    /// An add to a list the user arranged publishes once, before the store holds it: the
+    /// registry is compiled from the list published, or it would lack the newcomer until the
+    /// next edit, and Organize would not know someone the Vault just added.
+    @Test func anAddToAListInTheUsersOwnOrderReachesTheRegistry() throws {
+        let dir = try makeSplitProfiles()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let manager = try makeManager(dir)
+        let store = try #require(manager.filingPeopleStore)
+        store.add(displayName: "Granny")
+        store.add(displayName: "Uncle")
+        let last = try #require(store.people.last)
+        try #require(store.move(id: last.id, up: true) && store.orderIsCustom, "fixture: the list is in the user's order")
+        store.add(displayName: "Cousin", fullNames: ["Cousin Forebear"], fromVault: true)
+        #expect(manager.filingPersonRegistry?.people.map(\.id) == store.people.map(\.id))
+        #expect(manager.filingPersonRegistry?.detect(in: "Cousin Forebear - passport.pdf") == ["cousin"])
+    }
+
     /// When the profile goes away the previous digest must not stay behind with the cache still
     /// on, recording verdicts under a digest that no longer describes the question.
     @Test func aVanishedProfileTurnsTheCacheOffRatherThanKeepingAStaleDigest() throws {

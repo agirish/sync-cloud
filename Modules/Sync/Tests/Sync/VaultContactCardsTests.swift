@@ -75,17 +75,57 @@ import Testing
         let anna = try #require(model.peopleSections.first { $0.personID == "anna" })
         let tile = try #require(anna.contactItem(.addresses, tab: .current, contacts: model.contacts["anna"] ?? VaultContacts()))
         #expect(tile.people == ["anna"] && tile.value == Self.larkspur.oneLine)
-        #expect(model.asListed(tile).people == ["erik", "anna"])
+        #expect(model.asListed(tile).people == ["anna", "erik"], "everyone there, the tile's own person first")
         model.personFilter = .household
         model.query = "nothing matches this"
         #expect(model.contactCards.isEmpty)
-        #expect(model.asListed(tile).people == ["erik", "anna"], "the tile is on screen whatever the cards show")
+        #expect(model.asListed(tile).people == ["anna", "erik"], "the tile is on screen whatever the cards show")
+        model.tab = .other
+        #expect(model.asListed(tile).people == ["anna", "erik"], "People draws Current's tiles on Other Finds")
+        model.tab = .current
         // A phone is one person's wherever it is listed, and a card of nobody in People has no one.
         let phone = try #require(anna.contactItem(.phones, tab: .current, contacts: model.contacts["anna"] ?? VaultContacts()))
         #expect(model.asListed(phone) == phone)
         var nobody = tile
         nobody.people = []
         #expect(model.asListed(nobody).people == [])
+    }
+
+    /// Two people's papers can print one address two ways. The tile's details show the tile's
+    /// own printing, with the other person named beside its own.
+    @Test func aTilesSharedAddressKeepsItsOwnPrinting() async throws {
+        let rig = try Rig(); defer { rig.cleanUp() }
+        let model = await Self.model(rig)
+        var withUnit = Self.larkspur
+        withUnit.unit = "Apt 2"
+        #expect(withUnit.key == Self.larkspur.key, "one address, printed two ways")
+        #expect(model.setAddress(withUnit, for: "anna", alsoFor: [], replacing: nil))
+        let anna = try #require(model.peopleSections.first { $0.personID == "anna" })
+        let tile = try #require(anna.contactItem(.addresses, tab: .current, contacts: model.contacts["anna"] ?? VaultContacts()))
+        try #require(tile.address?.address.unit == "Apt 2", "her typed printing leads on her tile")
+        let listed = try #require(model.contactCards.first { $0.kind == .addresses }?.items.first { $0.id == tile.id })
+        try #require(listed.people == ["erik", "anna"] && listed.address?.address.unit == nil, "the card's row is Erik's printing")
+        let shown = model.asListed(tile)
+        #expect(shown.people == ["anna", "erik"])
+        #expect(shown.value == tile.value && shown.address?.address.unit == "Apt 2")
+        #expect(shown.address?.rows.map(\.id) == listed.address?.rows.map(\.id), "with the papers the card's row has")
+    }
+
+    /// A contact row a search or a choice hides is still one the cards have; one taken away is not.
+    @Test func aHiddenContactIsStillListedAndARemovedOneIsNot() async throws {
+        let rig = try Rig(); defer { rig.cleanUp() }
+        let model = await Self.model(rig)
+        let phone = try #require(Self.card(model, .phones)?.items.first { $0.people == ["anna"] })
+        let past = try #require(model.peopleSections.first { $0.personID == "anna" }?
+            .contactItem(.addresses, tab: .archive, contacts: model.contacts["anna"] ?? VaultContacts()))
+        #expect(model.listsContact(phone.id) && model.listsContact(past.id), "on either tab")
+        model.query = "nothing matches this"
+        model.personFilter = .household
+        #expect(model.contactItems.isEmpty && model.listsContact(phone.id))
+        model.query = ""
+        model.personFilter = .everyone
+        model.removePhone(at: try #require(phone.index), for: "anna")
+        #expect(!model.listsContact(phone.id))
     }
 
     @Test func aPersonFilterKeepsTheirRowsAndASharedAddressKeepsEveryone() async throws {

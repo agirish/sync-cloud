@@ -33,13 +33,17 @@ struct VaultPrintedContacts: Equatable {
 extension VaultReading {
 
     /// Who in People a line names, and by which words: someone is named by two words of their
-    /// names or more, one of them a name they go by ("Anna Eriksson", "ANNA M ERIKSSON"), so a
-    /// stranger sharing one ("Dr. Anna Lee", "Berq Plumbing") is not taken for them, and neither
-    /// is a relative sharing the rest ("Greta Maria Eriksson": ``PersonRegistry/leadWords(of:)``).
-    /// One word names them only in a field of a name and nothing else ("FN ANNA", "LN ERIKSSON",
-    /// "First Name: Anna"), as a license's front prints its names a line each.
+    /// names or more, one of them a name they go by ("Anna Eriksson", "ANNA M ERIKSSON") or with
+    /// the initial of one just before them ("A MARIA ERIKSSON"), so a stranger sharing one
+    /// ("Dr. Anna Lee", "Berq Plumbing") is not taken for them, and neither is a relative sharing
+    /// the rest ("Greta Maria Eriksson": ``PersonRegistry/leadWords(of:)``). A line is not known
+    /// to be a name, so its order is not read: a relative whose line also holds a name they go
+    /// by ("Greta Anna Eriksson") is still taken for them.
+    /// Fewer words, or none they go by, name them only in a field of a name and nothing else
+    /// ("FN ANNA", "LN ERIKSSON", "Last Name: Maria Eriksson"), as a license's front prints its
+    /// names a line each.
     struct NameIndex {
-        let people: [(id: String, words: Set<String>, leads: Set<String>)]
+        let people: [(id: String, words: Set<String>, leads: Set<String>, initials: Set<String>)]
         /// Every word of everyone's names.
         let allWords: Set<String>
 
@@ -47,7 +51,7 @@ extension VaultReading {
             self.people = people.map { person in
                 let lead = PersonRegistry.leadWords(of: person)
                 return (person.id, Set(person.nameForms.flatMap(PersonRegistry.words).filter { $0.count >= 2 }),
-                        lead.names.union(lead.aliases))
+                        lead.names.union(lead.aliases), Set(lead.names.map { String($0.prefix(1)) }))
             }
             allWords = self.people.reduce(into: Set<String>()) { $0.formUnion($1.words) }
         }
@@ -58,14 +62,19 @@ extension VaultReading {
             var ids = Set<String>()
             var spent = Set<String>()
             var partly: [(String, Set<String>)] = []
-            for (id, theirs, leads) in people where !theirs.isEmpty {
+            for (id, theirs, leads, initials) in people where !theirs.isEmpty {
                 let hit = theirs.intersection(present)
-                if hit.count >= min(2, theirs.count) {
-                    // Their other names with no name they go by: a relative's line, not theirs.
-                    guard !hit.isDisjoint(with: leads) else { continue }
+                guard !hit.isEmpty else { continue }
+                // Their other names with no name they go by, whole or as its initial: a
+                // relative's line, unless it is a name's field.
+                var goneBy = !hit.isDisjoint(with: leads)
+                if !goneBy, let first = words.firstIndex(where: hit.contains), first > 0 {
+                    goneBy = initials.contains(words[first - 1])
+                }
+                if goneBy, hit.count >= min(2, theirs.count) {
                     ids.insert(id)
                     spent.formUnion(hit)
-                } else if !hit.isEmpty {
+                } else {
                     partly.append((id, hit))
                 }
             }

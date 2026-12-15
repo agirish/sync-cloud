@@ -264,6 +264,20 @@ extension VaultContactReadingTests {
         #expect((Self.source(hers, people: people)?.phones ?? []).count == 1)
     }
 
+    /// Her given name cut to its initial, in front of her other names, is still her; another
+    /// initial there is a relative. Her other names alone are hers only in a name's field.
+    @Test func anInitialBeforeTheirOtherNamesIsThem() {
+        let names = VaultReading.NameIndex([Person(id: "anna", displayName: "Anna", fullNames: ["Anna Maria Eriksson"])])
+        #expect(names.named(in: ["a", "maria", "eriksson"]).people == ["anna"])
+        #expect(names.named(in: ["anna", "eriksson"]).people == ["anna"])
+        #expect(names.named(in: ["g", "maria", "eriksson"]).people == [])
+        #expect(names.named(in: ["maria", "eriksson"]).people == [])
+        #expect(names.named(in: ["greta", "maria", "eriksson"]).people == [])
+        #expect(names.named(in: ["last", "name", "maria", "eriksson"]).people == ["anna"], "a name's field, as before")
+        #expect(names.named(in: ["ln", "eriksson"]).people == ["anna"])
+        #expect(names.named(in: ["berq", "eriksson", "plumbing"]).people == [])
+    }
+
     @Test func careOfOnTheNamesOwnLineIsSomeoneElsesAddress() {
         for name in ["ANNA ERIKSSON C/O JOHN DOE", "ANNA ERIKSSON C/O BRENNAN", "ANNA ERIKSSON IN CARE OF J SMITH"] {
             #expect(Self.address([Self.account, name, "100 MAIN ST", "FAIRHAVEN CA 94999"]) == nil, "\(name)")

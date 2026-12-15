@@ -205,10 +205,28 @@ extension VaultModel {
     /// `item` itself when they do not. A People tile's address is one person's, and the Contact
     /// card's row for it names everyone who lives there: opened from the tile, its details name
     /// them all, and Edit… and Not Their Address… act for all of them, as they do from the card.
+    /// The tile's own person leads and its own printing is kept: two people's papers can print
+    /// one address two ways ("Ln" and "Lane, Apt 2"), and the details show what the tile did.
     public func asListed(_ item: VaultContactCard.Item) -> VaultContactCard.Item {
         guard item.kind == .addresses, !item.people.isEmpty else { return item }
-        let listed = Self.contactCards(rows: rows, people: people, contacts: contacts, tab: tab, query: "",
-                                       person: .everyone, geo: .all, kind: nil)
-        return listed.first { $0.kind == .addresses }?.items.first { $0.id == item.id } ?? item
+        // Other Finds lists no contacts of its own: People draws Current's there.
+        let listed = Self.contactCards(rows: rows, people: people, contacts: contacts, tab: tab == .other ? .current : tab,
+                                       query: "", person: .everyone, geo: .all, kind: nil)
+        guard var shared = listed.first(where: { $0.kind == .addresses })?.items.first(where: { $0.id == item.id })
+        else { return item }
+        shared.value = item.value
+        if let own = item.address { shared.address?.address = own.address }
+        shared.people = item.people + shared.people.filter { !item.people.contains($0) }
+        return shared
+    }
+
+    /// Whether the Contact cards have a row with `id` on either tab, with nothing searched or
+    /// filtered out: false once it is gone for good (taken away, or its number or address
+    /// changed), not when a search or a choice only hides it.
+    public func listsContact(_ id: String) -> Bool {
+        [VaultStanding.Tab.current, .archive].contains { tab in
+            Self.contactCards(rows: rows, people: people, contacts: contacts, tab: tab, query: "",
+                              person: .everyone, geo: .all, kind: nil).contains { $0.items.contains { $0.id == id } }
+        }
     }
 }

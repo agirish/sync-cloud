@@ -193,4 +193,53 @@ import Testing
         editor?.performClose(nil)
         editor?.close()
     }
+    /// A click on a tile chooses it in place of any ID; a space typed into the search, which
+    /// searches for nothing, leaves it chosen, and a search lets it go.
+    @Test func aClickChoosesATileAndOnlyARealSearchLetsItGo() async throws {
+        let two = try await People.twoDates(); defer { two.cleanUp() }
+        two.model.selection = nil
+        two.model.moveSelection(by: 0)
+        try #require(two.model.selection != nil && !two.model.showsAContact, "the first ID chosen, as the Vault opens")
+        let size = VaultPanelRenderTests.size
+        let panel = VaultCard(model: two.model, glassHue: .blue, onClose: {}, onOpenSettings: { _ in },
+                              onQuickLook: { _ in }, onReveal: { _ in }, onAddPerson: { _, _ in nil },
+                              quickLookPath: nil, onCloseQuickLook: {})
+            .frame(width: size.width, height: size.height)
+            .background(Color.white)
+            .defaultAppStorage(two.defaults)
+        let host = NSHostingView(rootView: panel)
+        host.frame = CGRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.minimumWindow)))
+        host.layoutSubtreeIfNeeded()
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil); window.close() }
+        try await Task.sleep(for: .milliseconds(300))
+
+        func settles(_ condition: () -> Bool) async throws -> Bool {
+            for _ in 0..<20 where !condition() { try await Task.sleep(for: .milliseconds(50)) }
+            return condition()
+        }
+        // Down her Name tile, the first of her card, right of its text and left of its copy icon.
+        var chosen = false
+        for y in stride(from: 196.0, through: 244, by: 8) where !chosen {
+            click(NSPoint(x: 220, y: size.height - y), in: window)
+            for _ in 0..<10 where !chosen {
+                try await Task.sleep(for: .milliseconds(50))
+                chosen = two.model.showsAContact && two.model.selection == nil
+            }
+        }
+        try #require(chosen, "a click on a tile chose no tile")
+        #expect((window.childWindows ?? []).allSatisfy { !$0.className.contains("Popover") }, "the click chose the tile and opened nothing")
+
+        two.model.query = " "
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(two.model.showsAContact && two.model.selection == nil, "a space searches for nothing, and the tile stays")
+        two.model.query = " passport"
+        #expect(try await settles { !two.model.showsAContact && two.model.selection != nil },
+                "a search is for an ID: the tile lets go, and the first hit is chosen")
+        #expect(two.model.selectedRow?.category == .passport)
+    }
 }

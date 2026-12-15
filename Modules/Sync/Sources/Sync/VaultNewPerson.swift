@@ -13,33 +13,45 @@ public enum VaultNewPerson {
         case add(displayName: String, fullNames: [String])
     }
 
-    /// What adding `typed` to `people` does, or nil when it holds no name.
+    /// What adding `typed` to `people` does, or nil when it holds no one name: nothing with two
+    /// letters to it beyond a title ("Mr.", "G.", "?"), or two holders ("… and …").
     ///
-    /// They are called by their given name, as everyone People lists is: the first word, or the
-    /// second when the first is a surname, which a comma says ("Eriksson, Greta") or People does
-    /// (a word of somebody's name that nobody goes by). When someone in People is called that
-    /// already, the newcomer is called by their whole name, so neither takes the other's papers.
+    /// Someone in People who has this name already, or a longer one it is short for ("Anna
+    /// Eriksson", of Anna Maria Eriksson), is not added again. Anyone else is called by the name's
+    /// first word, as everyone People lists is, with the whole name kept as their papers print
+    /// it. Only a comma says a surname comes first ("Eriksson, Greta"): a first word that is a
+    /// surname in People is as often a father's given name. When someone in People goes by that
+    /// first word already, or it is an initial, the newcomer is called by their whole name, so
+    /// neither takes the other's papers.
     public static func plan(for typed: String, among people: [Person]) -> Plan? {
+        guard PersonRegistry.holders(in: typed).count <= 1 else { return nil }
         let name = written(typed)
-        guard !name.isEmpty else { return nil }
-        if let existing = people.first(where: { person in person.nameForms.contains { same($0, name) } }) {
+        let words = name.split(separator: " ").map(String.init)
+        guard words.contains(where: { letters(in: $0) >= 2 && !PersonRegistry.titles.contains($0.lowercased()) })
+        else { return nil }
+        let keys = PersonRegistry.words(name)
+        if let existing = people.first(where: { person in
+            person.nameForms.contains { same($0, name) || (!keys.isEmpty && PersonRegistry.words($0) == keys) }
+        }) {
             return .existing(existing.id)
         }
-        let words = name.split(separator: " ").map(String.init)
         let registry = PersonRegistry(people: people)
-        func isSurname(_ word: String) -> Bool {
-            guard let key = PersonRegistry.words(word).first, registry.everyWord.contains(key) else { return false }
-            return !registry.leads.values.contains { $0.contains(key) }
+        let named = registry.named(by: name)
+        if named.count == 1, let id = named.first, let theirs = registry.nameWords[id],
+           keys.allSatisfy({ $0.count < 2 || theirs.contains($0) }) {
+            return .existing(id)
         }
         var shown = words[0]
-        if words.count >= 2, isSurname(words[0]), !isSurname(words[1]) { shown = words[1] }
-        let taken = people.contains { person in
-            person.displayName.split(separator: " ").first.map { same(String($0), shown) } ?? false
-        }
-        // An initial is nobody's name to be called by, and a name already taken is the other's.
-        if taken || PersonRegistry.words(shown).first.map({ $0.count < 2 }) ?? true { shown = name }
+        let taken = PersonRegistry.words(shown).first.map { key in
+            registry.leads.values.contains { $0.contains(key) }
+        } ?? false
+        if taken || letters(in: shown) < 2 { shown = name }
         return .add(displayName: shown, fullNames: shown == name ? [] : [name])
     }
+
+    /// Whether `typed` holds one person's name, whoever is in People: what ``plan(for:among:)``
+    /// needs to answer at all.
+    public static func isOneName(_ typed: String) -> Bool { plan(for: typed, among: []) != nil }
 
     /// The name as People keeps it: one line, single spaces, given name first, no title, and in
     /// ordinary capitals when it came in one case throughout ("ERIKSSON, GRETA" off a passport).
@@ -47,17 +59,36 @@ public enum VaultNewPerson {
         var name = VaultPersonText.tidied(typed)
         let halves = name.split(separator: ",", omittingEmptySubsequences: false)
             .map { $0.trimmingCharacters(in: .whitespaces) }
-        if halves.count == 2, !halves[0].isEmpty, !halves[1].isEmpty { name = halves[1] + " " + halves[0] }
-        var words = name.split(separator: " ").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ",;:")) }
-            .filter { !$0.isEmpty }
-        while words.count > 1, let first = words.first,
-              PersonRegistry.titles.contains(first.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))) {
+        if halves.count == 2, !halves[0].isEmpty, !halves[1].isEmpty {
+            // "Holm, Jr." is no surname first.
+            let suffix = PersonRegistry.words(halves[1]).allSatisfy(PersonRegistry.suffixes.contains)
+            name = suffix ? halves[0] + " " + halves[1] : halves[1] + " " + halves[0]
+        }
+        var words = name.split(separator: " ").map { word -> String in
+            let bare = word.trimmingCharacters(in: CharacterSet(charactersIn: ",;:"))
+            // A full stop ends an initial ("G."), not a word ("Jr.", "Holm.").
+            return letters(in: bare) >= 2 ? bare.trimmingCharacters(in: CharacterSet(charactersIn: ".")) : bare
+        }.filter { !$0.isEmpty }
+        while words.count > 1, let first = words.first, PersonRegistry.titles.contains(first.lowercased()) {
             words.removeFirst()
         }
         name = words.joined(separator: " ")
-        let hasLetters = name.contains(where: \.isLetter)
-        return hasLetters && (name == name.uppercased() || name == name.lowercased()) ? name.capitalized : name
+        guard name.contains(where: \.isLetter), name == name.uppercased() || name == name.lowercased() else { return name }
+        return words.map { ["ii", "iii", "iv"].contains($0.lowercased()) ? $0.uppercased() : capitalized($0) }
+            .joined(separator: " ")
     }
+
+    /// A capital wherever a name starts one: at its start, and after a hyphen or an apostrophe
+    /// ("Anne-Marie", "D'Arcy").
+    private static func capitalized(_ word: String) -> String {
+        var starts = true
+        return word.reduce(into: "") { name, letter in
+            name += starts ? letter.uppercased() : letter.lowercased()
+            starts = !letter.isLetter
+        }
+    }
+
+    private static func letters(in word: String) -> Int { word.count(where: \.isLetter) }
 
     private static func same(_ a: String, _ b: String) -> Bool {
         a.compare(b, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame

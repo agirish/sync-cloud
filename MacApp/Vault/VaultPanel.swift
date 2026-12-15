@@ -57,6 +57,8 @@ struct VaultOverlay: View {
     /// Adds a person to People (Settings ▸ Organize), the list filing uses too: their name to show,
     /// and the full name a document prints. Nil when People isn't available.
     let onAddPerson: (_ displayName: String, _ fullNames: [String]) -> Person?
+    /// Why People can't be changed now, in Settings' words; nil when it can.
+    var peopleRefusal: () -> String? = { nil }
     /// The document Quick Look shows for the Vault, nil while it shows none.
     let quickLookPath: String?
     let onCloseQuickLook: () -> Void
@@ -81,6 +83,7 @@ struct VaultOverlay: View {
                 VaultCard(model: model, glassHue: glassHue,
                           onClose: onClose, onOpenSettings: onOpenSettings,
                           onQuickLook: onQuickLook, onReveal: onReveal, onAddPerson: onAddPerson,
+                          peopleRefusal: peopleRefusal,
                           quickLookPath: quickLookPath, onCloseQuickLook: onCloseQuickLook)
                     .frame(width: size.width, height: size.height)
                     // The card's own controls take the window's hue, not the Mac's accent.
@@ -130,6 +133,7 @@ struct VaultCard: View {
     let onQuickLook: (String) -> Void
     let onReveal: (String) -> Void
     let onAddPerson: (_ displayName: String, _ fullNames: [String]) -> Person?
+    var peopleRefusal: () -> String? = { nil }
     let quickLookPath: String?
     let onCloseQuickLook: () -> Void
     /// A People tile to draw open in the details from the first frame, for a test; nil in the app,
@@ -439,25 +443,43 @@ struct VaultCard: View {
         }
         .onChange(of: contactChosen) { _, id in if id != nil { factChosen = nil } }
         // A search is for an ID: the tile lets go, the first hit is chosen, and Return copies that.
-        .onChange(of: model.query) { _, _ in if factChosen != nil { factChosen = nil } }
-        // Either stands in for an ID: the first ID is not chosen in its place.
-        .onChange(of: contactChosen != nil || chosenFact != nil, initial: true) { _, shows in model.showsAContact = shows }
-        // A tile whose card has left the list (another tab, a search, another view) stands in for
-        // nothing: it is let go, and the first ID is chosen, as when the Vault opens.
-        .onChange(of: chosenFact != nil) { _, shows in
-            guard !shows else { return }
+        // Not for a space alone, which searches for nothing (Space, with the tile chosen).
+        .onChange(of: model.query.trimmingCharacters(in: .whitespacesAndNewlines)) { _, _ in
+            guard factChosen != nil else { return }
             factChosen = nil
+            closeWhatTheDetailsOpened()
             chooseFirstIfNothingShown()
         }
-        // The same for a contact row the cards no longer list (a search it does not match).
-        .onChange(of: contactChosen != nil && chosenContact == nil) { _, gone in
+        // Either stands in for an ID: the first ID is not chosen in its place.
+        .onChange(of: contactChosen != nil || chosenFact != nil, initial: true) { _, shows in model.showsAContact = shows }
+        // A tile whose card has left the list (another tab, a search, another view), or whose
+        // value was taken away, stands in for nothing: it is let go for an ID, its own card's
+        // first when the card is still there. Not while the Vault is locked: it is back with
+        // its card.
+        .onChange(of: factChosen != nil && chosenFact == nil && model.isOpen) { _, gone in
+            guard gone else { return }
+            let owner = factChosen?.owner
+            factChosen = nil
+            closeWhatTheDetailsOpened()
+            chooseFirstIfNothingShown(on: owner)
+        }
+        // A contact row that is gone for good (taken away, or its number changed elsewhere) is
+        // let go the same way. One a search or a choice only hides is kept: the pane says no ID
+        // is chosen, and it is back when the cards list it again.
+        .onChange(of: contactGone) { _, gone in
             guard gone else { return }
             contactChosen = nil
+            closeWhatTheDetailsOpened()
             chooseFirstIfNothingShown()
         }
         // And when the editor closes over a pane left with nothing: what it stood in for went
-        // while it was open.
-        .onChange(of: editing == nil) { _, closed in if closed { chooseFirstIfNothingShown() } }
+        // while it was open. A question the editor was asking goes with it.
+        .onChange(of: editing == nil) { _, closed in
+            guard closed else { return }
+            askingToAddPerson = nil
+            if namingPerson == .draft { namingPerson = nil }
+            chooseFirstIfNothingShown()
+        }
         // A read in progress goes on: the model runs it, and lets the numbers go when it ends.
         .onDisappear {
             activity.stop()
@@ -543,6 +565,8 @@ struct VaultCard: View {
         .alert("Add \(askingToAddPerson ?? "") to People?",
                isPresented: Binding(get: { askingToAddPerson != nil }, set: { if !$0 { askingToAddPerson = nil } })) {
             Button("Add to People") {
+                // Nobody is added for an ID that cannot then be added: the Vault read-only.
+                guard case .confirming(let id) = editing, model.canChoose(for: id) else { return }
                 if let holder = askingToAddPerson, let person = addPerson(named: holder) {
                     draft.personID = person.id
                 }
@@ -559,7 +583,6 @@ struct VaultCard: View {
                 if let target = namingPerson { addNewPerson(for: target) }
                 namingPerson = nil
             }
-            .disabled(VaultNewPerson.plan(for: newPersonName, among: []) == nil)
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(Self.newPersonMessage)
@@ -1805,8 +1828,9 @@ struct VaultCard: View {
                         Color.clear.frame(height: 0)
                     }
                     let sections = model.peopleSections
-                    // Compiled once, and only when a card of someone not in People is drawn.
-                    let registry = LazyRegistry(people: people)
+                    // People's names as the model keeps them compiled, asked for only when a card
+                    // of someone not in People is drawn.
+                    let registry = LazyRegistry(model: model)
                     if sections.isEmpty { noIDsState }
                     ForEach(sections) { section in
                         personSection(section, isFirst: section.id == sections.first?.id, registry: registry)
@@ -1841,7 +1865,7 @@ struct VaultCard: View {
                           isAsking: model.isAsking,
                           nameToAdd: Self.nameToAdd(section, registry: registry.value),
                           add: { id in startAdding(for: id) },
-                          addToPeople: { name in _ = addPerson(named: name) })
+                          addToPeople: { name in addToPeople(name, cardOf: section.id) })
             .equatable()
             .modifier(VaultCardSlice(first: true, last: !hasFacts && kinds.isEmpty))
         if hasFacts {
@@ -1880,10 +1904,11 @@ struct VaultCard: View {
     }
 
     /// People's names compiled for matching, the first time they are asked for.
+    @MainActor
     final class LazyRegistry {
-        private let people: [Person]
-        private(set) lazy var value = PersonRegistry(people: people)
-        init(people: [Person]) { self.people = people }
+        private let model: VaultModel
+        private(set) lazy var value = model.peopleRegistry
+        init(model: VaultModel) { self.model = model }
     }
 
     /// A kind's rows under one person, told apart from the same kind under another.
@@ -2079,11 +2104,29 @@ struct VaultCard: View {
 
     /// The first ID, chosen as when the Vault opens, once the details pane shows nothing: no ID,
     /// no contact, no tile and no editor.
-    private func chooseFirstIfNothingShown() {
-        guard editing == nil, model.selection == nil, chosenContact == nil, chosenFact == nil else { return }
-        contactChosen = nil
+    private func chooseFirstIfNothingShown(on owner: VaultPersonSection.Owner? = nil) {
+        guard editing == nil, model.selection == nil, contactChosen == nil, chosenFact == nil else { return }
         model.showsAContact = false
-        model.moveSelection(by: 0)
+        if let owner, let first = model.peopleSections.first(where: { $0.id == owner })?.rows.first {
+            model.selection = first.id
+        } else {
+            model.moveSelection(by: 0)
+        }
+    }
+
+    /// Whether the contact row chosen is one the Contact cards no longer have, whatever is
+    /// searched or chosen; never while the Vault is locked, which holds no contacts at all.
+    private var contactGone: Bool {
+        guard let id = contactChosen, chosenContact == nil, model.isOpen else { return false }
+        return !model.listsContact(id)
+    }
+
+    /// What a contact's or a tile's details opened, closed with them: left open, the next
+    /// details drawn would show it over another contact, still holding this one's.
+    private func closeWhatTheDetailsOpened() {
+        if contactEdit?.place == Self.contactEditAnchor { contactEdit = nil }
+        removingContact = nil
+        if factPopover?.hasSuffix("-details") == true { factPopover = nil }
     }
 
     /// The tile chosen, with its person's card as People draws it now; nil once that card is
@@ -2160,11 +2203,9 @@ struct VaultCard: View {
                         } else {
                             namesList(section)
                         }
-                        if let unlisted = Self.nameToAdd(section, people: people) {
+                        if let unlisted = Self.nameToAdd(section, registry: model.peopleRegistry) {
                             Button("Add “\(unlisted)” to People") {
-                                if let person = addPerson(named: unlisted) {
-                                    factChosen = FactChoice(owner: .person(person.id), slot: .name)
-                                }
+                                addToPeople(unlisted, cardOf: section.id)
                             }
                             .controlSize(.small)
                             .help("Their IDs become theirs, with a filter of their own. People is in Settings ▸ Organize.")
@@ -2240,7 +2281,7 @@ struct VaultCard: View {
         // The card's title is the fullest spelling its papers print; a card of IDs that print no
         // name at all (Unknown) has no one to add.
         guard case .unnamed = section.id, section.rows.contains(where: { $0.facts?.holder != nil }),
-              !section.title.isEmpty, registry().named(by: section.title).isEmpty else { return nil }
+              VaultNewPerson.isOneName(section.title), registry().named(by: section.title).isEmpty else { return nil }
         return section.title
     }
 
@@ -3070,6 +3111,16 @@ struct VaultCard: View {
 
     private func saveContactEdit() {
         guard let edit = contactEdit, edit.canSave else { return }
+        // A row is known by its number or address: changed, it is another row. The one chosen
+        // stays chosen as what it became.
+        let before = Set(model.contactItems.map(\.id))
+        defer {
+            if let chosen = contactChosen {
+                let now = model.contactItems
+                let new = now.filter { !before.contains($0.id) }
+                if !now.contains(where: { $0.id == chosen }), new.count == 1 { contactChosen = new[0].id }
+            }
+        }
         switch edit.kind {
         case .phone:
             model.setPhone(edit.value, label: edit.label, for: edit.person, replacing: edit.index, correcting: edit.correcting)
@@ -3357,7 +3408,7 @@ struct VaultCard: View {
     private func belongsToMenu(_ row: VaultModel.Row) -> some View {
         // The document's name, when it names someone and no one is chosen, and how many in People
         // it could be.
-        let offers = Self.belongsToOffers(row, people: people)
+        let offers = Self.belongsToOffers(row, registry: model.peopleRegistry)
         let named: (holder: String, matches: Int)? = {
             guard !row.isHousehold, row.personID == nil, let holder = row.facts?.holder else { return nil }
             return (holder, offers.matches)
@@ -3384,7 +3435,7 @@ struct VaultCard: View {
             if let holder = offers.addNamed {
                 Button("Add “\(holder)” to People") {
                     guard model.canChoose(for: row.id), let person = addPerson(named: holder) else { return }
-                    give(row.id, to: person)
+                    model.give(row.id, to: person.id)
                 }
             }
             Button("New Person…") { startNamingPerson(for: .row(row.id)) }
@@ -3409,18 +3460,26 @@ struct VaultCard: View {
     /// `addNamed`: the name on the document, when nobody in People goes by it, to add in one
     /// click; also while the ID is someone's by choice, since a choice made before the person
     /// could be added is how it got there. Not once it is the household's: that says the paper
-    /// is nobody's alone, whoever it names. `reset`: the way back from a choice to what the Vault
+    /// is nobody's alone, whoever it names. And not a line that is no one name (two holders, or
+    /// no word): New Person… takes the name typed. `reset`: the way back from a choice to what the Vault
     /// works out itself, named for what that is: the document's name, or with none, the folder
     /// it is filed in or its kind. A typed-in ID has no document to go back to.
     ///
     /// `matches`: how many in People go by the document's name, which the menu's own title says
     /// when it is none or several. The people's names are compiled once for all three.
     static func belongsToOffers(_ row: VaultModel.Row, people: [Person]) -> (addNamed: String?, reset: String?, matches: Int) {
+        belongsToOffers(row, registry: PersonRegistry(people: people))
+    }
+
+    /// The same, with People's names as the model keeps them compiled.
+    static func belongsToOffers(_ row: VaultModel.Row, registry: @autoclosure () -> PersonRegistry)
+        -> (addNamed: String?, reset: String?, matches: Int) {
         let holder = row.facts?.holder
-        let matches = holder.map { PersonRegistry(people: people).named(by: $0).count } ?? 0
+        let matches = holder.map { registry().named(by: $0).count } ?? 0
         let reset: String? = row.assignment == nil || row.facts == nil ? nil
             : holder != nil ? "As the Document Says" : "Let the Vault Choose"
-        return (matches == 0 && row.assignment != .household ? holder : nil, reset, matches)
+        let addable = matches == 0 && row.assignment != .household && holder.map(VaultNewPerson.isOneName) == true
+        return (addable ? holder : nil, reset, matches)
     }
 
     /// Who New Person… is for: an ID in the list, or the one in the editor.
@@ -3439,11 +3498,16 @@ struct VaultCard: View {
     /// Adds the person typed into New Person… and gives them the ID it was asked for. A name
     /// someone in People has already is theirs (``VaultNewPerson``). Nobody is added for an ID
     /// that cannot then be made theirs: the Vault read-only, or locked while the name was typed.
+    /// What was typed is said to be no name when it is none, rather than nothing happening.
     private func addNewPerson(for target: NewPersonTarget) {
+        guard VaultNewPerson.isOneName(newPersonName) else {
+            if !newPersonName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { model.notice = Self.notOneName }
+            return
+        }
         switch target {
         case .row(let id):
             guard model.canChoose(for: id), let person = addPerson(named: newPersonName) else { return }
-            give(id, to: person)
+            model.give(id, to: person.id)
         case .draft:
             guard editing != nil, !model.isReadOnly, let person = addPerson(named: newPersonName) else { return }
             draft.personID = person.id
@@ -3451,18 +3515,20 @@ struct VaultCard: View {
         }
     }
 
-    /// Makes an ID a person's: by its document's name when that names them, as it does once
-    /// they are added by it, so nothing is chosen that the Vault works out itself; by choice
-    /// otherwise.
-    private func give(_ id: UUID, to person: Person) {
-        let holder = model.rows.first { $0.id == id }?.facts?.holder
-        model.assign(id, to: Self.choice(giving: holder, to: person.id, among: model.people))
-    }
+    /// Why New Person… added nobody.
+    static let notOneName = "Nobody was added: type one person’s name."
 
-    /// The choice that makes an ID printing `holder` this person's: none when its name is theirs
-    /// and no one else's in `people`.
-    static func choice(giving holder: String?, to person: String, among people: [Person]) -> VaultAssignment? {
-        holder.flatMap { VaultModel.person(named: $0, among: people) } == person ? nil : .person(person)
+    /// Adds the person a card of someone not in People is titled for, and makes the card's IDs
+    /// theirs: by the names they print where those are theirs now, by choice where one is not
+    /// (an initial alone, a misreading). Nobody is added while the IDs cannot be given.
+    @discardableResult
+    private func addToPeople(_ name: String, cardOf owner: VaultPersonSection.Owner) -> Person? {
+        let ids = model.peopleSections.first { $0.id == owner }?.rows.map(\.id) ?? []
+        guard let first = ids.first, model.canChoose(for: first), let person = addPerson(named: name) else { return nil }
+        for id in ids { model.give(id, to: person.id) }
+        // A tile of the card chosen stays chosen, on the card that is theirs now.
+        if let chosen = factChosen, chosen.owner == owner { factChosen = FactChoice(owner: .person(person.id), slot: chosen.slot) }
+        return person
     }
 
     /// Kind: the card an account goes on. The app's account kinds, the household's own, and New
@@ -3678,14 +3744,16 @@ struct VaultCard: View {
     /// them at once; the window's list follows. Nil, the notice saying why, when People cannot
     /// be changed.
     private func addPerson(named name: String) -> Person? {
-        switch VaultNewPerson.plan(for: name, among: people) {
+        switch VaultNewPerson.plan(for: name, among: model.people) {
         case nil:
             return nil
         case .existing(let id):
-            return people.first { $0.id == id }
+            return model.people.first { $0.id == id }
         case .add(let shown, let fullNames):
-            guard let person = onAddPerson(shown, fullNames) else {
-                model.notice = Self.peopleUnavailable
+            // Refused before anyone is added: a list that cannot be saved would forget them at
+            // the next launch, with the ID still given to them.
+            guard peopleRefusal() == nil, let person = onAddPerson(shown, fullNames) else {
+                model.notice = peopleRefusal() ?? Self.peopleUnavailable
                 return nil
             }
             model.people = model.people + [person]
@@ -4990,7 +5058,7 @@ struct VaultCard: View {
             // A name two in People could go by is neither's to add again: it is saved with no
             // one, and Belongs To says Choose Who.
             if draft.personID == nil, !draft.isHousehold, let holder = draftHolder {
-                let named = PersonRegistry(people: people).named(by: holder)
+                let named = model.peopleRegistry.named(by: holder)
                 if named.count == 1 {
                     draft.personID = named.first
                 } else if named.isEmpty {
