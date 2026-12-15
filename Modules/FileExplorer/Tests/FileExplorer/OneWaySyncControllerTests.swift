@@ -62,6 +62,50 @@ import Sync
         #expect(controller.iCloudFile(forDropbox: synced) == scratch.iCloud.appendingPathComponent("Legal/Will.pdf").path)
     }
 
+    /// A folder with a synced file somewhere below it is refused though the record has no row for
+    /// it, in any case and either Unicode form, as Dropbox spells names. A name that merely starts
+    /// like the folder holds nothing.
+    @Test func aFolderHoldingASyncedFileIsRefusedInAnySpelling() throws {
+        let scratch = try Scratch()
+        let (controller, _) = scratch.controller()
+        var record = scratch.record
+        record.files.append(OneWaySyncFileRecord(key: 3, iCloudPath: "Legal/Café/Deed.pdf", dropboxPath: "Legal/Café/Deed.pdf",
+                                                 iCloudID: 11, dropboxID: 21, size: 3, modified: 0))
+        record.nextKey = 4
+        controller.adopt(record, state: OneWaySyncSavedState())
+        #expect(controller.refusal(forChanging: [scratch.dropbox.appendingPathComponent("LEGAL/CAFE\u{301}").path]) != nil)
+        #expect(controller.refusal(forChanging: [scratch.dropbox.appendingPathComponent("Legal/Caf").path]) == nil)
+        #expect(controller.iCloudFile(forDropbox: scratch.dropbox.appendingPathComponent("legal/cafe\u{301}/deed.PDF").path)
+                == scratch.iCloud.appendingPathComponent("Legal/Café/Deed.pdf").path)
+    }
+
+    /// The row menu asks on every click, so the record's names are folded once per record: not at
+    /// all for a path outside Dropbox, once for every Dropbox lookup after that, and again once the
+    /// record changes, which the next lookup must see.
+    @Test func theRecordsNamesAreFoldedOncePerRecord() throws {
+        let scratch = try Scratch()
+        let (controller, _) = scratch.controller()
+        let added = scratch.dropbox.appendingPathComponent("Legal/Added.pdf").path
+        #expect(controller.refusal(forChanging: [scratch.root.appendingPathComponent("Downloads/Bill.pdf").path,
+                                                 scratch.iCloud.appendingPathComponent("Legal/Will.pdf").path]) == nil)
+        #expect(controller.iCloudFile(forDropbox: scratch.iCloud.appendingPathComponent("Legal/Will.pdf").path) == nil)
+        #expect(controller.dropboxKeyBuilds == 0, "a path outside Dropbox folded the record's names")
+
+        #expect(controller.refusal(forChanging: [added]) == nil)
+        #expect(controller.refusal(forChanging: [scratch.dropbox.appendingPathComponent("Legal/Will.pdf").path]) != nil)
+        #expect(controller.iCloudFile(forDropbox: scratch.dropbox.appendingPathComponent("Legal/Will.pdf").path) != nil)
+        #expect(controller.dropboxKeyBuilds == 1)
+
+        var record = scratch.record
+        record.files.append(OneWaySyncFileRecord(key: 3, iCloudPath: "Legal/Added.pdf", dropboxPath: "Legal/Added.pdf",
+                                                 iCloudID: 11, dropboxID: 21, size: 3, modified: 0))
+        record.nextKey = 4
+        controller.adopt(record, state: OneWaySyncSavedState())
+        #expect(controller.refusal(forChanging: [added]) != nil, "a file the record gained stayed changeable in Dropbox")
+        #expect(controller.iCloudFile(forDropbox: added) == scratch.iCloud.appendingPathComponent("Legal/Added.pdf").path)
+        #expect(controller.dropboxKeyBuilds == 2)
+    }
+
     /// Setup opens on Compare's folders when one pane is in iCloud Drive and the other in Dropbox,
     /// whichever side each is on, and not otherwise.
     @Test func setupOpensOnThePanesWhenTheyAreAnICloudAndADropboxFolder() {

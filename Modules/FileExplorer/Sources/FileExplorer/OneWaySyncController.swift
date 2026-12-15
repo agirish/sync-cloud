@@ -143,8 +143,15 @@ public final class OneWaySyncController: ObservableObject {
     public static let shared = OneWaySyncController()
 
     @Published public private(set) var record: OneWaySyncRecord? {
-        didSet { if record != oldValue { judgeChangesAgain(); listsShown = [:] } }
+        didSet { if record != oldValue { dropboxKeys = nil; judgeChangesAgain(); listsShown = [:] } }
     }
+    /// The record's Dropbox names, folded once for `refusal(forChanging:)` and `iCloudFile(forDropbox:)`;
+    /// nil until the first lookup after the record changes. The row menu asks both on every click
+    /// (AppKit reads a clicked row's menu on mouse-down, and the new selection builds it again),
+    /// and folding all ~19,000 names each time took 32 ms a call, six calls a click.
+    private var dropboxKeys: OneWaySyncDropboxKeys?
+    /// How many times `dropboxKeys` was built, for the tests that pin when it is.
+    private(set) var dropboxKeyBuilds = 0
     @Published public private(set) var state: OneWaySyncSavedState?
     /// Choose Folders opened from the loose files' row (*Add to Sync…*): their row starts ticked.
     @Published public var chooseFoldersForLooseFiles = false
@@ -1508,14 +1515,19 @@ public final class OneWaySyncController: ObservableObject {
         guard canonical.hasPrefix(places.dropboxParent.path + "/") else { return nil }
         let relative = String(canonical.dropFirst(places.dropboxParent.path.count + 1))
         let key = OneWaySyncSide.dropbox.nameKey(relative)
-        if let file = record.files.first(where: { OneWaySyncSide.dropbox.nameKey($0.dropboxPath) == key }) {
-            return places.iCloudParent.appendingPathComponent(file.iCloudPath).path
-        }
-        // A synced folder, or one recorded below it.
-        if let folder = (record.syncedFolders + record.subfolders).first(where: { OneWaySyncSide.dropbox.nameKey($0.dropboxPath) == key }) {
-            return places.iCloudParent.appendingPathComponent(folder.iCloudPath).path
-        }
-        return nil
+        let keys = foldedDropboxKeys(record)
+        // A synced file first; then a synced folder, or one recorded below it.
+        guard let iCloudPath = keys.files[key] ?? keys.folders[key] else { return nil }
+        return places.iCloudParent.appendingPathComponent(iCloudPath).path
+    }
+
+    /// The record's folded Dropbox names, built at the first lookup after the record changed.
+    private func foldedDropboxKeys(_ record: OneWaySyncRecord) -> OneWaySyncDropboxKeys {
+        if let dropboxKeys { return dropboxKeys }
+        let keys = OneWaySyncDropboxKeys(record)
+        dropboxKeys = keys
+        dropboxKeyBuilds += 1
+        return keys
     }
 
     /// Why a rename, move or delete in the Dropbox pane may not touch `paths`: a synced file, or a
@@ -1525,8 +1537,6 @@ public final class OneWaySyncController: ObservableObject {
         guard let record else { return nil }
         let places = places(for: record)
         let base = places.dropboxParent.path + "/"
-        let synced = record.files.map { OneWaySyncSide.dropbox.nameKey($0.dropboxPath) }
-        let folders = Set((record.syncedFolders + record.subfolders).map { OneWaySyncSide.dropbox.nameKey($0.dropboxPath) })
         for path in paths {
             let canonical = OneWaySyncDisk.canonicalPath(URL(fileURLWithPath: path))
             let name = (path as NSString).lastPathComponent
@@ -1539,11 +1549,46 @@ public final class OneWaySyncController: ObservableObject {
             }
             guard canonical.hasPrefix(base) else { continue }
             let key = OneWaySyncSide.dropbox.nameKey(String(canonical.dropFirst(base.count)))
-            if folders.contains(key) || synced.contains(key) || synced.contains(where: { $0.hasPrefix(key + "/") }) {
+            let keys = foldedDropboxKeys(record)
+            if keys.folders[key] != nil || keys.files[key] != nil || keys.holders.contains(key) {
                 return "“\(name)” is synced from iCloud — change it in iCloud and the sync carries it over. Show in iCloud opens it there."
             }
         }
         return nil
+    }
+}
+
+/// A record's Dropbox paths in `OneWaySyncSide.dropbox.nameKey` form, for the lookups a pane makes
+/// on every click. Built once per record, so a lookup folds one name, not every name recorded.
+struct OneWaySyncDropboxKeys {
+    /// Each synced file's key, to the iCloud path it comes from. The first file of a key wins, as
+    /// the lookup that scanned for it did.
+    let files: [String: String]
+    /// Each synced folder's key, and each folder recorded below one, to its iCloud path; first wins.
+    let folders: [String: String]
+    /// Every folder key with a synced file somewhere below it.
+    let holders: Set<String>
+
+    init(_ record: OneWaySyncRecord) {
+        var files: [String: String] = [:]
+        var holders: Set<String> = []
+        for file in record.files {
+            let key = OneWaySyncSide.dropbox.nameKey(file.dropboxPath)
+            if files[key] == nil { files[key] = file.iCloudPath }
+            // Each folder above it, cut at a `/` byte: one ASCII byte, never inside another character.
+            let bytes = key.utf8
+            for index in bytes.indices where bytes[index] == UInt8(ascii: "/") {
+                holders.insert(String(decoding: bytes[..<index], as: UTF8.self))
+            }
+        }
+        var folders: [String: String] = [:]
+        for folder in record.syncedFolders + record.subfolders {
+            let key = OneWaySyncSide.dropbox.nameKey(folder.dropboxPath)
+            if folders[key] == nil { folders[key] = folder.iCloudPath }
+        }
+        self.files = files
+        self.folders = folders
+        self.holders = holders
     }
 }
 

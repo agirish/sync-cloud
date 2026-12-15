@@ -119,6 +119,10 @@ Requires **macOS 26**, unchanged from v7.2.
 
 ### One-way sync
 
+- **A click is quick again with one-way sync on.** Each click checked the file against every
+  name one-way sync keeps, about 19,000 for a whole Documents folder, six times over; on a busy Mac
+  a click took a second to land. The names are now read once per sync, and a file outside Dropbox
+  isn't checked at all.
 - **The files directly in Documents sync too.** Only the chosen folders synced, so a file sitting
   in Documents itself never reached Dropbox, and Sync Now didn't say so. Setup lists Files
   directly in Documents above the folders, ticked; it covers that one level. Left unticked, a
