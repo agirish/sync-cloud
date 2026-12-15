@@ -1089,6 +1089,107 @@ public final class VaultModel: ObservableObject {
         showEvenIfFiltered(id)
     }
 
+    // MARK: Settling kinds once
+
+    /// What a load owes before anything is shown: saved IDs an older reader's default put where
+    /// they are settled (GC1), then the household's kinds named as the app's folded in (GC3), whose
+    /// notice comes last so no write clears it.
+    private func settleAfterLoad() {
+        settleReadKinds()
+        foldKindsNamedAsAppKinds()
+    }
+
+    /// Settles each saved ID whose reading's kind was never kept, by today's reading of its
+    /// document (``VaultReadKinds/settled(_:copies:)``): once, at the first load or read that has
+    /// that reading. Not while read-only; nothing is written then. Nor in the v1 files, which have
+    /// nowhere to keep what was settled, so it would be settled at every load.
+    private func settleReadKinds() {
+        guard contents == .loaded, readOnly == nil, keepsDocument,
+              entries.contains(where: { $0.readCategory == nil && $0.facts != nil }) else { return }
+        let (settled, moved) = VaultReadKinds.settled(entries, copies: copies)
+        // A write clears the notice; the fold's, said at load, stays until the user acts.
+        let said = notice
+        guard settled != entries, write(settled, quietly: true) else { return }
+        if notice == nil, let said, said == foldNotice { notice = said }
+        guard moved > 0 else { return }
+        Logger.shared.info("Vault: \(moved) saved ID(s) an older reader put on Other or USCIS Cases moved to the kind their documents are read as now")
+        record(.other, "Moved \(moved) ID(s) an older version put on Other or USCIS Cases to the kind their documents are read as now")
+    }
+
+    /// Said once the household's kinds named as the app's were folded into them (GC3).
+    static func foldedNotice(_ folded: [(name: String, into: String, ids: Int)]) -> String {
+        folded.map { one in
+            "Your kind “\(one.name)” was merged into the Vault’s own \(one.into)"
+                + (one.ids == 0 ? "." : one.ids == 1 ? ", with its ID." : ", with its \(one.ids) IDs.")
+        }.joined(separator: " ")
+    }
+
+    /// The fold's notice while it is the one shown (``foldKindsNamedAsAppKinds()``).
+    private var foldNotice: String?
+
+    /// Folds each of the household's kinds named as an app kind (``VaultKinds/namedAsAppKinds``)
+    /// into that kind, once: its saved and waiting IDs, and the folders it was taught for, go on
+    /// the app's as the editor's Kind would put them (``VaultKinds/folded(category:read:into:)``),
+    /// keeping their notes, pins, places and people; its color becomes the app kind's when that has
+    /// none of its own; then it is removed, and the notice and Activity say so. A waiting ID can
+    /// only go on a kind it can be moved to: one folded into a kind its reading decides (Work
+    /// Permits, Known Traveler Numbers) goes back to its own until it is saved.
+    private func foldKindsNamedAsAppKinds() {
+        guard contents == .loaded, readOnly == nil else { return }
+        let folding = kinds.namedAsAppKinds
+        guard !folding.isEmpty else { return }
+        let into = Dictionary(folding.map { ($0.kind.id, $0.into) }, uniquingKeysWith: { first, _ in first })
+        func target(_ card: VaultCardID?) -> VaultCategory? {
+            if case .custom(let id)? = card { return into[id] }
+            return nil
+        }
+        var counts: [VaultCustomKind.ID: Int] = [:]
+        var changed = entries
+        for index in changed.indices {
+            guard case .custom(let id)? = changed[index].card, let target = into[id] else { continue }
+            let moved = VaultKinds.folded(category: changed[index].category, read: changed[index].facts != nil, into: target)
+            changed[index].category = moved.category
+            changed[index].card = moved.card
+            counts[id, default: 0] += 1
+        }
+        // The saved IDs first: should what follows not be written, the next load folds again.
+        if changed != entries, !write(changed, quietly: true) { return }
+        func waiting(_ card: VaultCardID?, read category: VaultCategory) -> VaultCardID? {
+            guard let target = target(card) else { return card }
+            let moved = VaultKinds.folded(category: category, read: true, into: target)
+            return moved.category == category ? moved.card : nil
+        }
+        for index in finds.indices {
+            guard case .custom(let id)? = finds[index].card, into[id] != nil else { continue }
+            finds[index].card = waiting(finds[index].card, read: finds[index].category)
+            counts[id, default: 0] += 1
+        }
+        for (number, choice) in choices {
+            guard let target = target(choice.card) else { continue }
+            choices[number]?.card = VaultKinds.canChange(from: target) ? .builtIn(target) : nil
+        }
+        for (folder, card) in lessons {
+            guard let target = target(card) else { continue }
+            lessons[folder] = VaultKinds.canChange(from: target) ? .builtIn(target) : nil
+        }
+        readingChanged = true
+        // Its color, while the app's kind has none of its own; pruned with it otherwise.
+        var colors = self.colors
+        for (kind, target) in folding where colors.own(.builtIn(target)) == nil {
+            if let own = colors.own(.custom(kind.id)) { colors.cards[VaultCardID.builtIn(target).key] = own }
+        }
+        if colors != self.colors { setColors(colors) }
+        setKinds(VaultKinds(custom: kinds.custom.filter { into[$0.id] == nil }))
+        saveReading()
+        let said = folding.map { (name: $0.kind.name.trimmingCharacters(in: .whitespacesAndNewlines), into: $0.into.title, ids: counts[$0.kind.id] ?? 0) }
+        for one in said {
+            record(.other, "Merged your kind “\(one.name)” into \(one.into), with its \(one.ids) ID(s)")
+        }
+        Logger.shared.info("Vault: merged \(folding.count) kind(s) of the household's named as the Vault's own into them")
+        notice = Self.foldedNotice(said)
+        foldNotice = notice
+    }
+
     // MARK: Issuers
 
     /// Whether `issuer` is only the folder of an account's kind ("Insurance", "Dental"): a name for
@@ -2074,6 +2175,7 @@ public final class VaultModel: ObservableObject {
             // Counts and the lock's settings only (VT22): never a title.
             logSession("Vault: loaded, \(entries.count) saved ID(s) and \(finds.count) to confirm; "
                        + Self.lockMode(lock.settings))
+            settleAfterLoad()
             keepSelectionVisible()
         } catch let error as VaultError {
             entries = []
@@ -2257,6 +2359,8 @@ public final class VaultModel: ObservableObject {
         let waiting = draft.facts == nil
             ? finds.first { VaultReading.normalized($0.value) == VaultReading.normalized(draft.value) } : nil
         var facts = draft.facts ?? waiting?.facts
+        // The kind it was read as, kept beside the editor's (GC1).
+        let readCategory = facts?.category
         facts?.category = draft.category
         var entry = VaultEntry(title: draft.title.trimmingCharacters(in: .whitespacesAndNewlines),
                                value: draft.value.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -2265,6 +2369,7 @@ public final class VaultModel: ObservableObject {
                                savedFrom: savedFrom ?? facts?.primary?.path, addedAt: stamp,
                                category: draft.category, facts: facts)
         entry.choices = draft.choices.or(waiting?.choices)
+        entry.readCategory = readCategory
         let name = draft.facts == nil ? (own: nil, everywhere: nil) : storedName(for: draft, read: draft.readHolder ?? facts?.holder)
         entry.holderName = name.own
         guard write(entries + [entry], droppingFind: droppingFind, naming: name.everywhere) else { return nil }
@@ -2337,6 +2442,13 @@ public final class VaultModel: ObservableObject {
         changed[index].value = draft.value.trimmingCharacters(in: .whitespacesAndNewlines)
         changed[index].assignment = draft.assignment
         changed[index].note = draft.note.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Moved by hand before its reading's kind was settled (GC1): settled now, as today's
+        // reading of its document says, else as it was saved, so the once-only move never undoes
+        // this one.
+        if changed[index].readCategory == nil, changed[index].facts != nil, draft.category != changed[index].category {
+            changed[index].readCategory = VaultReadKinds.todaysReading(
+                of: changed[index], copies: copies[VaultReading.normalized(changed[index].value)]) ?? changed[index].category
+        }
         changed[index].category = draft.category
         // The editor shows neither: kept as they are now, so a Move to Archive or a place chosen
         // from the row's menu while the editor is open is not undone by its save.
@@ -3020,6 +3132,7 @@ public final class VaultModel: ObservableObject {
     /// The log line is made after the seal, so the time it gives counts it, as it always has.
     private func finishRead(_ summary: ReadingSummary, log: @autoclosure () -> String,
                             activity: VaultActivityEvent.Kind, _ what: String) {
+        settleReadKinds()
         readingChanged = true
         saveReading()
         lastReading = summary
@@ -4249,6 +4362,7 @@ public final class VaultModel: ObservableObject {
             }
             logSession("Vault: loaded, \(entries.count) saved ID(s) and \(finds.count) to confirm"
                        + (readOnly == nil ? "" : ", read-only") + "; " + Self.lockMode(lock.settings))
+            settleAfterLoad()
             keepSelectionVisible()
         } catch {
             entries = []

@@ -227,8 +227,8 @@ import Testing
         let heard = item(.vehicles, "2001", ["/D/Vehicles/Tesla/Charging/Invoice - Jul 18 2025.pdf"], issuer: "Volt")
         // A year alone in the name runs to its end: 2025's papers are not yet silent.
         let registered = item(.vehicles, "2002", ["/D/Vehicles/Honda/Registration/Registration 2025.pdf"], issuer: "DMV")
-        // Eighteen months and a day since its last paper (a month-only name is that month's first).
-        let silent = item(.utilities, "2003", ["/D/Home/Utilities/Wave/Bill - Jun 2025.pdf"], issuer: "Wave")
+        // Eighteen months and two weeks since the last day of its last paper's month.
+        let silent = item(.utilities, "2003", ["/D/Home/Utilities/Wave/Bill - May 2025.pdf"], issuer: "Wave")
         let justHeard = item(.utilities, "2004", ["/D/Home/Utilities/Tide/Bill - Jul 2025.pdf"], issuer: "Tide")
         // Sold, its papers filed inside the Sale folder; the month its name gives.
         let sold = item(.vehicles, "2005", ["/D/Vehicles/Honda/Accord/Registration/Registration 2024.pdf",
@@ -245,7 +245,7 @@ import Testing
         let out = VaultStandings.compute(all, now: now)
         #expect(out[heard.id]?.tab == .current)
         #expect(out[registered.id]?.tab == .current)
-        #expect(out[silent.id]?.tab == .archive && out[silent.id]?.reason == "No paper since Jun 2025")
+        #expect(out[silent.id]?.tab == .archive && out[silent.id]?.reason == "No paper since May 2025")
         #expect(out[justHeard.id]?.tab == .current)
         #expect(out[sold.id]?.tab == .archive && out[sold.id]?.reason == "Sold · Jul 2025")
         #expect(out[canceled.id]?.tab == .archive && out[canceled.id]?.reason == "Canceled · 2026")
@@ -259,6 +259,45 @@ import Testing
         #expect(VaultStandings.endWord("/D/Home/Mortgage/Account Paid Off.pdf") == "Paid off")
         #expect(VaultStandings.endWord("/D/Home/Insurance/Policy Cancelled.pdf") == "Canceled")
         #expect(VaultStandings.endWord("/D/Home/Insurance/Cancels.pdf") == nil)
+    }
+
+    /// A paper whose name gives only its month counts toward silence from that month's last day,
+    /// as a year folder counts from Dec 31 (GC4): 18 months and two weeks after its 1st, it is not
+    /// yet silent. Nothing else moves: the reason still names the month, and a paper named for a
+    /// later day of that month is still the newest.
+    @Test func aMonthOnlyPaperCountsTowardSilenceFromItsMonthsEnd() {
+        let now = VaultReading.calendarDate(year: 2026, month: 9, day: 15)!
+        func item(_ value: String, _ paths: [String], issuer: String, category: VaultCategory = .utilities)
+            -> VaultStandingInput {
+            var facts = VaultReadFacts(category: category, form: "Account number",
+                                       details: [VaultDetail("Issued by", .text(issuer))])
+            for path in paths { facts.add(VaultSource(path: path, role: "Account paper", rank: 1)) }
+            return VaultStandingInput(id: UUID(), value: value, category: category, facts: facts, pin: nil)
+        }
+        #expect(VaultStandings.latestDate("/D/Home/Utilities/Wave/Statement - Mar 2025.pdf")
+                == VaultReading.calendarDate(year: 2025, month: 3, day: 31))
+        #expect(VaultStandings.latestDate("/D/Home/Utilities/Wave/2025-02.pdf")
+                == VaultReading.calendarDate(year: 2025, month: 2, day: 28))
+        #expect(VaultStandings.latestDate("/D/Home/Utilities/Wave/Invoice - Mar 18 2025.pdf")
+                == VaultReading.calendarDate(year: 2025, month: 3, day: 18))
+        #expect(VaultStandings.latestDate("/D/Home/Utilities/Wave/2025/Bill.pdf")
+                == VaultReading.calendarDate(year: 2025, month: 12, day: 31))
+        // The date papers are ordered by keeps the 1st.
+        #expect(VaultStandings.paperDate("/D/Home/Utilities/Wave/Statement - Mar 2025.pdf")
+                == VaultReading.calendarDate(year: 2025, month: 3, day: 1))
+
+        // Mar 1 2025 is 18 months and two weeks before now; Mar 31 is not yet 18 months.
+        let heard = item("3001", ["/D/Home/Utilities/Wave/Statement - Mar 2025.pdf"], issuer: "Wave")
+        // A month earlier is silent, and the reason still names its month.
+        let silent = item("3002", ["/D/Home/Utilities/Tide/Statement - Feb 2025.pdf"], issuer: "Tide")
+        // The newest paper is still told by the 1st: a sale named for a later day that month,
+        // beside a bill named for the month, ends the car.
+        let sold = item("3003", ["/D/Vehicles/Honda/Civic/Bill - Jul 2026.pdf",
+                                 "/D/Vehicles/Honda/Civic/Sale/Pickup - Jul 18 2026.pdf"], issuer: "Civic", category: .vehicles)
+        let out = VaultStandings.compute([heard, silent, sold], now: now)
+        #expect(out[heard.id]?.tab == .current, "\(String(describing: out[heard.id]?.reason))")
+        #expect(out[silent.id]?.tab == .archive && out[silent.id]?.reason == "No paper since Feb 2025")
+        #expect(out[sold.id]?.tab == .archive && out[sold.id]?.reason == "Sold · Jul 2026")
     }
 
     /// Only a number's own papers end it (VD3 review): a car's VIN and a mortgage's loan number

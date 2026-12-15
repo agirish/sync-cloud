@@ -728,6 +728,59 @@ import Testing
         #expect(VaultAccountValue.leading("123456 5\u{17F}t 2025") == "123456")
         #expect(VaultAccountValue.leading("12é4 5678") == "12")
     }
+
+    /// GC7: a loan number an insurer's paper prints for a lienholder, a loss payee or a mortgagee
+    /// is that party's, wherever the paper is filed: titled with the name printed beside the
+    /// label, else with no issuer. A loan on the lender's own statement keeps its lender, and an
+    /// Insurance folder's cover still names no one. Every name and number is made up.
+    @Test func aLienholdersLoanNumberIsTheLienholders() throws {
+        let root = "/Users/anna/Documents/"
+        func loan(_ path: String, _ pages: [String]...) -> VaultFind? {
+            VaultReading.read(pages: pages, from: root + path).finds.first { $0.facts.form == "Loan number" }
+        }
+        let dec = "Vehicles/GEICO/2025/Declarations.pdf"
+        let named = try #require(loan(dec, ["GEICO", "Lienholder: Lakeside Credit Union", "Loan Number: 7712345678"]))
+        #expect(named.title == "Lakeside Credit Union · Loan number")
+        #expect(named.facts.details.contains { $0.label == "Issued by" && $0.value == .text("Lakeside Credit Union") })
+        // Each label, the name on the number's own line, and what a policy adds after the name.
+        for lines in [["GEICO", "Loss Payee: Lakeside Credit Union", "Loan Number: 7712345678"],
+                      ["GEICO", "Mortgagee: Lakeside Credit Union ISAOA/ATIMA", "Loan #: 7712345678"],
+                      ["GEICO", "Lien Holder Name: Lakeside Credit Union  Loan Number: 7712345678"],
+                      ["GEICO", "Loan Number: 7712345678  Additional Interest: Lakeside Credit Union"]] {
+            #expect(loan(dec, lines)?.title == "Lakeside Credit Union · Loan number", "\(lines)")
+        }
+        // The label with no name beside it: the loan is the lienholder's, named for no one.
+        #expect(loan(dec, ["GEICO", "Lienholder", "Loan Number: 7712345678"])?.title == "Loan number")
+        #expect(loan(dec, ["GEICO", "Lienholder Loan Number: 7712345678"])?.title == "Loan number")
+        // A heading, or a field left empty, names no one.
+        for lines in [["GEICO", "Lienholder Information", "Loan Number: 7712345678"],
+                      ["GEICO", "Additional Interest Details", "Loan Number: 7712345678"],
+                      ["GEICO", "Mortgagee: None", "Loan Number: 7712345678"],
+                      ["GEICO", "Loss Payee: N/A", "Loan Number: 7712345678"]] {
+            #expect(loan(dec, lines)?.title == "Loan number", "\(lines)")
+        }
+        // A lienholder's label further up the page says nothing of this number.
+        #expect(loan(dec, ["GEICO", "Lienholder: Lakeside Credit Union", "Vehicle: 2021 Subaru Outback", "Garaging ZIP 94110",
+                           "Loan Number: 7712345678"])?.title == "GEICO · Loan number")
+        // Under an Insurance folder too.
+        #expect(loan("Home/Insurance/2025/Hippo Declarations.pdf", ["Hippo Insurance Services",
+                     "Mortgagee: Lakeside Credit Union", "Loan Number: 512345678"])?.title == "Lakeside Credit Union · Loan number")
+        // The lender's own statement keeps its lender.
+        let statement = try #require(loan("Home/Mortgage/2025/Union Home Mortgage - Apr 2025.pdf",
+                                          ["UNION HOME MORTGAGE CORP.", "Loan Number: 512345678"]))
+        #expect(statement.title.hasPrefix("Union Home Mortgage"))
+        // The VT53 cover filed under Insurance: still no issuer; with the lienholder printed on its
+        // page beside the loan number, the lienholder's.
+        let cover = VaultReading.read(pages: [["Hippo Insurance Services", "Account Number: 512345678"],
+                                              ["Loan Number: 512345678"]],
+                                      from: root + "Home/Insurance/Hippo/2025/Evidence of Insurance.pdf").finds
+        #expect(cover.map(\.title) == ["Loan number"])
+        let lent = VaultReading.read(pages: [["Hippo Insurance Services", "Account Number: 512345678"],
+                                             ["Mortgagee: Lakeside Credit Union", "Loan Number: 512345678"]],
+                                     from: root + "Home/Insurance/Hippo/2025/Evidence of Insurance.pdf").finds
+        #expect(lent.map(\.title) == ["Lakeside Credit Union · Loan number"])
+        #expect(lent.first?.category == .loans)
+    }
 }
 
 /// Read Documents carries on when the panel closes, and lets the numbers go when it ends.

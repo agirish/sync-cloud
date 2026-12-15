@@ -104,7 +104,7 @@ extension VaultReading {
             let read = rows.count > 1 && born.allSatisfy { $0 != nil } ? Array(zip(rows, born)) : [(rows[0], born[0])]
             for (row, born) in read where seen.insert(normalized(row.value)).inserted {
                 out.append(accountFind(row.value, kind: kind.name, facts: facts, born: born,
-                                       subscriberLabel: label.hasPrefix("subscriber")))
+                                       subscriberLabel: label.hasPrefix("subscriber"), row: row))
             }
         }
         // The group number is the plan's, shared by everyone on it: a detail of the member's, never
@@ -251,11 +251,15 @@ extension VaultReading {
     }
 
     private static func accountFind(_ value: String, kind: String, facts pageFacts: AccountPageFacts, born: Date? = nil,
-                                    subscriberLabel: Bool = false) -> VaultFind {
+                                    subscriberLabel: Bool = false, row: PrintedPage.Hit? = nil) -> VaultFind {
         let (page, path) = (pageFacts.page, pageFacts.path)
-        // A loan number on an insurance paper is the lender's, printed for the mortgagee: the
-        // insurer the paper names did not issue it (VD7).
-        let issuer = kind == "Loan number" && isInsurancePaper(path, under: pageFacts.roots) ? nil : pageFacts.issuer
+        // A loan number printed for a lienholder, a loss payee or a mortgagee is that party's,
+        // wherever the paper is filed: named for it when its name is printed beside the label,
+        // else for no one (GC7). Else a loan number on an insurance paper is the lender's, printed
+        // for the mortgagee: the insurer the paper names did not issue it (VD7).
+        let lien = kind == "Loan number" ? row.flatMap { lienParty(of: $0, on: page) } : nil
+        let issuer = lien.map { $0.map(pageFacts.issuers.canonical) }
+            ?? (kind == "Loan number" && isInsurancePaper(path, under: pageFacts.roots) ? nil : pageFacts.issuer)
         let category = accountCategory(path, kind: kind, under: pageFacts.roots)
         // A row's birth date says whose the number is; the page's one name, on a family's card,
         // would make every row the first person's.
@@ -279,6 +283,52 @@ extension VaultReading {
         }
         let title = issuer.map { "\($0) · \(kind)" } ?? kind
         return VaultFind(title: title, value: value, note: sentence([holder].compactMap { $0 }), facts: facts)
+    }
+
+    /// Who a loan is printed for on another party's paper: "Lienholder", "Lien Holder", "Loss
+    /// Payee", "Mortgagee" or "Additional Interest", and what follows it.
+    private static let lienLabel = try! NSRegularExpression(
+        pattern: #"(?<![A-Za-z])(?:lien\s*holder|loss\s*payee|mortgagee|additional\s*interest)s?(?![A-Za-z])(?:\s*name(?![A-Za-z]))?\s*[:#\-–—]?\s*"#,
+        options: [.caseInsensitive])
+    /// The first words of what a heading or an empty field prints where a lienholder's name would
+    /// be: "Lienholder Information", "Additional Interest Details", "Mortgagee: None", "N/A".
+    private static let lienBlanks: Set<String> = ["information", "info", "details", "detail", "none", "n/a", "na",
+                                                  "not", "same", "see"]
+    /// What a policy's papers add after a lienholder's name: "ISAOA/ATIMA", "Its Successors
+    /// and/or Assigns".
+    private static let lienTail = try! NSRegularExpression(
+        pattern: #"[\s,]+(?:isaoa|atima|its\s+successors|c/o\b).*$"#, options: [.caseInsensitive])
+
+    /// The party a loan number is printed for (GC7), when the number's line, its label's, or the
+    /// line just above its label prints a lienholder's label: `.some(name)` with the name printed
+    /// beside that label ("Lienholder: Lakeside Credit Union"), `.some(nil)` with none. Nil when
+    /// none of those lines prints one: the paper is the lender's own, or names no lender.
+    static func lienParty(of row: PrintedPage.Hit, on page: PrintedPage) -> String?? {
+        var near: [Int] = []
+        for index in [row.line, row.label, row.label - 1] where page.lines.indices.contains(index) && !near.contains(index) {
+            near.append(index)
+        }
+        for index in near {
+            let line = page.lines[index]
+            let ns = line as NSString
+            guard let m = lienLabel.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else { continue }
+            var name = ns.substring(from: m.range.upperBound)
+            // The name runs to the next column, or to the next label on the line.
+            if let gap = name.range(of: #"\s{2,}"#, options: .regularExpression) { name = String(name[..<gap.lowerBound]) }
+            if let next = name.range(of: #"(?i)(?<![A-Za-z])(?:loan|account|acct|policy|address|phone)(?![A-Za-z])"#,
+                                     options: .regularExpression) {
+                name = String(name[..<next.lowerBound])
+            }
+            name = lienTail.stringByReplacingMatches(in: name, range: NSRange(location: 0, length: (name as NSString).length),
+                                                     withTemplate: "")
+            name = name.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ":#,;.-–—")))
+            let letters = name.filter(\.isLetter).count
+            // A heading's word, or a form's blank, is no one's name: "Lienholder Information".
+            let blank = lienBlanks.contains(name.lowercased().split(separator: " ").first.map(String.init) ?? "")
+            let isName = !blank && letters >= 3 && name.first?.isLetter == true && name.filter(\.isNumber).count < letters
+            return .some(isName ? name : nil)
+        }
+        return nil
     }
 
     /// When a policy's term ends, as its file's name says it ("GEICO ID Cards - Jul 2026-Jan

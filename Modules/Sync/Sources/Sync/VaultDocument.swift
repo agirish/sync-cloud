@@ -15,8 +15,11 @@ import Foundation
 public struct VaultDocument: Codable, Equatable, Sendable {
     /// This build's format. 2 added the Insurance and Vehicles kinds (VD4), 3 Work Permits and
     /// Known Traveler Numbers (VD8): an earlier build cannot read an ID on a kind it lacks, so it
-    /// opens the Vault read-only rather than not at all.
-    public static let format = 3
+    /// opens the Vault read-only rather than not at all. 4 keeps the kind a saved ID was read as
+    /// beside the user's (``VaultRecord/readCategory``, GC1): a record's keys are read strictly, so
+    /// a build of format 3 would not open the Vault at all with it, and must open it read-only
+    /// instead; nor may one write over it, which would drop what format 4 settled once.
+    public static let format = 4
     /// The first format there was: below it, a document is not one.
     static let firstFormat = 1
     /// `SCVAULT` and the file's generation: 1 was the array of entries.

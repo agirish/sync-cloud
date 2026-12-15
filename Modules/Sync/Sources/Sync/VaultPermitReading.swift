@@ -200,43 +200,112 @@ extension VaultReading {
 
     // MARK: Known Traveler Numbers
 
+    /// What may stand before a Known Traveler Number: "Known Traveler Number (KTN): ", "KTN is ".
+    private static let travelerLabel = #"known\s*traveler\s*number\s*(?:\(ktn\))?\s*(?:is|:|#)?|(?<![a-z])ktn\s*(?:is|:|#|no\.?)?"#
+
     /// "Your Global Entry membership number is 123456789", "Membership #123456789", "Known
     /// Traveler Number (KTN): 123456789", "KTN: 123456789", "PASSID 123456789": nine digits,
     /// which CBP calls a PASSID and TSA a Known Traveler Number.
     private static let travelerNumber = try! NSRegularExpression(
-        pattern: #"(?:membership\s*(?:number\s*(?:is|:)?|#|no\.?)|known\s*traveler\s*number\s*(?:\(ktn\))?\s*(?:is|:|#)?|(?<![a-z])ktn\s*(?:is|:|#|no\.?)?|pass\s?id\s*(?:is|:|#)?)\s*\{?\s*([0-9]{9})(?![0-9])"#,
+        pattern: #"(?:membership\s*(?:number\s*(?:is|:)?|#|no\.?)|"# + travelerLabel
+            + #"|pass\s?id\s*(?:is|:|#)?)\s*\{?\s*([0-9]{9})(?![0-9])"#,
         options: [.caseInsensitive])
+
+    /// A TSA PreCheck Known Traveler Number with letters (GC6): "TT" and seven digits, an O read
+    /// for a zero among the digits, beside a Known Traveler Number's label alone.
+    private static let preCheckNumber = try! NSRegularExpression(
+        pattern: #"(?:"# + travelerLabel + #")\s*(?-i:(TT[0-9O]{7}))(?![A-Za-z0-9])"#, options: [.caseInsensitive])
+
+    /// What a page says to be TSA PreCheck's.
+    private static let preCheckCues = ["tsa precheck", "tsa pre✓", "pre-check"]
 
     /// The Known Traveler Numbers a page gives. A trusted traveler program's letter that grants
     /// one, an approval or a conditional approval (the same number, before the interview), gives
     /// it as that letter; any other page that quotes one, such as an airline's itinerary, only
     /// mentions it. Only on a page that names Global Entry or a trusted traveler program, so a
     /// club's "membership number" is never one.
-    static func knownTravelerNumbers(on page: PrintedPage, from path: String) -> [VaultFind] {
-        guard page.saysAny(["global entry", "trusted traveler", "known traveler"]) else { return [] }
+    ///
+    /// TSA PreCheck's numbers with letters ("TT1234567") only on a page that says TSA PreCheck,
+    /// beside a Known Traveler Number's label: its letter granting one, saying it is approved, the
+    /// holder enrolled or their membership, gives it as an approval; any other page mentions it.
+    ///
+    /// Whose it is (GC5): the person whose folder the page is filed in (`Global Entry/Anna/…`,
+    /// under `roots`), as the rows tell it for any paper printing no name; else one of the
+    /// household's `people` the letter greets ("Dear ANNA ERIKSSON,"), read as its holder
+    /// (``travelerHolder(on:from:under:people:)``). A greeting naming no one in People gives no one.
+    static func knownTravelerNumbers(on page: PrintedPage, from path: String, under roots: [String] = [],
+                                     people: [Person] = []) -> [VaultFind] {
+        let preCheck = page.saysAny(preCheckCues)
+        let program = page.saysAny(["global entry", "trusted traveler", "known traveler"])
+        guard program || preCheck else { return [] }
         let text = page.text
         let ns = text as NSString
+        let whole = NSRange(location: 0, length: ns.length)
         let name = (path as NSString).lastPathComponent.lowercased()
-        // A program's letter names the program and says what it granted.
-        let isLetter = page.saysAny(["global entry", "trusted traveler program", "nexus", "sentri"])
-            && page.saysAny(["approved", "approval", "membership number is", "membership #"])
-        // A conditional approval gives the number before the interview: "Once your account is
-        // approved, this will become your Known Traveler Number". A letter saying the application
-        // has been approved is the approval, whatever it says of the conditional one before it.
-        let approved = page.saysAny(["has been approved", "is now approved", "are now approved"])
-        let conditional = !approved && (page.saysAny(["conditionally approved", "conditional approval",
-                                                      "once your account is approved"]) || name.contains("conditional"))
-        let program = page.says("global entry") ? "Global Entry" : "Trusted traveler"
-        let source = !isLetter ? VaultSource(path: path, role: "Mentioned", rank: Rank.mention)
-            : conditional ? VaultSource(path: path, role: "Conditional approval", rank: Rank.receiptNotice)
-            : VaultSource(path: path, role: "Approval", rank: Rank.approval)
+        let holder = travelerHolder(on: page, from: path, under: roots, people: people)
         var seen = Set<String>()
-        return travelerNumber.matches(in: text, range: NSRange(location: 0, length: ns.length)).compactMap { match in
-            let value = ns.substring(with: match.range(at: 1))
-            guard seen.insert(value).inserted else { return nil }
-            let facts = VaultReadFacts(category: .knownTraveler, issuer: "USA", form: program, dated: fileDate(path),
-                                       details: [VaultDetail("Program", .text(program))], sources: [source])
-            return VaultFind(title: program, value: value, note: sentence(["\(program) Known Traveler Number"]), facts: facts)
+        var out: [VaultFind] = []
+        func find(_ value: String, program: String, source: VaultSource) -> VaultFind {
+            let facts = VaultReadFacts(category: .knownTraveler, holder: holder, issuer: "USA", form: program,
+                                       dated: fileDate(path), details: [VaultDetail("Program", .text(program))],
+                                       sources: [source])
+            return VaultFind(title: program, value: value,
+                             note: sentence(["\(program) Known Traveler Number"] + [holder].compactMap { $0 }), facts: facts)
         }
+        if program {
+            // A program's letter names the program and says what it granted.
+            let isLetter = page.saysAny(["global entry", "trusted traveler program", "nexus", "sentri"])
+                && page.saysAny(["approved", "approval", "membership number is", "membership #"])
+            // A conditional approval gives the number before the interview: "Once your account is
+            // approved, this will become your Known Traveler Number". A letter saying the application
+            // has been approved is the approval, whatever it says of the conditional one before it.
+            let approved = page.saysAny(["has been approved", "is now approved", "are now approved"])
+            let conditional = !approved && (page.saysAny(["conditionally approved", "conditional approval",
+                                                          "once your account is approved"]) || name.contains("conditional"))
+            let program = page.says("global entry") ? "Global Entry" : "Trusted traveler"
+            let source = !isLetter ? VaultSource(path: path, role: "Mentioned", rank: Rank.mention)
+                : conditional ? VaultSource(path: path, role: "Conditional approval", rank: Rank.receiptNotice)
+                : VaultSource(path: path, role: "Approval", rank: Rank.approval)
+            for match in travelerNumber.matches(in: text, range: whole) {
+                let value = ns.substring(with: match.range(at: 1))
+                guard seen.insert(value).inserted else { continue }
+                out.append(find(value, program: program, source: source))
+            }
+        }
+        if preCheck {
+            // Not "membership" alone: an itinerary that quotes the number prints an airline's.
+            let isLetter = page.saysAny(["approved", "enrolled", "your membership", "membership expires",
+                                         "membership is"])
+            let source = isLetter ? VaultSource(path: path, role: "Approval", rank: Rank.approval)
+                : VaultSource(path: path, role: "Mentioned", rank: Rank.mention)
+            for match in preCheckNumber.matches(in: text, range: whole) {
+                let value = "TT" + ns.substring(with: match.range(at: 1)).dropFirst(2).replacingOccurrences(of: "O", with: "0")
+                guard seen.insert(value).inserted else { continue }
+                out.append(find(value, program: "TSA PreCheck", source: source))
+            }
+        }
+        return out
+    }
+
+    /// "Dear ANNA ERIKSSON,", "Hello Anna Eriksson:", "Dear Ms. Anna Eriksson,": the name a letter
+    /// greets, on a line of its own.
+    private static let greeting = try! NSRegularExpression(
+        pattern: #"^\s*(?:dear|hello|hi)\s+(?:(?:mr|mrs|ms|miss|mx|dr)\.?\s+)?([A-Za-z][A-Za-z .'-]*[A-Za-z])\s*[,:]"#,
+        options: [.caseInsensitive])
+
+    /// Whose a Known Traveler Number is (GC5), as its letter prints it: the name it greets, when
+    /// that is one of the household's `people`. A letter filed in a person's folder is theirs as
+    /// any paper printing no name is (``VaultRowSource``): its greeting gives no name when it
+    /// greets someone else, so the folder speaks first. Nil when the page greets no one in People.
+    static func travelerHolder(on page: PrintedPage, from path: String, under roots: [String], people: [Person]) -> String? {
+        guard !people.isEmpty else { return nil }
+        let registry = PersonRegistry(people: people)
+        guard let greeted = page.lines.lazy.compactMap({ line -> String? in
+            let ns = line as NSString
+            guard let m = greeting.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else { return nil }
+            return ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
+        }).first, let id = VaultModel.person(named: greeted, in: registry) else { return nil }
+        if let filed = VaultModel.person(inPath: path, under: roots, in: registry), filed != id { return nil }
+        return greeted
     }
 }

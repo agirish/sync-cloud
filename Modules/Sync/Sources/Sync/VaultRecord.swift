@@ -246,6 +246,9 @@ public struct VaultRecord: Codable, Equatable, Sendable, Identifiable {
     public var readAs: [VaultReadAs]?
     public var notOn: [String]?
     public var notFields: [String]?
+    /// The kind a saved ID's documents were read as (``VaultEntry/readCategory``); absent for a
+    /// waiting record, whose ``category`` is its reading, and for an ID with none kept. Format 4.
+    public var readCategory: VaultCategory?
     /// Absent for a waiting record.
     public var addedAt: Date?
     public var updatedAt: Date?
@@ -253,7 +256,7 @@ public struct VaultRecord: Codable, Equatable, Sendable, Identifiable {
     public init(id: UUID, state: State, title: String, category: VaultCategory, note: String, fields: [Field],
                 owner: Owner? = nil, holderName: String? = nil, origin: Origin, choices: Choices = Choices(),
                 readAs: [VaultReadAs]? = nil, notOn: [String]? = nil, notFields: [String]? = nil,
-                addedAt: Date? = nil, updatedAt: Date? = nil) {
+                readCategory: VaultCategory? = nil, addedAt: Date? = nil, updatedAt: Date? = nil) {
         self.id = id
         self.state = state
         self.title = title
@@ -267,12 +270,14 @@ public struct VaultRecord: Codable, Equatable, Sendable, Identifiable {
         self.readAs = readAs
         self.notOn = notOn
         self.notFields = notFields
+        self.readCategory = readCategory
         self.addedAt = addedAt
         self.updatedAt = updatedAt
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case id, state, title, category, note, fields, owner, holderName, origin, choices, readAs, notOn, notFields, addedAt, updatedAt
+        case id, state, title, category, note, fields, owner, holderName, origin, choices, readAs, notOn, notFields, readCategory
+        case addedAt, updatedAt
     }
 
     /// Every key a record is stored with.
@@ -294,6 +299,7 @@ public struct VaultRecord: Codable, Equatable, Sendable, Identifiable {
         readAs = try c.decodeIfPresent([VaultReadAs].self, forKey: .readAs)
         notOn = try c.decodeIfPresent([String].self, forKey: .notOn)
         notFields = try c.decodeIfPresent([String].self, forKey: .notFields)
+        readCategory = try c.decodeIfPresent(VaultCategory.self, forKey: .readCategory)
         addedAt = try c.decodeIfPresent(Date.self, forKey: .addedAt)
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt)
     }
@@ -313,6 +319,7 @@ public struct VaultRecord: Codable, Equatable, Sendable, Identifiable {
         try c.encodeIfPresent(readAs, forKey: .readAs)
         try c.encodeIfPresent(notOn, forKey: .notOn)
         try c.encodeIfPresent(notFields, forKey: .notFields)
+        try c.encodeIfPresent(readCategory, forKey: .readCategory)
         try c.encodeIfPresent(addedAt, forKey: .addedAt)
         try c.encodeIfPresent(updatedAt, forKey: .updatedAt)
     }
@@ -438,6 +445,7 @@ extension VaultEntry {
         readAs = record.readAs
         notOn = record.notOn
         notFields = record.notFields
+        readCategory = record.readCategory
         fields = typed.isEmpty ? nil : typed
     }
 }
@@ -458,7 +466,7 @@ extension VaultRecord {
                   origin: read ? .read(savedFrom: entry.savedFrom, facts: stripped) : .typed,
                   choices: Choices(pin: entry.pin, geo: entry.geo, card: entry.card, source: entry.chosenSource),
                   readAs: entry.readAs, notOn: entry.notOn, notFields: entry.notFields,
-                  addedAt: entry.addedAt, updatedAt: entry.updatedAt)
+                  readCategory: entry.readCategory, addedAt: entry.addedAt, updatedAt: entry.updatedAt)
     }
 
     /// A waiting ID's record.
@@ -478,7 +486,7 @@ extension VaultFind {
     /// one can.
     public init(record: VaultRecord) throws {
         guard record.state == .toConfirm, record.addedAt == nil, record.updatedAt == nil, record.holderName == nil,
-              record.readAs == nil, record.notOn == nil, record.notFields == nil,
+              record.readAs == nil, record.notOn == nil, record.notFields == nil, record.readCategory == nil,
               case .read(nil, let stored?) = record.origin, stored.category == record.category else {
             throw VaultRecordError.notAWaitingRecord
         }

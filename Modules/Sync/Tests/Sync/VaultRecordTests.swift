@@ -36,6 +36,7 @@ import Testing
         entry.chosenSource = "Immigration/Copies/Passport.pdf"
         entry.readAs = [VaultReadAs(contents: "2048-" + String(repeating: "ab", count: 32), reads: "Z0000007")]
         entry.notOn = ["1024-" + String(repeating: "ef", count: 32)]
+        entry.readCategory = .passport
         entry.fields = [VaultDetail("RxBIN", .text("610502")), VaultDetail("Payer ID", .number("60054")),
                         VaultDetail("Renewed", .date(day))]
         entry.notFields = ["111111111", "7531864"]
@@ -336,7 +337,7 @@ import Testing
             }
         }
         walk(object, "")
-        #expect(VaultDocument.format == 3, "a new format: list its keys anew")
+        #expect(VaultDocument.format == 4, "a new format: list its keys anew")
         let listed = Self.documentKeys
         #expect(paths.subtracting(listed).sorted() == [], "a key the document holds now: decide the format, then list it")
         #expect(listed.subtracting(paths).sorted() == [], "a listed key the full document no longer holds")
@@ -474,6 +475,9 @@ extension VaultRecordTests {
         "records[].origin.read.facts.zoneWorkedOut", "records[].origin.read.facts.validUntil",
         "records[].origin.read.savedFrom", "records[].origin.typed", "records[].owner",
         "records[].owner.household", "records[].owner.person", "records[].readAs",
+        // GC1 (2026-12-14): format 4. A record's keys are read strictly, so a build of format 3
+        // opens a document holding it read-only, and never writes over the kinds it settled.
+        "records[].readCategory",
         "records[].readAs[].contents", "records[].readAs[].reads", "records[].state", "records[].title",
         "records[].updatedAt", "savedAt", "savedBy", "setAside", "setAside.fingerprints",
         "setAside.generation", "setAside.keyID"

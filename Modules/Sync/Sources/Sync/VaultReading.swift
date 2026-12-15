@@ -117,7 +117,7 @@ public enum VaultReading {
 
     /// Raised whenever a rule changes what is read, so the next Read Documents reads every file
     /// again rather than trusting what an older build made of it.
-    public static let version = 37
+    public static let version = 38
 
     /// Every number on a document, once each, and the numbers it only names.
     /// `roots` are the read folders and `people` the household's, for account numbers: which area
@@ -196,7 +196,7 @@ public enum VaultReading {
             for find in receiptNumbers(in: printed.text, from: path) where !cards.contains(normalized(find.value)) {
                 keep(find, on: index)
             }
-            for find in knownTravelerNumbers(on: printed, from: path) { keep(find, on: index) }
+            for find in knownTravelerNumbers(on: printed, from: path, under: roots, people: people) { keep(find, on: index) }
             for find in admissionNumbers(in: printed.text, from: path) { keep(find, on: index) }
             for find in travelPermits(on: printed, from: path) { keep(find, on: index) }
             for find in accountNumbers(on: printed, from: path, under: roots, people: people, issuers: issuers) { keep(find, on: index) }
@@ -619,35 +619,37 @@ public enum VaultReading {
     }
 
     /// ``fileDate(_:)``'s date, and whether the name gives its month (`monthKnown`), not a year
-    /// alone. With `readsDay`, a month, day and year ("Jul 18 2025", "Dec 8, 2026") is read to
+    /// alone, and its day (`dayKnown`), not a month alone ("Mar 2025", "2025-03", read as the
+    /// 1st). With `readsDay`, a month, day and year ("Jul 18 2025", "Dec 8, 2026") is read to
     /// its day: ``fileDate(_:)`` takes it for the year alone.
-    static func nameDate(_ path: String, readsDay: Bool = true) -> (date: Date, monthKnown: Bool)? {
+    static func nameDate(_ path: String, readsDay: Bool = true) -> (date: Date, monthKnown: Bool, dayKnown: Bool)? {
         let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
         let ns = name as NSString
         let whole = NSRange(location: 0, length: ns.length)
         if let m = isoDateInName.firstMatch(in: name, range: whole),
            let year = Int(ns.substring(with: m.range(at: 1))), let month = Int(ns.substring(with: m.range(at: 2))) {
-            let day = m.range(at: 3).location == NSNotFound ? 1 : Int(ns.substring(with: m.range(at: 3))) ?? 1
-            if let date = calendarDate(year: year, month: month, day: day) { return (date, true) }
+            let dayKnown = m.range(at: 3).location != NSNotFound
+            let day = dayKnown ? Int(ns.substring(with: m.range(at: 3))) ?? 1 : 1
+            if let date = calendarDate(year: year, month: month, day: day) { return (date, true, dayKnown) }
         }
         if readsDay {
             for m in monthDayYearInName.matches(in: name, range: whole) {
                 if let month = monthNumber(ns.substring(with: m.range(at: 1))), let day = Int(ns.substring(with: m.range(at: 2))),
                    let year = Int(ns.substring(with: m.range(at: 3))),
                    let date = calendarDate(year: year, month: month, day: day) {
-                    return (date, true)
+                    return (date, true, true)
                 }
             }
         }
         for m in monthYearInName.matches(in: name, range: whole) {
             if let month = monthNumber(ns.substring(with: m.range(at: 1))),
                let year = Int(ns.substring(with: m.range(at: 2))) {
-                return calendarDate(year: year, month: month, day: 1).map { ($0, true) }
+                return calendarDate(year: year, month: month, day: 1).map { ($0, true, false) }
             }
         }
         if let m = yearInName.firstMatch(in: name, range: whole), let year = Int(ns.substring(with: m.range(at: 1))),
            year <= Calendar(identifier: .gregorian).component(.year, from: Date()) + yearsAheadInName {
-            return calendarDate(year: year, month: 1, day: 1).map { ($0, false) }
+            return calendarDate(year: year, month: 1, day: 1).map { ($0, false, false) }
         }
         return nil
     }

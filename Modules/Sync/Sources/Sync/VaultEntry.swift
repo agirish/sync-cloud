@@ -59,6 +59,12 @@ public struct VaultEntry: Sendable, Equatable, Identifiable {
     public var fields: [VaultDetail]? {
         didSet { if fields?.isEmpty == true { fields = nil } }
     }
+    /// The kind its documents were read as, kept beside ``category``, which is the user's when they
+    /// moved it (an older editor wrote a move there) and the reading's otherwise (GC1): a later
+    /// reader's change can then move only the IDs the user never moved. Nil for a number typed in,
+    /// and for one saved before it was kept, until today's reading of its document settles it
+    /// (``VaultReadKinds/settled(_:copies:)``).
+    public var readCategory: VaultCategory?
     /// Values read off its card that the user said are not fields (the X beside one in More
     /// fields), normalized (``VaultReading/normalized(_:)``): never offered for it again.
     public var notFields: [String]?

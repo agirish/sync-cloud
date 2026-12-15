@@ -710,10 +710,14 @@ public enum VaultStandings {
         if let until = facts.validUntil, !VaultReading.hasRunOut(until, now: now) { return nil }
         var utc = Calendar(identifier: .gregorian)
         utc.timeZone = TimeZone(identifier: "UTC") ?? .current
-        if let last = dated.map(\.1).max(), let silent = utc.date(byAdding: .month, value: -silentMonths, to: now),
+        // Silence counts from the latest each paper can be: a month-only name from its month's
+        // last day, as a year folder from Dec 31 (GC4). Only here: ordering and the newest paper
+        // keep the 1st, so a paper named for a later day that month stays the newer.
+        let latest = facts.sources.compactMap { source in latestDate(source.path).map { (source, $0) } }
+        if let last = latest.map(\.1).max(), let silent = utc.date(byAdding: .month, value: -silentMonths, to: now),
            last < silent {
             // Its month when a paper's name gives it one, else the year its folder does.
-            let named = dated.contains { $0.1 == last && VaultReading.nameDate($0.0.path)?.monthKnown == true }
+            let named = latest.contains { $0.1 == last && VaultReading.nameDate($0.0.path)?.monthKnown == true }
             return "No paper since " + (named ? VaultReading.monthYear(last) : shown(last, of: nil))
         }
         return nil
@@ -750,6 +754,16 @@ public enum VaultStandings {
             ?? (path as NSString).deletingLastPathComponent.split(separator: "/").reversed()
                 .compactMap { Int($0) }.first { (1990...2100).contains($0) }
         return year.flatMap { VaultReading.calendarDate(year: $0, month: latest ? 12 : 1, day: latest ? 31 : 1) }
+    }
+
+    /// The latest day a paper can be from: ``paperDate(_:latest:)``'s, but a name that gives only
+    /// its month ("Statement - Mar 2025") runs to that month's last day, as a year runs to Dec 31
+    /// (GC4). What silence is counted from, and nothing else.
+    static func latestDate(_ path: String) -> Date? {
+        guard let date = paperDate(path) else { return nil }
+        guard let named = VaultReading.nameDate(path), named.monthKnown, !named.dayKnown,
+              let next = VaultReading.utc.date(byAdding: .month, value: 1, to: date) else { return date }
+        return VaultReading.utc.date(byAdding: .day, value: -1, to: next) ?? date
     }
 
     /// A paper's date as a reason shows it: its month when its name gives one ("Dec 2025"), else
@@ -906,9 +920,14 @@ public enum VaultCopies {
            let kindReading = ordered.first(where: { $0.facts.category == kind }), let form = kindReading.facts.form {
             best.facts.category = kind
             best.facts.form = form
-            // A loan's number on an insurer's paper is the lender's: the insurer did not issue it (VD7).
+            // A loan's number on an insurer's paper is the lender's: the insurer did not issue it
+            // (VD7). The lender its own page names beside a lienholder's label, when it does (GC7).
             if kind == .loans, VaultReading.isInsurancePaper(best.sourcePath) {
                 best.facts.details.removeAll { $0.label == "Issued by" }
+                if kindReading.sourcePath == best.sourcePath,
+                   let lender = kindReading.facts.details.first(where: { $0.label == "Issued by" }) {
+                    best.facts.details.insert(lender, at: 0)
+                }
             }
             let issuer = best.facts.details.first { $0.label == "Issued by" }.flatMap { detail -> String? in
                 if case .text(let text) = detail.value { return text } else { return nil }

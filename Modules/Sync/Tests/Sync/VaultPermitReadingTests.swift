@@ -271,4 +271,112 @@ import Testing
         let conditional = ["Global Entry", "Your application has been conditionally approved.", "Your membership number is 123456782."]
         #expect(Self.read(conditional, at: "Global Entry/Anna/Letter.pdf").first?.facts.primary?.role == "Conditional approval")
     }
+
+    // MARK: Whose a Known Traveler Number is (GC5)
+
+    static let people = [Person(id: "anna", displayName: "Anna", fullNames: ["Anna Eriksson"]),
+                         Person(id: "ben", displayName: "Ben", fullNames: ["Ben Eriksson"])]
+    static let docs = "/Users/anna/Documents"
+
+    static func ktn(_ lines: [String], at path: String, people: [Person] = people) -> VaultFind? {
+        VaultReading.read(pages: [lines], from: root + path, under: [docs], people: people).finds
+            .first { $0.category == .knownTraveler }
+    }
+
+    /// The holder a letter gives is the household member it greets, as printed; a greeting
+    /// naming no one in People gives no one, and a letter filed in another person's folder gives
+    /// none, so the folder speaks. A letter that greets no one leaves it to its folder.
+    @Test func aKnownTravelerLetterIsTheGreetedHouseholdMembers() throws {
+        let approved = ["Global Entry", "Your application has been approved.", "Your membership number is 123456782."]
+        func holder(_ greeting: String?, at path: String, people: [Person] = Self.people) -> String?? {
+            Self.ktn(["Global Entry"] + [greeting].compactMap { $0 } + approved.dropFirst(), at: path, people: people)
+                .map(\.facts.holder)
+        }
+        #expect(holder("Dear ANNA ERIKSSON,", at: "Travel/Letters/Approval.pdf") == .some("ANNA ERIKSSON"))
+        #expect(holder("Hello Anna Eriksson:", at: "Travel/Letters/Approval.pdf") == .some("Anna Eriksson"))
+        #expect(holder("Dear Mr. Ben Eriksson,", at: "Travel/Letters/Approval.pdf") == .some("Ben Eriksson"))
+        // In their own folder, the greeting is still what is printed.
+        #expect(holder("Dear ANNA ERIKSSON,", at: "Global Entry/Anna/Approval.pdf") == .some("ANNA ERIKSSON"))
+        for greeting in ["Dear OSKAR NILSSON,", "Dear Applicant,", "Dear Ms. Eriksson,"] {
+            #expect(holder(greeting, at: "Travel/Letters/Approval.pdf") == .some(nil), "\(greeting)")
+        }
+        // Filed in Ben's folder, a letter greeting Anna names no one: Ben's folder says whose.
+        #expect(holder("Dear ANNA ERIKSSON,", at: "Global Entry/Ben/Approval.pdf") == .some(nil))
+        // No greeting, or no one in People: no name read.
+        #expect(holder(nil, at: "Global Entry/Anna/Approval.pdf") == .some(nil))
+        #expect(holder("Dear ANNA ERIKSSON,", at: "Travel/Letters/Approval.pdf", people: []) == .some(nil))
+    }
+
+    // MARK: TSA PreCheck (GC6)
+
+    /// A TSA PreCheck number with letters, "TT" and seven digits, is read beside a Known Traveler
+    /// Number's label on a page that says TSA PreCheck, and nowhere else.
+    @Test func aTSAPreCheckNumberWithLettersIsRead() throws {
+        let letter = ["TSA PreCheck", "Congratulations! You are enrolled in TSA PreCheck.",
+                      "Your Known Traveler Number (KTN) is TT1234567"]
+        let find = try #require(Self.read(letter, at: "Travel/TSA/Enrollment.pdf").first { $0.category == .knownTraveler })
+        #expect(find.value == "TT1234567")
+        #expect(find.title == "TSA PreCheck")
+        #expect(find.facts.primary?.role == "Approval")
+        // An O read for a zero among the digits.
+        #expect(Self.read(["TSA Pre✓", "You are enrolled.", "KTN: TT12O4567"], at: "Travel/TSA/Card.pdf").map(\.value)
+                == ["TT1204567"])
+        // Not on a page that does not say TSA PreCheck, nor ten characters, nor away from its label.
+        #expect(Self.read(["Congratulations! You are enrolled.", "Your Known Traveler Number (KTN) is TT1234567"],
+                          at: "Travel/TSA/Enrollment.pdf").isEmpty)
+        #expect(Self.read(["TSA PreCheck", "You are enrolled.", "Your Known Traveler Number (KTN) is TT12345678"],
+                          at: "Travel/TSA/Enrollment.pdf").isEmpty)
+        #expect(Self.read(["TSA PreCheck", "You are enrolled.", "Reference TT1234567"], at: "Travel/TSA/Enrollment.pdf").isEmpty)
+        // An itinerary quoting it only mentions it, an airline's membership beside it.
+        let itinerary = ["Flight confirmation", "TSA PreCheck", "Known Traveler Number: TT1234567",
+                         "SkyMiles Membership # 9876543210"]
+        let quoted = try #require(Self.read(itinerary, at: "Travel/2026 Trips/Itinerary.pdf").first { $0.category == .knownTraveler })
+        #expect(quoted.value == "TT1234567" && quoted.title == "TSA PreCheck")
+        #expect(quoted.facts.primary?.role == "Mentioned")
+        // A Global Entry letter that mentions PreCheck still gives its nine digits as Global Entry.
+        let globalEntry = ["Official Trusted Traveler Program Website", "Re: Global Entry program Membership #123456782",
+                           "Your Global Entry membership number is 123456782. This number will also act as your Known Traveler",
+                           "Number for your TSA PreCheck benefit."]
+        let ge = Self.read(globalEntry, at: "Global Entry/Anna/Approval.pdf").filter { $0.category == .knownTraveler }
+        #expect(ge.map(\.value) == ["123456782"] && ge.first?.title == "Global Entry")
+        #expect(ge.first?.facts.primary?.role == "Approval")
+    }
+}
+
+/// GC5 in the rows: each person's Known Traveler Numbers are theirs, by the folder a letter is
+/// filed in or the household member it greets, and weighed per person: one current each, an
+/// older number of theirs in Archive. Every name and number is made up.
+@MainActor
+@Suite struct VaultKnownTravelerOwnerTests {
+    typealias Rig = VaultModelTests.Rig
+    static let root = "/Users/anna/Documents"
+
+    @Test func eachPersonsKnownTravelerNumberIsTheirsAndWeighedAsTheirs() async throws {
+        let rig = try Rig(); defer { rig.cleanUp() }
+        VaultReadFolders.add(Self.root, in: rig.defaults)
+        let model = rig.model()
+        model.people = VaultPermitReadingTests.people
+        await model.opened()
+        let approved = ["Global Entry", "Your application has been approved."]
+        let at = Self.root + "/Immigration/Global Entry/"
+        let pages = [
+            at + "Anna/Approval - Mar 2024.pdf": approved + ["Your membership number is 123456782."],
+            at + "Ben/Approval - Mar 2024.pdf": approved + ["Your membership number is 223456781."],
+            at + "Anna/Old/Approval - Jan 2019.pdf": approved + ["Your membership number is 923456780."],
+            // Filed in no one's folder, greeting Ben, newer than his other letter.
+            at + "Approval - Jun 2025.pdf": ["Global Entry", "Dear BEN ERIKSSON,", "Your application has been approved.",
+                                             "Your membership number is 323456789."],
+            // Greeting someone not in People: nobody's in particular.
+            at + "Letters/Approval - Jun 2025.pdf": ["Global Entry", "Dear OSKAR NILSSON,", "Your application has been approved.",
+                                                     "Your membership number is 423456788."],
+        ]
+        await model.readDocuments(with: VaultAccountModelTests.PlannedDocuments(pages: pages))
+        func row(_ value: String) throws -> VaultModel.Row { try #require(model.rows.first { $0.value == value }) }
+        #expect(try row("123456782").personID == "anna" && row("923456780").personID == "anna")
+        #expect(try row("223456781").personID == "ben" && row("323456789").personID == "ben")
+        #expect(try row("423456788").personID == nil)
+        #expect(try row("123456782").standing.tab == .current && row("923456780").standing.tab == .archive)
+        #expect(try row("323456789").standing.tab == .current && row("223456781").standing.tab == .archive)
+        #expect(try row("423456788").standing.tab == .current)
+    }
 }

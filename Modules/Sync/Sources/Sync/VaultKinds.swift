@@ -88,6 +88,25 @@ public struct VaultKinds: Equatable, Sendable {
 
     public func kind(_ id: VaultCustomKind.ID) -> VaultCustomKind? { custom.first { $0.id == id } }
 
+    /// The household's kinds named as an app kind is (``appKind(named:)``: its title or its
+    /// singular, case and spaces aside), each with that kind. A kind can no longer be made or
+    /// renamed so (``VaultModel/addKind(named:group:)``), so each was made before the app had its
+    /// own: Insurance and Vehicles came in VD4, Work Permits and Known Traveler Numbers in VD8.
+    /// They are folded into the app's (GC3).
+    public var namedAsAppKinds: [(kind: VaultCustomKind, into: VaultCategory)] {
+        custom.compactMap { kind in Self.appKind(named: kind.name).map { (kind, $0) } }
+    }
+
+    /// Where a number on a household kind folded into `target` goes: the move the editor's Kind
+    /// makes. A read account onto an account kind goes on that card, keeping what it was read as,
+    /// and as a choice of its own, as Kind's menu keeps one; anything else is `target` from now on,
+    /// as typed in. `read`: it was read from a document.
+    static func folded(category: VaultCategory, read: Bool, into target: VaultCategory)
+        -> (category: VaultCategory, card: VaultCardID?) {
+        if read, canChange(from: category), canChange(from: target) { return (category, .builtIn(target)) }
+        return (target, nil)
+    }
+
     /// Whether a card can be drawn: an app kind always, a custom kind while it is kept.
     public func exists(_ card: VaultCardID) -> Bool {
         switch card {
