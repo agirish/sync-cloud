@@ -460,7 +460,10 @@ extension VaultRecord {
         let from: Field.From = read ? .read : .typed
         self.init(id: entry.id, state: .saved, title: entry.title, category: entry.category, note: entry.note,
                   fields: [Field.main(entry.value, category: entry.category, from: from)]
-                      + (entry.facts?.details ?? []).map { Field($0, from: .read) }
+                      // A foil number read once is not the ID's until a second reading agrees
+                      // (VD9): the rows weigh it from the copies, and it is not kept with the ID.
+                      + (entry.facts?.details ?? []).filter { $0.label != VaultModel.foilNumberLabel }
+                          .map { Field($0, from: .read) }
                       + (entry.fields ?? []).map { Field($0, from: .typed) },
                   owner: Owner(entry.assignment), holderName: entry.holderName,
                   origin: read ? .read(savedFrom: entry.savedFrom, facts: stripped) : .typed,

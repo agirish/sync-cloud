@@ -221,11 +221,12 @@ Requires **macOS 26**, unchanged from v7.2.
   card's last line of IDs could be chosen, and Add Phone… and Add Email… did nothing.
 - **A US visa shows its foil number**, the one printed in red, once two readings agree: two scans
   of the foil, or a scan and a DS-160 or Global Entry application that names it. A black-and-white
-  copy, or a foil scanned once, shows none; Add Field types it in.
-- **A document you refile is followed.** A saved ID whose document was moved into an Archive
-  folder, out of Health, Home, Vehicles and School, or beside a newer paper of its year, no longer
-  says File not found after Discover More: the file is found by its size and date, which a move
-  keeps, and read where it is now.
+  copy, or a foil scanned once, even if saved twice, shows none; one typed with Add Field shows
+  instead.
+- **A document you refile is followed.** A saved ID whose document was moved within the folders
+  the Vault reads, into an Archive folder, out of Health, Home, Vehicles and School, or beside a
+  newer paper of its year, no longer says File not found after Discover More: the file is found by
+  its size and date, which a move keeps, and the ID points to it there.
 
 ### Ask Claude and the Vault
 

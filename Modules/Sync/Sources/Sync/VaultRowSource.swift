@@ -90,6 +90,9 @@ struct VaultRowSource {
     /// The issuers the user named (TB): each row's "Issued by", and the title that leads with
     /// it, take the saved name, before anything weighs the rows.
     var issuers = VaultIssuers()
+    /// Each read file's size and date as the read index keeps them ("size:date"): two copies of
+    /// one size are taken for one file saved twice (``foilNumber(of:copies:mentions:marks:)``).
+    var marks: [String: String] = [:]
 
     /// A number's facts as read from the copy in force, the Vault's own pick of copy, the user's
     /// while in force, and the copies it could be read from instead.
@@ -142,7 +145,10 @@ struct VaultRowSource {
     /// on, two of its documents (scans of the foil) or one and a typed paper that names it (a
     /// DS-160, a Global Entry application). One reading alone, or two numbers that both
     /// agree, shows none: a misread would look as sure as the rest of the card (owner, 2026-12-14).
-    static func foilNumber(of facts: VaultReadFacts, copies: [VaultFind], mentions: [String: [VaultSource]]) -> String? {
+    /// Two files of one size are one scan saved twice, whose readings cannot differ: they count
+    /// once (`marks`, the read index's "size:date" by path).
+    static func foilNumber(of facts: VaultReadFacts, copies: [VaultFind], mentions: [String: [VaultSource]],
+                           marks: [String: String] = [:]) -> String? {
         func foil(_ facts: VaultReadFacts) -> String? {
             facts.details.first { $0.label == VaultModel.foilNumberLabel }.flatMap {
                 if case .number(let number) = $0.value { return VaultReading.normalized(number) }
@@ -154,9 +160,20 @@ struct VaultRowSource {
         if read.isEmpty, let number = foil(facts) { read[number] = [facts.primary?.path ?? ""] }
         let papers = Set(read.values.flatMap { $0 })
         let agreed = read.filter { number, paths in
-            paths.count >= 2 || (mentions[number] ?? []).contains { $0.role == VaultReading.namesFoilNumber && !papers.contains($0.path) }
+            Set(paths.map { size(marks[$0]) ?? $0 }).count >= 2
+                || (mentions[number] ?? []).contains { $0.role == VaultReading.namesFoilNumber && !papers.contains($0.path) }
         }
         return agreed.count == 1 ? agreed.first?.key : nil
+    }
+
+    /// The size in a read index's mark ("size:date", after any "noticed " or "partial "), or nil
+    /// for a mark of another shape.
+    static func size(_ mark: String?) -> String? {
+        guard let mark else { return nil }
+        let stamp = mark.split(separator: " ").last.map(String.init) ?? mark
+        let parts = stamp.split(separator: ":")
+        guard parts.count == 2, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }) else { return nil }
+        return "size " + parts[0]
     }
 
     /// Merged readings of one rows rebuild, each made once (VT66): a saved number's own copies
@@ -208,11 +225,11 @@ struct VaultRowSource {
             }
             return facts
         }
-        /// A US visa's foil number as its copies read it (VD9, ``foilNumber(of:copies:mentions:)``).
+        /// A US visa's foil number as its copies read it (VD9, ``foilNumber(of:copies:mentions:marks:)``).
         func foiled(_ facts: VaultReadFacts?, _ value: String) -> VaultReadFacts? {
             guard var facts, facts.category == .usVisa, facts.form != "OCI" else { return facts }
             let copies = readCopies(of: value).filter { !missingDocuments.contains($0.sourcePath) }
-            let foil = Self.foilNumber(of: facts, copies: copies, mentions: mentions)
+            let foil = Self.foilNumber(of: facts, copies: copies, mentions: mentions, marks: marks)
             facts.details.removeAll { $0.label == VaultModel.foilNumberLabel }
             if let foil {
                 let at = facts.details.firstIndex { $0.label == "In passport" }.map { $0 + 1 } ?? facts.details.endIndex
@@ -244,7 +261,13 @@ struct VaultRowSource {
             let reading = chosenReading(readSince(entry, merges: merges), value: entry.value, chosen: entry.chosenSource)
             var (facts, read) = corrected(foiled(withMentions(reading.facts, entry.value), entry.value), own: entry.holderName)
             // Fields added by hand show with its details, after what was read.
-            if let added = entry.fields, !added.isEmpty { facts?.details += added }
+            if let added = entry.fields, !added.isEmpty {
+                // A foil number typed by hand is the one shown: the read one is not shown beside it.
+                if added.contains(where: { $0.label == VaultModel.foilNumberLabel }) {
+                    facts?.details.removeAll { $0.label == VaultModel.foilNumberLabel }
+                }
+                facts?.details += added
+            }
             // A saved number's person was chosen in the editor; with none, it goes by its name.
             let chosen = entry.assignment
             var personID: String?

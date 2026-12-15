@@ -53,7 +53,8 @@ import Testing
         let state = Self.sealed()
         let (open, changed) = state.opened(generation: 4, people: Self.people)
         #expect(!changed)
-        #expect(open.read.isEmpty)
+        // Every file is read again; its size and date stay, for a moved document (VD6).
+        #expect(open.read == [Self.card: "seen 1 2", Self.copy: "seen 3 4"])
         #expect(open.generation == 4, "sealed again under the generation in force")
         #expect(open.finds.map(\.id) == state.finds.map(\.id))
         #expect(open.copies == state.copies)
@@ -65,7 +66,8 @@ import Testing
         let (open, changed) = state.opened(generation: 3, people: Self.people)
         #expect(changed, "sealed again at once")
         #expect(open.version == VaultReading.version)
-        #expect(open.finds.isEmpty && open.copies.isEmpty && open.mentions.isEmpty && open.read.isEmpty)
+        #expect(open.finds.isEmpty && open.copies.isEmpty && open.mentions.isEmpty)
+        #expect(open.read == [Self.card: "seen 1 2", Self.copy: "seen 3 4"], "read again, each size and date kept (VD6)")
         #expect(open.needsReadAgain)
         // What was chosen about a waiting number is carried onto the next read's.
         #expect(open.choices[VaultReading.normalized(state.finds[0].value)]?.pin == .older)

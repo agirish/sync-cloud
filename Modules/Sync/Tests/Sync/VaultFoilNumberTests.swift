@@ -44,6 +44,19 @@ import Testing
         #expect(detail(Self.foil(red: [Self.passport])) == nil, "the passport's number is the zone's")
     }
 
+    @Test func twoFoilsOnOnePageGetNoFoilNumber() throws {
+        // An old visa beside a new one, read as Vision reads two documents side by side: every
+        // field, one number in red, then both zones. Whose the red number is is not known.
+        let fields = ["Control Number 20141234560009", "Visa Type/Class F1", "Issue Date 02OCT2014",
+                      "Control Number \(Self.control)", "Visa Type/Class H-1B", "Issue Date 02OCT2024",
+                      Self.foilNumber, VaultReading.redInkLine(Self.foilNumber)]
+        let zones = VaultReadingTests.zone("V", number: "K7654321", born: "740812", expires: "190930", country: "USA")
+            + VaultReadingTests.zone("V", number: Self.passport, born: "740812", expires: "290930", country: "USA")
+        let read = VaultReading.read(pages: [fields + zones], from: "/Immigration/Passport/Old passport.pdf")
+        #expect(!read.finds.isEmpty)
+        #expect(read.finds.allSatisfy { Self.foilDetail($0.facts) == nil }, "\(read.finds.map { Self.foilDetail($0.facts) })")
+    }
+
     @Test func foilNumberShapes() {
         #expect(VaultReading.foilNumbers(in: "K9876543") == ["K9876543"])
         #expect(VaultReading.foilNumbers(in: "K 98765 43") == ["K9876543"])
@@ -51,6 +64,7 @@ import Testing
         #expect(VaultReading.foilNumbers(in: "K98765O3") == ["K9876503"], "a look-alike letter after the first is a digit")
         #expect(VaultReading.foilNumbers(in: "20241234560001").isEmpty, "a Control Number is no foil number")
         #expect(VaultReading.foilNumbers(in: "KK9876543").isEmpty)
+        #expect(VaultReading.foilNumbers(in: "No.:L9876543") == ["L9876543"], "a token's own first letter stays as printed")
     }
 
     @Test func aTypedPaperNamesTheFoilNumber() {
@@ -124,5 +138,55 @@ import Testing
         // Typed by hand, it is the user's and always shows.
         #expect(await model.addField(id, label: VaultModel.foilNumberLabel, value: "K2222222"))
         #expect(Self.foilDetail(try visa(model).facts) == "K2222222")
+    }
+
+    @Test func aFoilNumberTypedByHandIsTheOneShown() async throws {
+        let (rig, model, _) = try await model([Self.scanA: Self.foil(), Self.scanB: Self.foil()]); defer { rig.cleanUp() }
+        let find = try #require(model.finds.first { $0.value == Self.control })
+        let id = try #require(model.confirm(find.id, as: VaultModel.Draft(find)))
+        #expect(await model.addField(id, label: VaultModel.foilNumberLabel, value: "K2222222"))
+        let labels = try visa(model).facts?.details.map(\.label) ?? []
+        #expect(labels.filter { $0 == VaultModel.foilNumberLabel }.count == 1, "\(labels)")
+        #expect(Self.foilDetail(try visa(model).facts) == "K2222222")
+    }
+
+    // MARK: Which files are two readings
+
+    typealias Shelf = VaultMovedDocumentTests.Shelf
+
+    func model(on shelf: Shelf) async throws -> (Rig, VaultModel) {
+        let rig = try Rig()
+        VaultReadFolders.add(Self.root, in: rig.defaults)
+        let model = rig.model()
+        await model.opened()
+        await model.readDocuments(with: shelf)
+        return (rig, model)
+    }
+
+    @Test func twoFilesOfOneSizeAreOneScanSavedTwice() async throws {
+        let shelf = Shelf([:])
+        shelf.put(Self.scanA, Self.foil(), stamp: "52000:1")
+        shelf.put(Self.scanB, Self.foil(), stamp: "52000:2")
+        let (rig, model) = try await model(on: shelf); defer { rig.cleanUp() }
+        #expect(Self.foilDetail(try visa(model).facts) == nil, "the same bytes read the same, misread or not")
+        // Rescanned, it is another reading.
+        shelf.put(Self.scanB, Self.foil(), stamp: "61000:3")
+        await model.readDocuments(with: shelf)
+        #expect(Self.foilDetail(try visa(model).facts) == Self.foilNumber)
+    }
+
+    @Test func aScanRefiledWhereItIsNotReadStillCounts() async throws {
+        let shelf = Shelf([Self.scanA: Self.foil(), Self.scanB: Self.foil()])
+        let (rig, model) = try await model(on: shelf); defer { rig.cleanUp() }
+        let find = try #require(model.finds.first { $0.value == Self.control })
+        _ = try #require(model.confirm(find.id, as: VaultModel.Draft(find)))
+        #expect(Self.foilDetail(try visa(model).facts) == Self.foilNumber)
+        let new = Self.root + "/Travel/Scans/Scan 2.pdf"
+        shelf.move(Self.scanB, to: new)
+        await model.readDocuments(with: shelf)
+        #expect(!shelf.opens.contains(new), "a file not named as an ID is not opened there")
+        let entry = try #require(model.entries.first { $0.value == Self.control })
+        #expect(entry.facts?.sources.contains { $0.path == new } == true, "followed")
+        #expect(Self.foilDetail(try visa(model).facts) == Self.foilNumber, "what it read moves with it")
     }
 }

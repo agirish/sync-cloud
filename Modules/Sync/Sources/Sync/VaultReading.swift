@@ -117,7 +117,7 @@ public enum VaultReading {
 
     /// Raised whenever a rule changes what is read, so the next Read Documents reads every file
     /// again rather than trusting what an older build made of it.
-    public static let version = 43
+    public static let version = 44
 
     /// Every number on a document, once each, and the numbers it only names.
     /// `roots` are the read folders and `people` the household's, for account numbers: which area
@@ -169,7 +169,12 @@ public enum VaultReading {
         for (index, page) in printedPages.enumerated() {
             let zones = MachineZone.zones(in: page.lines)
             allZones += zones
-            for (zone, printed) in zip(zones, MachineZone.sections(of: page, for: zones)) {
+            let sections = MachineZone.sections(of: page, for: zones)
+            // Two foils on one page (an old visa beside a new one): a number read in red is not
+            // known to be either's, and neither is given it (VD9).
+            let foils = zip(zones, sections).filter { $0.document(in: file, section: $1) == .visaFoil }.count
+            for (zone, section) in zip(zones, sections) {
+                let printed = foils > 1 ? PrintedPage(section.lines.filter { !$0.hasPrefix(redInkMark) }) : section
                 // A visa foil's zone carries the passport's number, not the visa's own: the visa is
                 // a document of that passport, and is itself known by its Control Number.
                 if zone.document(in: file, section: printed) == .visaFoil {
@@ -595,23 +600,23 @@ public enum VaultReading {
     /// ``MachineZone/visaFind(from:page:printed:)`` reads it, as a detail.
     public static let redInkMark = "Printed in red ink: "
 
-    /// A foil number's shape: eight characters, a letter or digit then seven digits.
-    static let foilNumberPattern = try! NSRegularExpression(pattern: #"(?<![A-Z0-9])([A-Z0-9][0-9]{7})(?![A-Z0-9])"#)
+    /// A foil number's shape: eight characters, a letter or digit then seven digits, of which an
+    /// O, an I or an L is a look-alike of its digit (``foilNumbers(in:)``).
+    static let foilNumberPattern = try! NSRegularExpression(pattern: #"(?<![A-Z0-9])([A-Z0-9][0-9OIL]{7})(?![A-Z0-9])"#)
 
     /// The marker line for `token`, read in red ink.
     public static func redInkLine(_ token: String) -> String { redInkMark + token }
 
-    /// The foil-number-shaped tokens in `line` (spaces dropped, look-alike letters after the
-    /// first put back to digits), for the reader to weigh their ink.
+    /// The foil-number-shaped tokens in `line` (spaces dropped, look-alike letters after each
+    /// token's first put back to digits), for the reader to weigh their ink. A token's own first
+    /// character is kept as printed, wherever on the line it stands.
     public static func foilNumbers(in line: String) -> [String] {
         let squeezed = line.uppercased().filter { !$0.isWhitespace }
-        let fixed = String(squeezed.enumerated().map { index, letter in
-            guard index > 0 else { return letter }
-            return letter == "O" ? "0" : letter == "I" || letter == "L" ? "1" : letter
-        })
-        let ns = fixed as NSString
-        return foilNumberPattern.matches(in: fixed, range: NSRange(location: 0, length: ns.length))
-            .map { ns.substring(with: $0.range(at: 1)) }
+        let ns = squeezed as NSString
+        return foilNumberPattern.matches(in: squeezed, range: NSRange(location: 0, length: ns.length)).map { match in
+            let token = ns.substring(with: match.range(at: 1))
+            return String(token.prefix(1)) + String(token.dropFirst().map { $0 == "O" ? "0" : $0 == "I" || $0 == "L" ? "1" : $0 })
+        }
     }
 
     /// The tokens a page's marker lines say were printed in red.
@@ -1022,9 +1027,9 @@ public struct MachineZone: Equatable, Sendable {
         details.append(VaultDetail("Valid until", .date(expires)))
         details.append(VaultDetail("In passport", .number(number)))
         // The foil's own number, printed in red (VD9): one reading, which the row shows only once
-        // another agrees (``VaultModel/foilNumber(_:copies:mentions:)``).
+        // another agrees (``VaultRowSource/foilNumber(of:copies:mentions:marks:)``).
         let passport = VaultReading.normalized(number)
-        let red = Set(VaultReading.redInk(on: printed).filter { $0 != passport && $0 != control })
+        let red = Set(VaultReading.redInk(on: printed).filter { $0 != passport })
         if red.count == 1, let foil = red.first { details.append(VaultDetail(VaultModel.foilNumberLabel, .number(foil))) }
         let country = issuer == "USA" ? "US" : issuer
         var facts = VaultReadFacts(category: .usVisa, holder: holder.isEmpty ? nil : holder, born: born,

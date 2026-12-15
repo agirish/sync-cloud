@@ -39,7 +39,8 @@ extension VaultReadingState {
             open.finds = []
             open.mentions = [:]
             open.copies = [:]
-            open.read = [:]
+            // Each file's size and date stay, unread: what finds a moved document again (VD6).
+            open.read = VaultModel.demoted(read)
             open.choices = choices.merging(Dictionary(
                 finds.filter { VaultChoice($0).isChosen }.map { (VaultReading.normalized($0.value), VaultChoice($0)) },
                 uniquingKeysWith: { a, _ in a })) { a, _ in a }
@@ -58,7 +59,7 @@ extension VaultReadingState {
             return (open, true)
         }
         // A Forget since: every file is read again next time, its copies too.
-        if self.generation != generation { open.read = [:] }
+        if self.generation != generation { open.read = VaultModel.demoted(read) }
         // Merged by an older build of the same rules: rebuilt, so each names the document it is
         // read from and copies are weighed as they are now.
         let holders = VaultHolders(names: names, people: people)

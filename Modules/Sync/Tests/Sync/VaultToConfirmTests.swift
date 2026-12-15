@@ -311,7 +311,9 @@ struct VaultFakeDocuments: VaultDocumentReading {
         #expect(await model.update(id, to: draft))
         #expect(model.sealedReading.copies[VaultReading.normalized("WAC2412345678")] == nil)
         let sealed = try #require(rig.store.readingOnDisk())
-        #expect(sealed.copies[VaultReading.normalized("WAC2412345678")] == nil && sealed.read["/docs/notice.pdf"] == nil,
+        // Its size and date stay, unread ("seen"), for a moved document (VD6).
+        #expect(sealed.copies[VaultReading.normalized("WAC2412345678")] == nil
+                    && sealed.read["/docs/notice.pdf"].map { $0.hasPrefix(VaultModel.seen) } ?? true,
                 "sealed: gone, and its document no longer marked read")
         await model.readDocuments(with: documents)
         #expect(model.finds.contains { $0.value == "WAC2412345678" }, "its unchanged document was read again")

@@ -345,6 +345,19 @@ public final class VaultModel: ObservableObject {
 
     /// The read index's mark for a copy Refresh found changed and left for Discover More.
     nonisolated static let noticed = "noticed "
+    /// The read index's mark for a file kept only for the size and date it was last read at: one
+    /// to read again under new rules, or a document a saved ID points at that is gone from where
+    /// it was. A move keeps both, so a moved document is found again by them (VD6); it never
+    /// counts as read, so the file is opened again wherever a read would open it.
+    nonisolated static let seen = "seen "
+    /// The size and date in a read index's mark, whatever it says of the read.
+    nonisolated static func stamp(inMark mark: String) -> String {
+        [noticed, "partial ", seen].reduce(mark) { $0.hasPrefix($1) ? String($0.dropFirst($1.count)) : $0 }
+    }
+    /// `index` with every file to be read again, its size and date kept (``seen``).
+    nonisolated static func demoted(_ index: [String: String]) -> [String: String] {
+        index.mapValues { seen + stamp(inMark: $0) }
+    }
     /// A US visa's foil number, as its card shows it (VD9).
     public nonisolated static let foilNumberLabel = "Visa foil number"
 
@@ -662,7 +675,7 @@ public final class VaultModel: ObservableObject {
     private var rowSource: VaultRowSource {
         VaultRowSource(entries: entries, finds: finds, copies: copies, mentions: mentions,
                        missingDocuments: missingDocuments, holders: holders, lessons: lessons, kinds: kinds,
-                       folders: readFolders, now: now, issuers: issuers)
+                       folders: readFolders, now: now, issuers: issuers, marks: readIndex)
     }
 
     /// Whose a number's papers are, as the names and people stand now.
@@ -2607,7 +2620,9 @@ public final class VaultModel: ObservableObject {
         guard copies[key] != nil || mentions[key] != nil,
               !entries.contains(where: { VaultReading.normalized($0.value) == key }),
               !finds.contains(where: { VaultReading.normalized($0.value) == key }) else { return }
-        if readAgain, let byFile = copies[key] { for path in byFile.keys { readIndex[path] = nil; copyNumbers[path] = nil } }
+        if readAgain, let byFile = copies[key] {
+            for path in byFile.keys { readIndex[path] = readIndex[path].map { Self.seen + Self.stamp(inMark: $0) }; copyNumbers[path] = nil }
+        }
         copies[key] = nil
         mentions[key] = nil
         readingChanged = true
@@ -2747,7 +2762,7 @@ public final class VaultModel: ObservableObject {
         // Settings ▸ Vault ▸ Forget while the Vault stayed loaded: the record of read files
         // belongs to before it, and every file is read again so the forgotten come back.
         let generation = keepsDocument ? readGeneration : VaultSetAside.generation(in: defaults)
-        if scope == .everything || generation != readGeneration { readIndex = [:] }
+        if scope == .everything || generation != readGeneration { readIndex = Self.demoted(readIndex) }
         if generation != readGeneration { copyNumbers = [:] }
         readGeneration = generation
         let began = Date()
@@ -2787,7 +2802,7 @@ public final class VaultModel: ObservableObject {
                     // A packet's copy passed over is not marked read: its last read size and date
                     // stand in (VT107 step 3).
                     guard folders.contains(where: { path.hasPrefix($0 + "/") }),
-                          let mark = checkIndex[path] ?? packetStamps[path],
+                          let mark = checkIndex[path].flatMap({ $0.hasPrefix(Self.seen) ? nil : $0 }) ?? packetStamps[path],
                           let stamp = reader.stamp(of: url), !Self.readAsItIs(mark, stamp: stamp) else { continue }
                     othersChanged[path] = stamp
                 }
@@ -2854,7 +2869,7 @@ public final class VaultModel: ObservableObject {
                                + (refreshMissing.isEmpty ? "" : ", \(refreshMissing.count) not found"))
         } else {
             Logger.shared.info("Vault: \(files.count) document(s) in the read folders, \(steps.count) to look at"
-                               + (scope == .everything || readIndex.isEmpty ? ", every one" : ", new and changed ones"))
+                               + (scope == .everything || readIndex.values.allSatisfy({ $0.hasPrefix(Self.seen) }) ? ", every one" : ", new and changed ones"))
         }
         // What each ID read as before, for what a refresh changed; and what was waiting.
         var rowsBefore: [UUID: Row] = scope.isRefresh && !afterNewRules
@@ -3126,9 +3141,11 @@ public final class VaultModel: ObservableObject {
         let present = Set(files.map(\.path))
         // Whether each document a saved ID points at is still there, asked off the main actor
         // (VT67); one pointed at only after this asks below.
+        // A copy chosen to read from too: one not asked about would count as moved (VD6).
         var pointedBefore = missingDocuments
         for entry in entries {
             if let path = entry.savedFrom { pointedBefore.insert(path) }
+            if let path = entry.chosenSource { pointedBefore.insert(path) }
             for source in entry.facts?.sources ?? [] { pointedBefore.insert(source.path) }
         }
         let toLook = pointedBefore.subtracting(present)
@@ -3140,7 +3157,7 @@ public final class VaultModel: ObservableObject {
         // outside the account areas, beside a newer paper of its year) is followed there (VD6).
         let moved = await movedDocuments(present: present, there: there, files: files, roots: readFolders, reader: reader)
         guard !Task.isCancelled, contents == .loaded else { return stopped(at: steps.count) }
-        if !moved.isEmpty { follow(moved) }
+        let followed = !moved.isEmpty && follow(moved)
         let folders = readFolders
         let reached = Self.reachedFolders(folders, files: present)
         func isGone(_ path: String) -> Bool {
@@ -3159,7 +3176,14 @@ public final class VaultModel: ObservableObject {
             if let path = entry.chosenSource { pointed.insert(path) }
             for source in entry.facts?.sources ?? [] { pointed.insert(source.path) }
         }
-        readIndex = readIndex.filter { !isGone($0.key) || pointed.contains($0.key) }
+        readIndex = readIndex.reduce(into: [:]) { kept, item in
+            if !isGone(item.key) {
+                kept[item.key] = item.value
+            } else if pointed.contains(item.key) {
+                // Not read as it is: read again if it comes back where it was.
+                kept[item.key] = Self.seen + Self.stamp(inMark: item.value)
+            }
+        }
         copyNumbers = copyNumbers.filter { !isGone($0.key) }
         let documents = Set(finds.flatMap { $0.facts.sources.map(\.path) } + mentions.values.flatMap { $0.map(\.path) }
                             + copies.values.flatMap(\.keys))
@@ -3182,7 +3206,7 @@ public final class VaultModel: ObservableObject {
             if let path = entry.savedFrom { pointedAt.insert(path) }
             for source in entry.facts?.sources ?? [] { pointedAt.insert(source.path) }
         }
-        pointedAt.subtract(moved.keys)
+        if followed { pointedAt.subtract(moved.keys) }
         missingDocuments = pointedAt.filter { !present.contains($0) && !(there[$0] ?? reader.exists(URL(fileURLWithPath: $0))) }
         finishRead(ReadingSummary(documents: files.count, opened: tally.opened, newNumbers: tally.added, scope: scope),
                    log: tally.summary(seconds: Date().timeIntervalSince(began)),
@@ -3296,9 +3320,6 @@ public final class VaultModel: ObservableObject {
         if again != finds { finds = again }
     }
 
-    /// Lets go of what `path` said: as a source of a waiting number (the number goes when it was
-    /// its only document, and is rebuilt from the others when it was not) and as a document
-    /// naming one.
     /// Where each document a saved ID is read from, missing from where it was read, is now (VD6,
     /// VU6): the one file in the read folders with the size and modification date it was last read
     /// at, which a move or a rename keeps. When several have both, their bytes must be the same
@@ -3314,10 +3335,12 @@ public final class VaultModel: ObservableObject {
             for source in entry.facts?.sources ?? [] { pointed.insert(source.path) }
         }
         var wanted: [String: String] = [:]
-        for path in pointed where !present.contains(path) && there[path] != true {
-            guard let mark = readIndex[path] else { continue }
-            let stamp = [Self.noticed, "partial "].reduce(mark) { $0.hasPrefix($1) ? String($0.dropFirst($1.count)) : $0 }
-            wanted[path] = stamp
+        for path in pointed where !present.contains(path) && there[path] == false {
+            // One Refresh found changed where it was is not known as what was read from it, and
+            // only a size and a date to the millisecond tell one file from another.
+            guard let mark = readIndex[path], !mark.hasPrefix(Self.noticed),
+                  VaultRowSource.size(mark) != nil else { continue }
+            wanted[path] = Self.stamp(inMark: mark)
         }
         guard !wanted.isEmpty else { return [:] }
         let stamps = Set(wanted.values)
@@ -3330,7 +3353,10 @@ public final class VaultModel: ObservableObject {
             }
             var moved: [String: String] = [:]
             for (old, stamp) in wanted.sorted(by: { $0.key < $1.key }) {
-                guard let found = byStamp[stamp], !found.isEmpty else { continue }
+                // A move or a rename keeps a file's kind.
+                let kind = (old as NSString).pathExtension.lowercased()
+                guard let found = byStamp[stamp]?.filter({ ($0 as NSString).pathExtension.lowercased() == kind }),
+                      !found.isEmpty else { continue }
                 if found.count > 1 {
                     let keys = await withTaskGroup(of: String?.self) { group in
                         for path in found { group.addTask { await reader.contentKey(of: URL(fileURLWithPath: path)) } }
@@ -3356,30 +3382,76 @@ public final class VaultModel: ObservableObject {
     }
 
     /// The saved IDs read from where each moved document is now (``movedDocuments(present:there:files:roots:reader:)``).
-    private func follow(_ moved: [String: String]) {
+    private func follow(_ moved: [String: String]) -> Bool {
         var changed = entries
         for index in changed.indices {
             if let path = changed[index].savedFrom, let now = moved[path] { changed[index].savedFrom = now }
             if let path = changed[index].chosenSource, let now = moved[path] { changed[index].chosenSource = now }
-            guard var facts = changed[index].facts else { continue }
-            for at in facts.sources.indices.reversed() {
-                guard let now = moved[facts.sources[at].path] else { continue }
-                if facts.sources.contains(where: { $0.path == now }) {
-                    facts.sources.remove(at: at)
-                } else {
-                    facts.sources[at].path = now
-                }
-            }
-            changed[index].facts = facts
+            if let facts = changed[index].facts { changed[index].facts = Self.moved(facts, moved) }
         }
-        guard changed != entries else { return }
+        // Saved first: what was read moves only with the IDs that point at it.
+        guard changed != entries, write(changed, quietly: true) else { return false }
         // The size and date it was read at move with it: Refresh opens it only once it changes.
-        for (old, now) in moved { if let mark = readIndex[old] { readIndex[now] = mark } }
-        if write(changed, quietly: true) {
-            Logger.shared.info("Vault: \(moved.count) document(s) saved IDs are read from found moved, and followed")
+        // So does what it said, which is not read again where it is now (a foil scan still counts
+        // towards its foil number, a typed paper still names one): left under its old path, it
+        // would be let go with that path below.
+        for (old, now) in moved {
+            if let mark = readIndex[old] { readIndex[now] = mark }
+            if let numbers = copyNumbers.removeValue(forKey: old), copyNumbers[now] == nil { copyNumbers[now] = numbers }
         }
+        var carried = copies
+        for value in Array(carried.keys) {
+            guard var byPath = carried[value], byPath.keys.contains(where: { moved[$0] != nil }) else { continue }
+            for (old, now) in moved {
+                guard let find = byPath.removeValue(forKey: old) else { continue }
+                if byPath[now] == nil { byPath[now] = Self.moved(find, moved) }
+            }
+            carried[value] = byPath
+        }
+        if carried != copies { copies = carried }
+        var named = mentions
+        for key in Array(named.keys) {
+            guard let sources = named[key], sources.contains(where: { moved[$0.path] != nil }) else { continue }
+            var kept: [VaultSource] = []
+            for var source in sources {
+                if let now = moved[source.path] { source.path = now }
+                if !kept.contains(where: { $0.path == source.path && $0.role == source.role }) { kept.append(source) }
+            }
+            named[key] = kept
+        }
+        if named != mentions { mentions = named }
+        for index in finds.indices where finds[index].facts.sources.contains(where: { moved[$0.path] != nil }) {
+            finds[index] = Self.moved(finds[index], moved)
+        }
+        Logger.shared.info("Vault: \(moved.count) document(s) saved IDs are read from found moved, and followed")
+        return true
     }
 
+    /// `facts` with each moved document at its new path (``follow(_:)``), once each.
+    nonisolated static func moved(_ facts: VaultReadFacts, _ moved: [String: String]) -> VaultReadFacts {
+        var facts = facts
+        for at in facts.sources.indices.reversed() {
+            guard let now = moved[facts.sources[at].path] else { continue }
+            if facts.sources.contains(where: { $0.path == now }) {
+                facts.sources.remove(at: at)
+            } else {
+                facts.sources[at].path = now
+            }
+        }
+        if let speaker = facts.spokenBy, let now = moved[speaker] { facts.spokenBy = now }
+        return facts
+    }
+
+    nonisolated static func moved(_ find: VaultFind, _ moved: [String: String]) -> VaultFind {
+        var find = find
+        find.facts = Self.moved(find.facts, moved)
+        if let path = find.chosenSource, let now = moved[path] { find.chosenSource = now }
+        return find
+    }
+
+    /// Lets go of what `path` said: as a source of a waiting number (the number goes when it was
+    /// its only document, and is rebuilt from the others when it was not) and as a document
+    /// naming one.
     private func forgetSource(_ path: String) {
         var changed = Set<String>()
         for value in Array(copies.keys) where copies[value]?[path] != nil {
@@ -4167,7 +4239,7 @@ public final class VaultModel: ObservableObject {
         if copies[key]?.isEmpty == true { copies[key] = nil }
         mentions[key]?.removeAll { $0.path == path }
         if mentions[key]?.isEmpty == true { mentions[key] = nil }
-        readIndex[path] = nil
+        readIndex[path] = readIndex[path].map { Self.seen + Self.stamp(inMark: $0) }
         // Read again, never passed over on what it gave before (VT107 step 3).
         copyNumbers[path] = nil
         readingChanged = true
@@ -4443,7 +4515,7 @@ public final class VaultModel: ObservableObject {
         setAsideFingerprints = []
         setAsideThisRun = []
         readGeneration += 1
-        readIndex = [:]
+        readIndex = Self.demoted(readIndex)
         copyNumbers = [:]
         readingChanged = true
         saveReading()
@@ -4683,7 +4755,7 @@ public final class VaultModel: ObservableObject {
         let theyForgot = theirs.setAside.generation != baseAside.generation && readGeneration == baseAside.generation
         let weForgot = readGeneration != baseAside.generation
         if theyForgot {
-            readIndex = [:]
+            readIndex = Self.demoted(readIndex)
             copyNumbers = [:]
         }
         setAsideFingerprints = Set(Self.merged(baseAside.fingerprints, setAsideFingerprints.sorted(), theirs.setAside.fingerprints))

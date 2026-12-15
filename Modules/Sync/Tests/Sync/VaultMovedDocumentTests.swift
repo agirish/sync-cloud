@@ -85,10 +85,12 @@ import Testing
         let (rig, model, shelf) = try await saved(movedTo: new); defer { rig.cleanUp() }
         await model.readDocuments(with: shelf)
         try expectFollowed(model, to: new)
-        // Refresh opens it where it is now, though no Discover More reads accounts there.
+        // Refresh finds it where it is now, though no Discover More reads accounts there; it is
+        // not opened, as it has not changed since it was read.
         await model.readDocuments(with: shelf, scope: .refresh())
         #expect(model.lastReading?.missing == 0)
         #expect(Self.row(model)?.documentMissing == false)
+        #expect(!shelf.opens.contains(new))
     }
 
     @Test func aPaperRenamedBesideAnotherOfItsYearIsFollowed() async throws {
@@ -162,4 +164,58 @@ import Testing
         await model.readDocuments(with: shelf)
         #expect(try rig.store.savedOnDisk().first?.savedFrom == new)
     }
+
+    @Test func aPaperPutBackUnchangedIsReadAgain() async throws {
+        // Another paper keeps the folder in sight, so the invoice is known to be gone from it.
+        let away = "/Users/anna/Desktop/Invoice.pdf"
+        let (rig, model, shelf) = try await saved(movedTo: away, after: [Self.root + "/Home/Notes.pdf": ["Groceries"]])
+        defer { rig.cleanUp() }
+        await model.readDocuments(with: shelf)
+        #expect(Self.row(model)?.documentMissing == true)
+        let opened = shelf.opens.filter { $0 == Self.old }.count
+        shelf.move(away, to: Self.old)
+        await model.readDocuments(with: shelf)
+        #expect(shelf.opens.filter { $0 == Self.old }.count == opened + 1, "what it said was let go while it was away")
+        #expect(Self.row(model)?.documentMissing == false)
+    }
+
+    @Test func aPaperAwayThroughAReadOfEverythingIsStillFollowed() async throws {
+        let away = "/Users/anna/Desktop/Invoice.pdf"
+        let (rig, model, shelf) = try await saved(movedTo: away); defer { rig.cleanUp() }
+        await model.readDocuments(with: shelf, again: true)
+        #expect(Self.row(model)?.documentMissing == true)
+        let back = Self.voltara + "/Archive/Invoice.pdf"
+        shelf.move(away, to: back)
+        await model.readDocuments(with: shelf)
+        try expectFollowed(model, to: back)
+    }
+
+    @Test func aPaperRefreshFoundChangedIsNotFollowed() async throws {
+        // Changed where it was, then moved: what was read from it is not what it holds.
+        let rig = try Rig(); defer { rig.cleanUp() }
+        VaultReadFolders.add(Self.root, in: rig.defaults)
+        let other = Self.root + "/Vehicles/Voltara/Registration.pdf"
+        let shelf = Shelf([Self.old: Self.invoice, other: Self.invoice])
+        let model = rig.model()
+        await model.opened()
+        await model.readDocuments(with: shelf)
+        let find = try #require(model.finds.first { $0.value.hasPrefix("7701") })
+        _ = try #require(model.confirm(find.id, as: VaultModel.Draft(find)))
+        let entry = try #require(model.entries.first)
+        let copy = try #require(entry.facts?.sources.map(\.path).first { $0 != entry.savedFrom })
+        shelf.put(copy, Self.invoice + ["Paid"])
+        await model.readDocuments(with: shelf, scope: .refresh())
+        let new = Self.voltara + "/Archive/Copy.pdf"
+        shelf.move(copy, to: new)
+        await model.readDocuments(with: shelf)
+        #expect(model.entries.first?.facts?.sources.contains { $0.path == new } == false)
+    }
+
+    @Test func onlyASizeAndDateOfTheSameKindOfFileIsFollowed() async throws {
+        let new = Self.voltara + "/Archive/Invoice.jpg"
+        let (rig, model, shelf) = try await saved(movedTo: new); defer { rig.cleanUp() }
+        await model.readDocuments(with: shelf)
+        #expect(Self.row(model)?.documentMissing == true, "a PDF does not become a picture")
+    }
 }
+
