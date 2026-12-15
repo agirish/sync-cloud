@@ -14,6 +14,42 @@ import Sync
                                                  title: "Will.pdf was edited in Dropbox", raisedAt: Date())])
     }
 
+    // MARK: The panes' role line
+
+    /// VW3: iCloud's line says the sync's rung in the pill's words and moves with it, where it
+    /// used to name a Sync Now that wasn't on screen. Dropbox's says what its copy means, whatever
+    /// the rung.
+    @Test func theICloudLineSaysHowTheSyncStands() throws {
+        let scratch = try Scratch()
+        let (controller, center) = scratch.controller(state: OneWaySyncSavedState(lastSyncAt: 1_789_990_000))
+        let now = Date()
+        let synced = OneWaySyncRoleLine.words(role: .source, ladder: controller.ladder, now: now)
+        #expect(synced.hasPrefix("Up to date as of "), "\(synced)")
+        controller.activity = "Syncing 12"
+        #expect(OneWaySyncRoleLine.words(role: .source, ladder: controller.ladder, now: now) == "Syncing 12")
+        #expect(controller.ladder.map(OneWaySyncRoleLine.mark) == .spinner)
+        Self.waiting(center)
+        #expect(OneWaySyncRoleLine.words(role: .source, ladder: controller.ladder, now: now) == "1 needs you")
+        #expect(controller.ladder.map(OneWaySyncRoleLine.mark) == .hold)
+        let copy = "Change synced files in iCloud · files only in Dropbox are yours"
+        #expect(OneWaySyncRoleLine.words(role: .copy, ladder: controller.ladder, now: now) == copy)
+        #expect(OneWaySyncRoleLine.words(role: .copy, ladder: .upToDate(asOf: now, skipped: 0), now: now) == copy)
+    }
+
+    /// The mark before iCloud's words takes the colour the pill gives the same rung: green when
+    /// synced, the accent for a suggestion, amber for what needs you.
+    @Test func theLineMarksEachRungAsThePillColoursIt() {
+        let at = Date(timeIntervalSince1970: 1_789_990_000)
+        #expect(OneWaySyncRoleLine.mark(.upToDate(asOf: at, skipped: 2)) == .ok)
+        #expect(OneWaySyncRoleLine.mark(.changes(3, since: at)) == .accent)
+        #expect(OneWaySyncRoleLine.mark(.changesMayBeWaiting(since: at)) == .accent)
+        #expect(OneWaySyncRoleLine.mark(.needsYou(2)) == .hold)
+        #expect(OneWaySyncRoleLine.mark(.stopped("Sync stopped")) == .hold)
+        #expect(OneWaySyncRoleLine.mark(.paused(since: at)) == .quiet)
+        #expect(OneWaySyncRoleLine.mark(.notYetSynced) == .quiet)
+        #expect(OneWaySyncRoleLine.mark(.syncedByAnotherMac(lastSync: nil)) == .quiet)
+    }
+
     // MARK: The pill
 
     /// The page's ladder, first that applies: a running sync's activity never hides what needs you.

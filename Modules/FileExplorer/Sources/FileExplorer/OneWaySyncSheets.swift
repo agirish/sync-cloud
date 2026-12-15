@@ -1034,7 +1034,7 @@ struct OneWaySyncOverviewSheet: View {
     static func howSyncsRun(_ ladder: OneWaySyncLadder?, paused: Bool) -> String {
         if paused { return "Paused: Sync Now waits until you resume. Nothing syncs on its own either way." }
         if changesWait(ladder) { return "They go to Dropbox when you press Sync Now; nothing syncs on its own." }
-        return "Syncs run when you press Sync Now. Until then SyncCloud watches iCloud and shows here, and in Compare’s bar, what’s waiting."
+        return "Syncs run when you press Sync Now. Until then SyncCloud watches iCloud and shows here, and in Compare, what’s waiting."
     }
 
     func side(_ side: OneWaySyncSide, _ path: String) -> some View {

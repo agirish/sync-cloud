@@ -4134,6 +4134,7 @@ struct ContentView: View {
         // its own pill; the layout snaps. The differences pane snaps open and closed with the
         // chevron too.
         .animation(nil, value: bottomPaneIsCollapsed)
+        .animation(nil, value: compareAllClear)
         // And the snap is structural, not just the absence of a modifier: a `withAnimation` around
         // a switch or collapse would animate the swap again (and ignore Reduce Motion). These strip
         // it for the layout below. The workspace bar's pill is in the window toolbar, outside this
@@ -4524,13 +4525,20 @@ struct ContentView: View {
             hiddenFromClaudeToken: { _ = askClaudePrivacyChanges; return AskClaudePrivacy.hiddenFolders(in: .standard) }())
     }
 
+    /// Whether a pane in `workspace` draws one-way sync's role line: Compare alone (VW1).
+    static func showsOneWaySyncRoleLine(in workspace: Workspace) -> Bool {
+        workspace == .compare
+    }
+
     @ViewBuilder
     /// The pane's file list, with the line that says its cloud app isn't syncing along its top,
     /// inside the list's own card, so in Cards it is part of the pane, not a card of its own.
     private func treeView(_ pane: PaneContext) -> some View {
         VStack(spacing: 0) {
-            // Which side of one-way sync this pane shows.
-            if let role = oneWaySync.role(ofFolder: shownFolder(isLeft: pane.isLeft)) {
+            // Which side of one-way sync this pane shows: in Compare only, where the sync's status
+            // and its sheet belong (VW1). Elsewhere it named a Sync Now that wasn't there.
+            if Self.showsOneWaySyncRoleLine(in: selectedWorkspace),
+               let role = oneWaySync.role(ofFolder: shownFolder(isLeft: pane.isLeft)) {
                 OneWaySyncRoleLine(role: role)
                 Divider()
             }
@@ -4714,6 +4722,22 @@ struct ContentView: View {
             storedCollapse: bottomPaneCollapsed, isReviewing: reviewStore.isReviewing)
     }
 
+    /// Compare's bottom pane after a scan that found nothing to list: one line, not a panel, and
+    /// the panes above take the height, as when the differences list is collapsed (VW4). Not while
+    /// a scan shows (its progress keeps the panel), and not before the first scan.
+    var compareAllClear: Bool {
+        Self.isCompareAllClear(personGather: personScope != nil, lens: selectedLens != nil,
+                               listActive: compareBottomListActive, scanShown: isScanShown,
+                               hasScanned: syncManager.hasScanned)
+    }
+
+    /// `compareAllClear`'s rule: the bottom pane's last branch (no gather, no lens, no list), after a
+    /// scan, with no scan on screen.
+    static func isCompareAllClear(personGather: Bool, lens: Bool, listActive: Bool, scanShown: Bool,
+                                  hasScanned: Bool) -> Bool {
+        !personGather && !lens && !listActive && !scanShown && hasScanned
+    }
+
     /// The gather's card, as its own member because two layouts mount it: `bottomPaneView`, and
     /// Browse, which draws no bottom pane. Inline here, an offer accepted from Browse's pane search
     /// would start the whole-source sweep and render nowhere, with no list, ✕ or Esc target. See
@@ -4804,13 +4828,45 @@ struct ContentView: View {
         // `duplicateReviewBanner` is mounted directly above.
     }
 
+    /// Compare's all-clear (VW4), at the collapsed differences bar's height. "No differences", not
+    /// "in sync": one-way sync has a status of its own, on the iCloud pane's line, and this says
+    /// only that the two panes' folders match.
+    var compareAllClearStrip: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark.seal.fill")
+                .scaledFont(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.green)
+                .symbolRenderingMode(.hierarchical)
+                .accessibilityHidden(true)
+            Text("No differences between the two panes’ folders")
+                .scaledFont(.system(size: 12, weight: .semibold))
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 12)
+            Button { forceRefreshAction() } label: {
+                Label("Scan Again", systemImage: "arrow.clockwise")
+            }
+            .chromeHover()
+            .controlSize(.small)
+            .help("Scan both panes’ folders again and compare them")
+        }
+        // The differences bar's padding and its capsules' height, so the strip is the collapsed
+        // bar's height and the panes stand where they would over a collapsed list. A fixed height,
+        // as the bar's own row is: a `minHeight` here would be a second one beside the window's,
+        // which `HelpCardSizeTests` and `GoToResultsPanelFitTests` read as the floor.
+        .frame(height: ActionBarMetrics.height)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     var bottomPaneView: some View {
         // Stable outer container: keeps this bottom pane's identity constant across tab switches,
         // so selecting Details doesn't reset the vertical split or collapse the panes.
         VStack(spacing: 0) {
         // Keep-left / trash-right banner for a duplicate-copy review handed off from the Duplicates
         // lens. Above the diff, so it shows even when the two copies are identical (empty diff →
-        // the "Everything is in sync" placeholder). Hidden the moment either pane navigates away
+        // the all-clear line). Hidden the moment either pane navigates away
         // from the reviewed copies, so the scoped trash can't fire against the wrong folder.
         if selectedWorkspace == .compare, let review = duplicateReview, reviewCoordinator.duplicateReviewActive(review) {
             reviewCoordinator.duplicateReviewBanner(review)
@@ -4937,20 +4993,15 @@ struct ContentView: View {
                             }) ? AnyView(OneWaySyncStatusPill(onSetUp: { openOneWaySyncSetup() })) : nil,
                             accessoryWidth: OneWaySyncStatusPill.width(controller: oneWaySync, scale: appFontScale),
                             askClaude: DifferencesAskClaude(refusal: { askClaudeRowRefusal($0) }, ask: { askClaudeAttach($0) }))
+        } else if compareAllClear {
+            // Nothing differs: one line, so the panes keep the room (VW4).
+            compareAllClearStrip
+                .bottomSectionCard(surfaceStyle, level: glassLevel, hue: glassHue, tint: surfaceTint)
         } else {
-            // Compare with nothing to list yet: scanning / all-in-sync / not-scanned placeholder.
+            // Compare with nothing to list yet: scanning / not-scanned placeholder.
                 Group {
                     if isScanShown {
                         scanningPlaceholder
-                    } else if syncManager.hasScanned {
-                        EmptyStateView(
-                            icon: "checkmark.seal.fill",
-                            tint: .green,
-                            title: "Everything is in sync",
-                            message: "No differences found between the two panes’ folders.",
-                            secondary: .init("Scan Again", systemImage: "arrow.clockwise",
-                                             help: "Scan both panes’ folders again and compare them") { forceRefreshAction() }
-                        )
                     } else {
                         // Same symbol as the toolbar's Compare button, one glyph for "compare these
                         // two panes"; ⇄ stays reserved for swap.

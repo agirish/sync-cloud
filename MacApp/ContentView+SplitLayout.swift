@@ -122,7 +122,8 @@ extension ContentView {
                 //   • expanded  — panes fill the space above a fraction-sized bottom pane, drag divider.
                 //   • collapsed — panes fill everything above the bottom pane, which hugs its header
                 //                 strip (height nil = intrinsic), and the divider goes to zero height.
-                let collapsed = bottomPaneIsCollapsed
+                // The all-clear is one line too (VW4), and hugs it the same way.
+                let collapsed = bottomPaneIsCollapsed || compareAllClear
                 let minTop: CGFloat = 220
                 let minBottom: CGFloat = 150
                 // Folded, Cards needs no strip (the cards' gutter is the boundary), but Unified keeps

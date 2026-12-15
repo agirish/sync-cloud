@@ -51,6 +51,7 @@ import Testing
         "bottomPaneIsCollapsed": .suppression,        // .animation(nil, …)
         "selectedWorkspace": .suppression,            // .animation(nil, …) — a switch snaps
         "panesHiddenForCurrentTab": .suppression,     // .animation(nil, …) — a pane toggle snaps
+        "compareAllClear": .suppression,              // .animation(nil, …) — the all-clear line snaps in
     ]
 
     /// Source roots to scan: every app source (`AccentFillScanTests.appSources`), less the wrapper.

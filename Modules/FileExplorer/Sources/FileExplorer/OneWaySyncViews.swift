@@ -732,28 +732,92 @@ public enum OneWaySyncWords {
 // MARK: - The pane's role line
 
 /// The line under a pane's header saying which side of one-way sync it shows, with the role chip,
-/// the way the cloud-app line sits there.
+/// the way the cloud-app line sits there. Only Compare draws it, where the sync's status and its
+/// sheet belong (VW1). A click opens the sync's sheet, as the Syncs row in Compare's sidebar does
+/// (VW2), and iCloud's says how the sync stands (VW3): when Compare finds no differences its bar,
+/// and the pill in it, are gone, and this line is what is left on screen.
 public struct OneWaySyncRoleLine: View {
     let role: OneWaySyncPaneRole
+    @ObservedObject var controller: OneWaySyncController
+    /// Observed for the ladder's *Needs you* rung, which `center` holds.
+    @ObservedObject var center: ActivityCenter
+    @AppStorage(LiquidGlass.hueKey) private var hueRaw: String = LiquidGlassHue.blue.rawValue
 
-    public init(role: OneWaySyncPaneRole) {
+    public init(role: OneWaySyncPaneRole, controller: OneWaySyncController = .shared, center: ActivityCenter = .shared) {
         self.role = role
+        self.controller = controller
+        self.center = center
+    }
+
+    /// The words after the chip. iCloud's are the sync's status, as the pill and the sheet word it;
+    /// Dropbox's say what its copy means, whatever the status.
+    static func words(role: OneWaySyncPaneRole, ladder: OneWaySyncLadder?, now: Date) -> String {
+        switch role {
+        // The line shows only once the sync is set up, when there is always a rung; the fallback
+        // is for the moment between the record going and the line with it.
+        case .source: return ladder?.title(now: now) ?? "Changes here go to Dropbox"
+        case .copy: return "Change synced files in iCloud · files only in Dropbox are yours"
+        }
+    }
+
+    /// The mark before iCloud's words: the pill's colour for the same rung, or a spinner while a
+    /// sync runs.
+    enum Mark: Equatable {
+        case spinner, ok, hold, accent, quiet
+    }
+
+    static func mark(_ ladder: OneWaySyncLadder) -> Mark {
+        switch ladder {
+        case .syncing: return .spinner
+        case .stopped, .needsYou: return .hold
+        case .upToDate: return .ok
+        // A suggestion, not a problem: the accent, as the pill and the sidebar count have it.
+        case .changes, .changesMayBeWaiting: return .accent
+        case .paused, .syncedByAnotherMac, .notYetSynced: return .quiet
+        }
     }
 
     public var body: some View {
-        HStack(spacing: 8) {
-            OneWaySyncRoleChip(role)
-            Text(role == .source ? "Sync Now copies them to Dropbox"
-                                 : "Change synced files in iCloud · files only in Dropbox are yours")
+        Button { controller.open(.overview, from: .main) } label: {
+            HStack(spacing: 8) {
+                OneWaySyncRoleChip(role)
+                // "7:14 AM" becomes "Dec 15, 7:14 AM" after midnight.
+                TimelineView(.everyMinute) { context in
+                    HStack(spacing: 6) {
+                        if role == .source, let ladder = controller.ladder {
+                            markView(Self.mark(ladder))
+                        }
+                        Text(Self.words(role: role, ladder: controller.ladder, now: context.date))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
                 .scaledFont(.system(size: 11))
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 0)
+                Spacer(minLength: 4)
+                HoverChevron()
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 3)
+        .buttonStyle(.hoverAffordance(.row))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        .help("Show the sync: how it stands, Sync Now and Pause")
+        .accessibilityLabel(role == .source
+            ? "One-way sync, changes made here: \(Self.words(role: role, ladder: controller.ladder, now: Date()))"
+            : "One-way sync, kept as a copy of iCloud")
+        .accessibilityHint("Shows the sync")
+    }
+
+    @ViewBuilder
+    private func markView(_ mark: Mark) -> some View {
+        switch mark {
+        case .spinner: ProgressView().controlSize(.mini)
+        case .ok: Circle().fill(OneWaySyncPalette.ok).frame(width: 6, height: 6)
+        case .hold: Circle().fill(OneWaySyncPalette.hold).frame(width: 6, height: 6)
+        case .accent: Circle().fill((LiquidGlassHue(rawValue: hueRaw) ?? .blue).accentFillColor).frame(width: 6, height: 6)
+        case .quiet: Circle().fill(OneWaySyncPalette.copy).frame(width: 6, height: 6)
+        }
     }
 }
