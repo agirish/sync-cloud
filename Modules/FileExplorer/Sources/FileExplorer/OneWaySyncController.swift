@@ -61,6 +61,12 @@ public enum OneWaySyncLadder: Equatable, Sendable {
     }
 }
 
+/// How far a running pass is: the look's counts while it compares, then the steps written.
+public enum OneWaySyncPassProgress: Equatable, Sendable {
+    case comparing(OneWaySyncLookProgress)
+    case syncing(done: Int, of: Int)
+}
+
 /// A sheet one-way sync opens, from Activity's Events, Settings or the toolbar.
 public enum OneWaySyncSheet: Identifiable, Equatable {
     /// Setup, or *Review First Run…* (`replacing` an earlier sync's record).
@@ -151,6 +157,12 @@ public final class OneWaySyncController: ObservableObject {
     var lookThisRun: OneWaySyncLook?
     /// The row whose *Show Them* is waiting for a look, so it says so and isn't asked twice.
     @Published public internal(set) var finding: String?
+    /// The rows whose *Show Them* list is open (OW10), by row id: the overview's rows and
+    /// Activity's agree.
+    @Published public internal(set) var shownRows: Set<String> = []
+    /// How far the running pass is, for the overview's bar (OW9): the look's counts while it
+    /// compares, the steps written once it syncs; nil while none runs or before it counts.
+    @Published public internal(set) var passProgress: OneWaySyncPassProgress?
     /// The contents setup's checks read, kept as each file is read (a stopped check's too), for
     /// the next check and for the run *Start Syncing* begins: taken by that run's look, so the
     /// first run doesn't read every file again.
@@ -319,6 +331,9 @@ public final class OneWaySyncController: ObservableObject {
     /// watcher marks this process's writes as its own, and a pane never re-reads them by itself.
     public var onWrote: @MainActor ([String]) -> Void = { _ in }
     public var onOpenSettings: () -> Void = {}
+    /// Shows files in Browse, a tab per folder with the files selected: *Show in Browse* and
+    /// *Show All in Browse* on a row's list. Set by the app.
+    public var onShowInBrowse: ([String]) -> Void = { _ in }
 
     /// Which of `paths` (the panes' folders) is in iCloud Drive and which in Dropbox, or nil
     /// unless one of each.
@@ -509,6 +524,7 @@ public final class OneWaySyncController: ObservableObject {
             await self?.pass()
             self?.running = nil
             self?.activity = nil
+            self?.passProgress = nil
             self?.releaseOwnWrites(on: .dropbox)
         }
     }
@@ -584,6 +600,7 @@ public final class OneWaySyncController: ObservableObject {
             }
         }
         activity = "Comparing"
+        passProgress = nil
         lookThisRun = nil
         let record = checked
         let places = places(for: record)
@@ -594,6 +611,7 @@ public final class OneWaySyncController: ObservableObject {
         let report = Self.throttled { [weak self] report in
             guard let self, !stopFlag.isSet, !looked.isSet, self.activity != nil else { return }
             self.activity = OneWaySyncWords.lookingShort(report)
+            self.passProgress = .comparing(report)
         }
         func lookNow() async -> OneWaySyncLook {
             let now = Date()
@@ -739,6 +757,7 @@ public final class OneWaySyncController: ObservableObject {
         let held = holdingBack(parent: places.dropboxParent.path)
         let total = look.plan.steps.count
         activity = total == 0 ? "Comparing" : "Syncing \(total)"
+        passProgress = total == 0 ? nil : .syncing(done: 0, of: total)
         let hardwareID = OneWaySyncBinding.platformUUID() ?? ""
         let macName = Self.macName
         let stopFlag = self.stopFlag
@@ -755,6 +774,7 @@ public final class OneWaySyncController: ObservableObject {
                                                   Task { @MainActor [weak self] in
                                                       guard let self, done < of else { return }
                                                       self.activity = "Syncing \(of - done)"
+                                                      self.passProgress = .syncing(done: done, of: of)
                                                   }
                                               })
             }
@@ -1039,6 +1059,7 @@ public final class OneWaySyncController: ObservableObject {
         otherMac = nil
         lastLook = nil
         lookThisRun = nil
+        shownRows = []
         exclusions = OneWaySyncExclusions()
         watcher?.stop()
         watcher = nil

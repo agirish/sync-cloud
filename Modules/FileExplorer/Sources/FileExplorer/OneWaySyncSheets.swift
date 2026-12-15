@@ -52,11 +52,13 @@ struct OneWaySyncSheetView: View {
     }
 }
 
-/// A sheet's frame: its title, its body, its buttons along the bottom.
-struct OneWaySyncSheetFrame<Content: View, Actions: View>: View {
+/// A sheet's frame: its title, its body, its buttons along the bottom, and any links at the
+/// bottom's leading end.
+struct OneWaySyncSheetFrame<Content: View, Leading: View, Actions: View>: View {
     let title: String
     let width: CGFloat
     @ViewBuilder let content: () -> Content
+    @ViewBuilder let leading: () -> Leading
     @ViewBuilder let actions: () -> Actions
 
     var body: some View {
@@ -64,12 +66,20 @@ struct OneWaySyncSheetFrame<Content: View, Actions: View>: View {
             Text(title).scaledFont(.headline)
             content()
             HStack(spacing: 8) {
+                leading()
                 Spacer()
                 actions()
             }
         }
         .padding(18)
         .frame(width: width)
+    }
+}
+
+extension OneWaySyncSheetFrame where Leading == EmptyView {
+    init(title: String, width: CGFloat, @ViewBuilder content: @escaping () -> Content,
+         @ViewBuilder actions: @escaping () -> Actions) {
+        self.init(title: title, width: width, content: content, leading: { EmptyView() }, actions: actions)
     }
 }
 
@@ -753,47 +763,21 @@ struct OneWaySyncOverviewSheet: View {
                         Image(systemName: "arrow.right").foregroundStyle(OneWaySyncPalette.source)
                         side(.dropbox, record.dropboxParent.path)
                     }
-                    Text(record.syncedFolders.map(\.iCloudPath).sorted().joined(separator: ", "))
-                        .scaledFont(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        if controller.activity != nil { ProgressView().controlSize(.small) }
-                        // The ladder's first rung, as the pill says it; what a running sync does beside it.
-                        VStack(alignment: .leading, spacing: 1) {
-                            HStack(spacing: 6) {
-                                Text(controller.ladder?.title() ?? "Not set up").fontWeight(.semibold)
-                                if controller.isSetUp { manualTag }
-                            }
-                            if let activity = controller.activity, controller.ladder != .syncing(activity) {
-                                Text(activity).foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer()
-                        if controller.isRunning {
-                            Button("Stop") { controller.cancel() }
-                        } else if controller.isPaused {
-                            Button("Resume…") { Task { await controller.confirmResume() } }
-                        } else if Self.changesWait(controller.ladder) {
-                            Button("Sync Now") { controller.syncNow() }
-                                .accentedProminent()
-                                .disabled(controller.syncNowRefusal != nil)
-                                .help(controller.syncNowRefusal ?? Self.syncNowHelp)
-                        } else {
-                            syncNow
-                        }
-                    }
-                    if controller.isSetUp {
-                        Text(Self.howSyncsRun(controller.ladder, paused: controller.isPaused))
-                            .scaledFont(.system(size: 11))
+                    // OW9: the folders as a count, named in its tooltip, with Choose… beside it.
+                    let names = record.syncedFolders.map(\.iCloudPath).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+                    HStack(spacing: 6) {
+                        Text(Self.foldersLine(names))
                             .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .help(names.joined(separator: ", "))
+                            .accessibilityLabel("Synced folders: \(names.joined(separator: ", "))")
+                        Button("Choose…") { controller.open(.chooseFolders, from: .main) }
+                            .buttonStyle(.link)
+                            .disabled(controller.isRunning || !controller.isSetUp)
+                            .help("Choose which folders sync")
+                            .accessibilityLabel("Choose Folders")
                     }
                 }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: Radius.control).strokeBorder(Color.primary.opacity(0.12)))
+                statusCard
                 if !center.oneWaySync.rows.isEmpty {
                     ScrollView { OneWaySyncNowRows(center: center, controller: controller, host: .main) }
                         .frame(maxHeight: 280)
@@ -803,17 +787,22 @@ struct OneWaySyncOverviewSheet: View {
                 }
             }
             .scaledFont(.system(size: 12))
+        } leading: {
+            // OW9: the ways out of the sheet as links, so its buttons are only what acts on the sync.
+            HStack(spacing: 14) {
+                Button("History") { dismiss(); controller.onOpenHistory() }
+                    .help("This sync in Activity’s Events, with Reverse in iCloud…")
+                Button("Activity") { dismiss(); controller.onOpenActivity() }
+                    .help("Open Activity on Events")
+                Button("Settings") { dismiss(); controller.onOpenSettings() }
+                    .help("One-way sync’s settings")
+            }
+            .buttonStyle(.link)
         } actions: {
             if controller.isSetUp, !controller.isPaused {
                 Button("Pause Syncing") { controller.pause() }
                     .help("Sync Now and the answers to its rows wait until you resume; nothing else changes")
             }
-            Button("Choose Folders…") { controller.open(.chooseFolders, from: .main) }
-                .disabled(controller.isRunning || !controller.isSetUp)
-            Button("History…") { dismiss(); controller.onOpenHistory() }
-                .help("This sync in Activity’s Events, with Reverse in iCloud…")
-            Button("Open Activity") { dismiss(); controller.onOpenActivity() }
-            Button("Settings…") { dismiss(); controller.onOpenSettings() }
             // One prominent button: Sync Now's, while changes wait.
             if Self.changesWait(controller.ladder), !controller.isRunning, !controller.isPaused {
                 Button("Done") { dismiss() }
@@ -823,6 +812,82 @@ struct OneWaySyncOverviewSheet: View {
                     .keyboardShortcut(.defaultAction)
                     .accentedProminent()
             }
+        }
+    }
+
+    /// How the sync stands, its one action, and how syncs run; while a pass runs, how far it is,
+    /// with a bar (OW9).
+    var statusCard: some View {
+        let progress = controller.isRunning ? controller.passProgress.flatMap(Self.progressWords) : nil
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                if controller.activity != nil, progress == nil { ProgressView().controlSize(.small) }
+                // The ladder's first rung, as the pill says it; what a running sync does beside it.
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
+                        Text(progress?.title ?? controller.ladder?.title() ?? "Not set up").fontWeight(.semibold)
+                        if controller.isSetUp { manualTag }
+                    }
+                    if progress == nil, let activity = controller.activity, controller.ladder != .syncing(activity) {
+                        Text(activity).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                if controller.isRunning {
+                    Button("Stop") { controller.cancel() }
+                } else if controller.isPaused {
+                    Button("Resume…") { Task { await controller.confirmResume() } }
+                } else if Self.changesWait(controller.ladder) {
+                    Button("Sync Now") { controller.syncNow() }
+                        .accentedProminent()
+                        .disabled(controller.syncNowRefusal != nil)
+                        .help(controller.syncNowRefusal ?? Self.syncNowHelp)
+                } else {
+                    syncNow
+                }
+            }
+            if let progress {
+                ProgressView(value: progress.fraction)
+                    .progressViewStyle(.linear)
+                    .accessibilityLabel(progress.title)
+                if let detail = progress.detail {
+                    Text(detail).foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+            if controller.isSetUp {
+                Text(Self.howSyncsRun(controller.ladder, paused: controller.isPaused))
+                    .scaledFont(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: Radius.control).strokeBorder(Color.primary.opacity(0.12)))
+    }
+
+    /// The synced folders as the header says them: up to three by name, more as a count.
+    static func foldersLine(_ names: [String]) -> String {
+        switch names.count {
+        case 0: return "No folders"
+        case 1...3: return names.joined(separator: ", ")
+        default: return "\(names.count.formatted()) folders"
+        }
+    }
+
+    /// A running pass in the status card's words: "Comparing 4,200 of 15,300 files" over its bar
+    /// and "1.2 GB of 9.1 GB compared", then "Syncing 12 of 40 changes". Nil until there is a
+    /// count to show: listing the folders has none.
+    static func progressWords(_ progress: OneWaySyncPassProgress) -> (title: String, fraction: Double, detail: String?)? {
+        switch progress {
+        case .comparing(let look):
+            guard look.phase == .comparing, look.files > 0 else { return nil }
+            let detail = look.bytes > 0 ? "\(OneWaySyncWords.bytes(look.bytesDone)) of \(OneWaySyncWords.bytes(look.bytes)) compared" : nil
+            return ("Comparing \(look.filesDone.formatted()) of \(look.files.formatted()) files",
+                    min(1, Double(look.filesDone) / Double(look.files)), detail)
+        case .syncing(let done, let of):
+            guard of > 0 else { return nil }
+            return ("Syncing \(done.formatted()) of \(of.formatted()) \(of == 1 ? "change" : "changes")",
+                    min(1, Double(done) / Double(of)), nil)
         }
     }
 

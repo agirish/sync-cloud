@@ -113,6 +113,12 @@ Requires **macOS 26**, unchanged from v7.2.
   read for every file unchanged since.
 - **Show Them waits for the running sync** rather than comparing every file again beside it, and
   its row says “Finding them…” meanwhile.
+- **Show Them lists the files in its row** rather than opening Finder: up to 50, each with Show in
+  Browse. Show All in Browse opens a Browse tab per folder, up to ten, with them selected; Show in
+  Finder is still there.
+- **The One-Way Sync sheet is simpler.** More than three synced folders read as a count beside
+  Choose…, named in its tooltip; History, Activity and Settings are links on the bottom row; and a
+  running sync shows a bar, with files and sizes compared, then changes synced.
 - **Setup ticks every folder it offers.** The two folders you pick are what you asked to sync, so
   each folder found in both starts ticked; untick any to leave it out. Choose Folders still starts
   from what syncs now.

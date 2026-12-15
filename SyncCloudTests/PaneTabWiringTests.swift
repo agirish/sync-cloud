@@ -929,10 +929,12 @@ import Sync
 
         // Beyond the first three: the sidebar's ⌘-click (`openInNewTab`); ⌘K's source switch
         // (`adoptProviderForTab`, `refreshForTabSwitch`); Edit following a file by tab (`selectTab`,
-        // `openTabAtRoute`, `tabAtRoute`); Ask Claude's `go_to` and tab names (`paneTabItems`).
+        // `openTabAtRoute`, `tabAtRoute`); Ask Claude's `go_to` and tab names (`paneTabItems`);
+        // One-Way Sync's Show in Browse (`selectTab`, `openTabAtRoute`).
         let wiringFiles = ["ContentView.swift", "ShortcutCommands.swift", "ContentView+PaneSearch.swift",
                            "ContentView+FolderSidebar.swift", "CommandPaletteHost.swift",
-                           "ContentView+Editor.swift", "ContentView+AskClaude.swift"]
+                           "ContentView+Editor.swift", "ContentView+AskClaude.swift",
+                           "ContentView+OneWaySyncBrowse.swift"]
         var derived: Set<String> = []
         for file in hostFiles where file.lastPathComponent != "ContentView+PaneTabs.swift" {
             let code = sourceCodeOnly(try String(contentsOf: file, encoding: .utf8))

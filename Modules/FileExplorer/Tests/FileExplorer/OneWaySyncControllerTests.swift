@@ -231,6 +231,60 @@ import Sync
         #expect(OneWaySyncOverviewSheet.howSyncsRun(.changes(3, since: now), paused: true).hasPrefix("Paused"))
     }
 
+    /// OW9: the overview names up to three folders and counts more; a running pass reads as a
+    /// count over a bar, files compared then changes synced, and as nothing until it can count.
+    @Test func theOverviewCountsFoldersAndARunningPass() throws {
+        #expect(OneWaySyncOverviewSheet.foldersLine([]) == "No folders")
+        #expect(OneWaySyncOverviewSheet.foldersLine(["Legal", "Work"]) == "Legal, Work")
+        #expect(OneWaySyncOverviewSheet.foldersLine(["A", "B", "C", "D"]) == "4 folders")
+
+        #expect(OneWaySyncOverviewSheet.progressWords(.comparing(OneWaySyncLookProgress(phase: .listing))) == nil)
+        #expect(OneWaySyncOverviewSheet.progressWords(.comparing(OneWaySyncLookProgress(phase: .comparing))) == nil)
+        #expect(OneWaySyncOverviewSheet.progressWords(.syncing(done: 0, of: 0)) == nil)
+        let midway = try #require(OneWaySyncOverviewSheet.progressWords(.comparing(OneWaySyncLookProgress(
+            phase: .comparing, filesDone: 4_200, files: 15_300, bytesDone: 1_200_000_000, bytes: 9_000_000_000))))
+        #expect(midway.title == "Comparing \(4_200.formatted()) of \(15_300.formatted()) files")
+        #expect(abs(midway.fraction - 4_200.0 / 15_300.0) < 0.0001)
+        #expect(midway.detail == "\(OneWaySyncWords.bytes(1_200_000_000)) of \(OneWaySyncWords.bytes(9_000_000_000)) compared")
+        let writing = try #require(OneWaySyncOverviewSheet.progressWords(.syncing(done: 12, of: 40)))
+        #expect(writing.title == "Syncing 12 of 40 changes")
+        #expect(writing.fraction == 0.3)
+        #expect(writing.detail == nil)
+        #expect(OneWaySyncOverviewSheet.progressWords(.syncing(done: 0, of: 1))?.title == "Syncing 0 of 1 change")
+    }
+
+    /// OW10: Show Them opens the row's list in place, its files under their side's folder; a
+    /// second click closes it; Show in Browse hands the full paths to the app, not to Finder.
+    @Test func showThemListsTheFilesInTheRow() async throws {
+        let scratch = try Scratch()
+        try Data("mine".utf8).write(to: scratch.dropbox.appendingPathComponent("Legal/mine.txt"))
+        let (controller, _) = scratch.controller()
+        var shownInBrowse: [String] = []
+        controller.onShowInBrowse = { shownInBrowse = $0 }
+        let id = "ows:info:dropbox-only"
+        let row = OneWaySyncNoticeRow(OneWaySyncNotice(id: id, kind: .information, scope: .wholeSync,
+                                                       title: "1 file is only in Dropbox", buttons: [.showThem], raisedAt: Date()))
+        #expect(controller.filesShown(for: id).isEmpty)
+        // A look in hand, as a sync leaves one: the list opens at once, with no look of its own
+        // (finding one is `showThemTakesTheRunningSyncsLookAndSaysItIsFinding`'s).
+        let draft = await controller.draft(iCloudParent: scratch.iCloud, dropboxParent: scratch.dropbox)
+        controller.lookThisRun = try #require(await controller.preview(draft, folders: ["Legal"], settings: OneWaySyncSettings()))
+        controller.perform(.showThem, row: row)
+        #expect(controller.finding == nil)
+        #expect(controller.shownRows.contains(id))
+        let full = scratch.dropbox.appendingPathComponent("Legal/mine.txt").path
+        #expect(controller.filesShown(for: id) == [OneWaySyncShownFile(path: full, shown: "Legal/mine.txt")])
+
+        controller.showInBrowse(controller.filesShown(for: id).map(\.path))
+        #expect(shownInBrowse == [full])
+
+        // Closed by the same button, and opened again at once from the look in hand.
+        controller.perform(.showThem, row: row)
+        #expect(!controller.shownRows.contains(id))
+        controller.perform(.showThem, row: row)
+        #expect(controller.shownRows.contains(id))
+    }
+
     /// Step 3 counts what the preview has compared, and the toolbar says it shorter.
     @Test func aLookUnderWayIsSaidInFilesAndBytes() {
         #expect(OneWaySyncWords.looking(OneWaySyncLookProgress(phase: .listing)) == "Listing both folders…")
@@ -287,6 +341,8 @@ import Sync
         while controller.finding != nil, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
         #expect(controller.finding == nil)
         #expect(controller.lastLook != nil)
+        // Found, its list is open.
+        #expect(controller.shownRows.contains("ows:info:dropbox-only"))
     }
 
     /// A takeover's first run says so in its state, so its Dropbox-only files are offered as a

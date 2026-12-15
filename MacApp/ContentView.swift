@@ -1189,6 +1189,7 @@ struct ContentView: View {
                     openWindow(id: ActivityCenter.windowID)
                 }
                 oneWaySync.onOpenSettings = { openSettings(on: SettingsPlace(.oneWaySync)) }
+                oneWaySync.onShowInBrowse = { paths in showOneWaySyncFilesInBrowse(paths) }
                 // The sync's own writes are this process's, which the watcher doesn't report: the
                 // walks listing them are dropped and the panes read again.
                 oneWaySync.onWrote = { paths in

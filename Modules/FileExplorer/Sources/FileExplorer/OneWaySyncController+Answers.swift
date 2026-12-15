@@ -398,21 +398,55 @@ extension OneWaySyncController {
 
     // MARK: Show
 
+    /// *Show Them* opens the row's list in place (OW10), or closes it. Its files come from a look
+    /// this app has; with none (a relaunch since), from the running sync's look once it has one,
+    /// else one look. The row says it is finding them meanwhile, and a second click doesn't start a
+    /// second look.
     func show(_ row: OneWaySyncNoticeRow) {
-        guard let record else { return }
-        let places = places(for: record)
-        let paths = Self.paths(showing: row.id, in: lastLook ?? lookThisRun, places: places)
-        guard paths.isEmpty else { return reveal(paths) }
-        // Not in a look this app has (a relaunch since): use the running sync's look once it has
-        // one, else look once, then show what there is. The row says it is finding them meanwhile,
-        // and a second click doesn't start a second look.
+        if shownRows.contains(row.id) {
+            shownRows.remove(row.id)
+            return
+        }
+        guard record != nil else { return }
+        guard filesShown(for: row.id).isEmpty else {
+            shownRows.insert(row.id)
+            return
+        }
         guard finding == nil else { return }
         finding = row.id
         Task {
             defer { finding = nil }
-            guard let look = await lookForShowing() else { return }
-            reveal(Self.paths(showing: row.id, in: look, places: places))
+            guard await lookForShowing() != nil else { return }
+            shownRows.insert(row.id)
         }
+    }
+
+    /// The newest look this app has: a running sync's once it has looked, else the last.
+    var lookShown: OneWaySyncLook? { isRunning ? (lookThisRun ?? lastLook) : (lastLook ?? lookThisRun) }
+
+    /// The files a row's *Show Them* lists, from the last look: each one's full path, and the path
+    /// under its side's folder as the list shows it. Empty without a look, or when none are left.
+    public func filesShown(for rowID: String) -> [OneWaySyncShownFile] {
+        guard let record else { return [] }
+        let places = places(for: record)
+        return Self.paths(showing: rowID, in: lookShown, places: places).map { path in
+            let parents = [places.dropboxParent.path, places.iCloudParent.path]
+            let under = parents.first { path.hasPrefix($0 + "/") }.map { String(path.dropFirst($0.count + 1)) }
+            return OneWaySyncShownFile(path: path, shown: under ?? path)
+        }
+    }
+
+    /// *Show in Finder* on an open list: the row's files selected in Finder, as Show Them did
+    /// before OW10.
+    public func showInFinder(_ rowID: String) {
+        reveal(filesShown(for: rowID).map(\.path))
+    }
+
+    /// *Show in Browse* and *Show All in Browse*: the app's Browse, a tab per folder.
+    public func showInBrowse(_ paths: [String]) {
+        guard !paths.isEmpty else { return }
+        Logger.shared.info("One-way sync: Show in Browse for \(paths.count == 1 ? "1 file" : "\(paths.count) files")")
+        onShowInBrowse(paths)
     }
 
     /// What a row's *Show Them* shows from `look`: full paths, Dropbox's or iCloud's.
@@ -437,7 +471,7 @@ extension OneWaySyncController {
         return await freshLook()
     }
 
-    private func reveal(_ paths: [String]) {
+    func reveal(_ paths: [String]) {
         guard !paths.isEmpty else { return }
         NSWorkspace.shared.activateFileViewerSelecting(paths.prefix(200).map { URL(fileURLWithPath: $0) })
     }
@@ -554,4 +588,11 @@ extension OneWaySyncController {
         center.clearOneWaySync([OneWaySyncRows.stopPrefix + "parent"])
         syncNow()
     }
+}
+
+/// A file on a row's *Show Them* list: its full path, and the path under its side's folder
+/// (iCloud's or Dropbox's), which the list shows.
+public struct OneWaySyncShownFile: Hashable, Sendable {
+    public let path: String
+    public let shown: String
 }

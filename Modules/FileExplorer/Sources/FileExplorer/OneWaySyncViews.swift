@@ -281,10 +281,10 @@ public struct OneWaySyncNowRows: View {
                         if index > 0 { Divider().padding(.leading, 12) }
                         rowView(title: row.title, detail: row.detail, raisedAt: row.raisedAt, held: true, id: row.id) {
                             ForEach(row.buttons, id: \.self) { button in
-                                Button(button.title(on: row)) { controller.perform(button, row: row, from: host) }
-                                    .disabled(disabled(button))
-                                    .help(help(button))
+                                buttonView(button, row: row, title: button.title(on: row))
                             }
+                        } below: {
+                            fileList(row.id)
                         }
                     }
                 }
@@ -295,24 +295,97 @@ public struct OneWaySyncNowRows: View {
                         let row = OneWaySyncNoticeRow(notice)
                         rowView(title: notice.title, detail: notice.detail, raisedAt: notice.raisedAt, held: false, id: notice.id) {
                             ForEach(notice.buttons, id: \.self) { button in
-                                if button == .showThem, controller.finding == notice.id {
-                                    // Waiting for a look to say which files: the click was taken.
-                                    HStack(spacing: 6) {
-                                        ProgressView().controlSize(.small)
-                                        Text("Finding them…").foregroundStyle(.secondary)
-                                    }
-                                    .accessibilityElement(children: .combine)
-                                } else {
-                                    Button(button.title) { controller.perform(button, row: row, from: host) }
-                                        .disabled(disabled(button))
-                                        .help(help(button))
-                                }
+                                buttonView(button, row: row, title: button.title)
                             }
                             Button("Dismiss") { center.dismissOneWaySync(notice.id) }
+                        } below: {
+                            fileList(notice.id)
                         }
                     }
                 }
             }
+        }
+    }
+
+    /// A row's button; *Show Them* says when it is finding the files, reads *Hide* once its list is
+    /// open, and brings *Show All in Browse* and *Show in Finder* beside it (OW10).
+    @ViewBuilder
+    func buttonView(_ button: OneWaySyncNoticeButton, row: OneWaySyncNoticeRow, title: String) -> some View {
+        if button == .showThem, controller.finding == row.id {
+            // Waiting for a look to say which files: the click was taken.
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text("Finding them…").foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+        } else if button == .showThem, controller.shownRows.contains(row.id) {
+            let files = controller.filesShown(for: row.id)
+            Button("Hide") { controller.perform(button, row: row, from: host) }
+                .help("Close the list of files")
+            if !files.isEmpty {
+                Button("Show All in Browse") { controller.showInBrowse(files.map(\.path)) }
+                    .help(Self.showAllHelp(files))
+                Button("Show in Finder") { controller.showInFinder(row.id) }
+                    .help("Select them in Finder")
+            }
+        } else {
+            Button(title) { controller.perform(button, row: row, from: host) }
+                .disabled(disabled(button))
+                .help(button == .showThem && help(button).isEmpty ? "List them here" : help(button))
+        }
+    }
+
+    /// The most files an open list shows; the rest are counted under it.
+    static let listLimit = 50
+    /// The most folders *Show All in Browse* opens a tab for.
+    public static let browseFolderLimit = 10
+
+    static func showAllHelp(_ files: [OneWaySyncShownFile]) -> String {
+        let folders = Set(files.map { ($0.path as NSString).deletingLastPathComponent }).count
+        if folders <= 1 { return "Open their folder in Browse, with them selected" }
+        return folders <= browseFolderLimit
+            ? "Open a Browse tab for each of their \(folders) folders, with them selected"
+            : "Open a Browse tab for each of the first \(browseFolderLimit) of their \(folders) folders, with them selected"
+    }
+
+    /// A row's open list: up to ``listLimit`` paths under their side's folder, each with *Show in
+    /// Browse*, then how many more there are.
+    @ViewBuilder
+    func fileList(_ rowID: String) -> some View {
+        if controller.shownRows.contains(rowID) {
+            let files = controller.filesShown(for: rowID)
+            VStack(alignment: .leading, spacing: 0) {
+                if files.isEmpty {
+                    Text("None are left: they were changed since SyncCloud last looked.")
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 4)
+                }
+                ForEach(files.prefix(Self.listLimit), id: \.self) { file in
+                    Divider()
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(file.shown)
+                            .scaledFont(.system(size: 11, design: .monospaced))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(file.path)
+                        Spacer(minLength: 6)
+                        Button("Show in Browse") { controller.showInBrowse([file.path]) }
+                            .buttonStyle(.link)
+                            .help("Open its folder in Browse, with it selected")
+                    }
+                    .padding(.vertical, 3)
+                }
+                if files.count > Self.listLimit {
+                    Divider()
+                    Text("and \((files.count - Self.listLimit).formatted()) more")
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 3)
+                }
+            }
+            .scaledFont(.system(size: 11))
+            .padding(.top, 4)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Files")
         }
     }
 
@@ -333,8 +406,9 @@ public struct OneWaySyncNowRows: View {
         }
     }
 
-    private func rowView<Buttons: View>(title: String, detail: String?, raisedAt: Int64, held: Bool, id: String,
-                                        @ViewBuilder buttons: () -> Buttons) -> some View {
+    private func rowView<Buttons: View, Below: View>(title: String, detail: String?, raisedAt: Int64, held: Bool, id: String,
+                                                     @ViewBuilder buttons: () -> Buttons,
+                                                     @ViewBuilder below: () -> Below) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Circle()
                 .fill(held ? OneWaySyncPalette.hold : OneWaySyncPalette.copy)
@@ -357,6 +431,7 @@ public struct OneWaySyncNowRows: View {
                 }
                 .controlSize(.small)
                 .padding(.top, 4)
+                below()
             }
             Spacer(minLength: 4)
             // A row stays until answered, days if need be: past today it says the day too.
