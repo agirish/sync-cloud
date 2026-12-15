@@ -33,18 +33,21 @@ struct VaultPrintedContacts: Equatable {
 extension VaultReading {
 
     /// Who in People a line names, and by which words: someone is named by two words of their
-    /// names or more ("Anna Eriksson", "ANNA M ERIKSSON"), so a stranger sharing one ("Dr. Anna
-    /// Lee", "Berq Plumbing") is not taken for them. One word names them only in a field of a
-    /// name and nothing else ("FN ANNA", "LN ERIKSSON", "First Name: Anna"), as a license's
-    /// front prints its names a line each.
+    /// names or more, one of them a name they go by ("Anna Eriksson", "ANNA M ERIKSSON"), so a
+    /// stranger sharing one ("Dr. Anna Lee", "Berq Plumbing") is not taken for them, and neither
+    /// is a relative sharing the rest ("Greta Maria Eriksson": ``PersonRegistry/leadWords(of:)``).
+    /// One word names them only in a field of a name and nothing else ("FN ANNA", "LN ERIKSSON",
+    /// "First Name: Anna"), as a license's front prints its names a line each.
     struct NameIndex {
-        let people: [(id: String, words: Set<String>)]
+        let people: [(id: String, words: Set<String>, leads: Set<String>)]
         /// Every word of everyone's names.
         let allWords: Set<String>
 
         init(_ people: [Person]) {
             self.people = people.map { person in
-                (person.id, Set(person.nameForms.flatMap(PersonRegistry.words).filter { $0.count >= 2 }))
+                let lead = PersonRegistry.leadWords(of: person)
+                return (person.id, Set(person.nameForms.flatMap(PersonRegistry.words).filter { $0.count >= 2 }),
+                        lead.names.union(lead.aliases))
             }
             allWords = self.people.reduce(into: Set<String>()) { $0.formUnion($1.words) }
         }
@@ -55,9 +58,11 @@ extension VaultReading {
             var ids = Set<String>()
             var spent = Set<String>()
             var partly: [(String, Set<String>)] = []
-            for (id, theirs) in people where !theirs.isEmpty {
+            for (id, theirs, leads) in people where !theirs.isEmpty {
                 let hit = theirs.intersection(present)
                 if hit.count >= min(2, theirs.count) {
+                    // Their other names with no name they go by: a relative's line, not theirs.
+                    guard !hit.isDisjoint(with: leads) else { continue }
                     ids.insert(id)
                     spent.formUnion(hit)
                 } else if !hit.isEmpty {

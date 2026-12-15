@@ -253,6 +253,17 @@ extension VaultContactReadingTests {
         #expect(Self.address([Self.account, "ANNA M ERIKSSON", "2841 LARKSPUR LN", "SAN MAREL CA 95132"]) == Self.home)
     }
 
+    /// A relative shares her middle name and surname: two words of hers, and still not her.
+    @Test func aRelativeSharingTheirOtherNamesIsNotThem() {
+        let people = [Person(id: "anna", displayName: "Anna", fullNames: ["Anna Maria Eriksson"])]
+        let theirs = [Self.account, "GRETA MARIA ERIKSSON", "2841 LARKSPUR LN", "SAN MAREL CA 95132", "Phone: (408) 555-0100"]
+        #expect(Self.source(theirs, people: people)?.address == nil)
+        #expect((Self.source(theirs, people: people)?.phones ?? []).isEmpty)
+        let hers = [Self.account, "ANNA MARIA ERIKSSON", "2841 LARKSPUR LN", "SAN MAREL CA 95132", "Phone: (408) 555-0100"]
+        #expect(Self.source(hers, people: people)?.address?.address == Self.home)
+        #expect((Self.source(hers, people: people)?.phones ?? []).count == 1)
+    }
+
     @Test func careOfOnTheNamesOwnLineIsSomeoneElsesAddress() {
         for name in ["ANNA ERIKSSON C/O JOHN DOE", "ANNA ERIKSSON C/O BRENNAN", "ANNA ERIKSSON IN CARE OF J SMITH"] {
             #expect(Self.address([Self.account, name, "100 MAIN ST", "FAIRHAVEN CA 94999"]) == nil, "\(name)")

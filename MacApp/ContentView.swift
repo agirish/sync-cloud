@@ -2575,8 +2575,8 @@ struct ContentView: View {
                 revealInBrowse(path, from: .vault)
             },
             // The same People list Organize files by: the Vault adds to it, never a list of its own.
-            onAddPerson: { name, fullName in
-                syncManager.filingPeopleStore?.add(displayName: name, fullNames: [fullName], fromVault: true)
+            onAddPerson: { name, fullNames in
+                syncManager.filingPeopleStore?.add(displayName: name, fullNames: fullNames, fromVault: true)
             },
             // What Quick Look shows for the Vault, if anything: so Space toggles it, it follows the
             // chosen number, and it closes when that number may no longer be shown.

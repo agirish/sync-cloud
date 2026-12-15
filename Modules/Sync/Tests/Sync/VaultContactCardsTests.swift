@@ -67,6 +67,27 @@ import Testing
 
     // MARK: The choices
 
+    /// A People tile holds one person's address; opened, it is the Contact card's row, so what
+    /// is asked and done there names everyone who lives at it, whatever is filtered or searched.
+    @Test func aTilesSharedAddressIsTheRowNamingEveryone() async throws {
+        let rig = try Rig(); defer { rig.cleanUp() }
+        let model = await Self.model(rig)
+        let anna = try #require(model.peopleSections.first { $0.personID == "anna" })
+        let tile = try #require(anna.contactItem(.addresses, tab: .current, contacts: model.contacts["anna"] ?? VaultContacts()))
+        #expect(tile.people == ["anna"] && tile.value == Self.larkspur.oneLine)
+        #expect(model.asListed(tile).people == ["erik", "anna"])
+        model.personFilter = .household
+        model.query = "nothing matches this"
+        #expect(model.contactCards.isEmpty)
+        #expect(model.asListed(tile).people == ["erik", "anna"], "the tile is on screen whatever the cards show")
+        // A phone is one person's wherever it is listed, and a card of nobody in People has no one.
+        let phone = try #require(anna.contactItem(.phones, tab: .current, contacts: model.contacts["anna"] ?? VaultContacts()))
+        #expect(model.asListed(phone) == phone)
+        var nobody = tile
+        nobody.people = []
+        #expect(model.asListed(nobody).people == [])
+    }
+
     @Test func aPersonFilterKeepsTheirRowsAndASharedAddressKeepsEveryone() async throws {
         let rig = try Rig(); defer { rig.cleanUp() }
         let model = await Self.model(rig)

@@ -57,6 +57,147 @@ import Testing
         #expect(Self.household.detect(in: "FOREBEAR pension order") == ["elder"])
     }
 
+    /// A name line is one person's name, so a surname or a middle name there says only whose
+    /// family the holder is of: Mother's sibling shares both of hers, which nobody else in the
+    /// household has, and any text carrying them is Mother's paper to `detect`.
+    @Test func aNameLineIsAPersonsOnlyByANameTheyGoBy() {
+        #expect(Self.household.detect(in: "Sibling Inlaw Maiden") == ["mother"])
+        #expect(Self.household.named(by: "Sibling Inlaw Maiden") == [])
+        #expect(Self.household.detect(in: "FOREBEAR") == ["elder"])
+        #expect(Self.household.named(by: "FOREBEAR") == [], "a surname alone names a family")
+        // Their own names still do, however a paper orders or shortens them.
+        #expect(Self.household.named(by: "Mother Inlaw Maiden") == ["mother"])
+        #expect(Self.household.named(by: "MAIDEN, MOTHER") == ["mother"])
+        #expect(Self.household.named(by: "Mother J. Maiden") == ["mother"], "her given name, with no form of hers matched whole")
+        #expect(Self.household.named(by: "Elder Forebear") == ["elder"])
+        #expect(Self.household.named(by: "Grandad Forebear") == ["elder"], "what he is called counts as a name he goes by")
+        #expect(Self.household.named(by: "Daughter Father") == ["daughter"], "the phrase still spends her father's name")
+    }
+
+    /// A bank prints initials: with her surname, the initial of her given name is her, as long as
+    /// nothing else on the line is someone else's word. Another initial, or another given name
+    /// beside the same surname, is a relative.
+    @Test func anInitialStandsForAGivenNameOnlyBesideTheirOwnWords() {
+        #expect(Self.household.named(by: "M. I. Maiden") == ["mother"])
+        #expect(Self.household.named(by: "MAIDEN M") == ["mother"])
+        #expect(Self.household.named(by: "S. I. Maiden") == [], "no name of hers starts with S")
+        #expect(Self.household.named(by: "I. Maiden") == [], "her middle initial is not a name she goes by")
+        #expect(Self.household.named(by: "Inlaw Maiden") == [], "her middle name and surname alone: a parent's name, under a patronymic")
+        #expect(Self.household.named(by: "M. Sibling Maiden") == [], "a whole word that is not hers")
+        #expect(Self.household.named(by: "E. Forebear") == ["elder"])
+    }
+
+    /// Which words a person goes by is read from how their names are written, not declared: a
+    /// surname stays one when a full name puts it first, or when the tree calls them by their
+    /// whole name; someone called by a middle name still answers to their first.
+    @Test func aSurnameIsNeverANameTheyGoByHoweverItIsWritten() {
+        let people = PersonRegistry(people: [
+            Person(id: "sigrid", displayName: "Sigrid", fullNames: ["Sigrid Lindqvist", "Lindqvist Sigrid"]),
+            Person(id: "greta", displayName: "Greta Maria Eriksson"),
+            Person(id: "anna", displayName: "Anna"),
+            Person(id: "majken", displayName: "Majken", fullNames: ["Ingrid Majken Holm"]),
+        ])
+        #expect(people.named(by: "Lindqvist Sigrid") == ["sigrid"])
+        #expect(people.named(by: "Henrik Lindqvist") == [], "the surname starts one of her full names, and is still a surname")
+        #expect(people.named(by: "Greta Eriksson") == ["greta"])
+        #expect(people.named(by: "Anna Maria Eriksson") == ["anna"], "her mother's middle name and surname are not her mother")
+        #expect(people.named(by: "Ingrid Holm") == ["majken"])
+        #expect(people.named(by: "Majken Holm") == ["majken"])
+        #expect(people.named(by: "Astrid Holm") == [])
+    }
+
+    /// A given name counts where a given name is printed: first, or after their own surname.
+    /// Behind somebody else's name it is that somebody's surname, or their father's name.
+    @Test func aGivenNameBehindAnotherNameIsASurname() {
+        #expect(Self.household.named(by: "Uncle Elder") == [], "an Elder by family, not Dad")
+        #expect(Self.household.named(by: "Uncle Elder Forebear") == [], "his whole name, behind another's given name")
+        #expect(Self.household.named(by: "ELDER, FATHER") == ["father"], "surname first: Dad's given name is the surname here")
+        #expect(Self.household.named(by: "Father K Elder") == ["father"])
+        #expect(Self.household.named(by: "Father Elder Forebear") == ["father"])
+        #expect(Self.household.named(by: "G. Forebear") == [], "Grandad is what the tree calls him, never an initial on a paper")
+        #expect(Self.household.named(by: "Mr. E. Forebear") == ["elder"], "a title is no part of the name")
+        #expect(Self.household.named(by: "Dr Uncle Forebear") == [])
+        // Joint holders are each read alone, and a paper of two people is no one's.
+        #expect(Self.household.named(by: "Father Elder and Mother Maiden") == ["father", "mother"])
+        #expect(Self.household.named(by: "Father Elder & Uncle Elder") == ["father"])
+    }
+
+    /// Two people with one first name are told apart by the rest of the line; with nothing else
+    /// on it, a file's name means the one the tree calls by that word alone.
+    @Test func twoPeopleWithOneFirstNameAreToldApartByTheRest() {
+        let people = PersonRegistry(people: [
+            Person(id: "anna", displayName: "Anna", fullNames: ["Anna Maria Eriksson"]),
+            Person(id: "anna-lindqvist", displayName: "Anna Lindqvist"),
+        ])
+        #expect(people.named(by: "Anna Eriksson") == ["anna"])
+        #expect(people.named(by: "LINDQVIST, ANNA") == ["anna-lindqvist"])
+        #expect(people.named(by: "Anna Holm") == ["anna", "anna-lindqvist"], "either, so the caller has no one")
+        #expect(people.detect(in: "Anna - passport.pdf") == ["anna"])
+        #expect(people.detect(in: "Anna Lindqvist - passport.pdf") == ["anna-lindqvist"])
+        #expect(people.detect(in: "Lindqvist - insurance.pdf") == ["anna-lindqvist"])
+        // Neither is called by the word alone: it names no one, as before.
+        let both = PersonRegistry(people: [Person(id: "a", displayName: "Anna Eriksson"),
+                                           Person(id: "b", displayName: "Anna Lindqvist")])
+        #expect(both.detect(in: "Anna - passport.pdf") == [])
+    }
+
+    /// A scan misreads a letter: the given name one letter off is still theirs when everything
+    /// else on the line is, the name is long enough to tell, and it is no one else's in People.
+    @Test func aGivenNameOneLetterOffIsAMisreading() {
+        let people = PersonRegistry(people: [
+            Person(id: "anna", displayName: "Anna", fullNames: ["Anna Maria Eriksson"]),
+            Person(id: "tom", displayName: "Tom", fullNames: ["Tom Eriksson"]),
+        ])
+        #expect(people.named(by: "Amna Maria Eriksson") == ["anna"])
+        #expect(people.named(by: "Annna Eriksson") == ["anna"], "a letter read twice")
+        #expect(people.named(by: "Ann Eriksson") == [], "three letters are too few to call a misreading")
+        #expect(people.named(by: "Amna Svensdotter") == [], "nothing else on the line is hers")
+        #expect(people.named(by: "Amna") == [], "one word is too little to go on")
+        #expect(people.named(by: "Greta Maria Eriksson") == [])
+        #expect(people.named(by: "Tim Eriksson") == [], "three letters are too few: Tim is not Tom")
+        let sisters = PersonRegistry(people: [
+            Person(id: "anna", displayName: "Anna", fullNames: ["Anna Eriksson"]),
+            Person(id: "anne", displayName: "Anne", fullNames: ["Anne Eriksson"]),
+        ])
+        #expect(sisters.named(by: "Anne Eriksson") == ["anne"], "her sister's name is not a misreading of hers")
+        #expect(PersonRegistry.oneLetterApart("anna", "amna") && PersonRegistry.oneLetterApart("anna", "ann")
+                && PersonRegistry.oneLetterApart("ann", "anna") && PersonRegistry.oneLetterApart("anna", "annas"))
+        #expect(!PersonRegistry.oneLetterApart("anna", "anna") && !PersonRegistry.oneLetterApart("anna", "amma")
+                && !PersonRegistry.oneLetterApart("anna", "an") && !PersonRegistry.oneLetterApart("anna", "nana"))
+    }
+
+    /// The words a person goes by, where the names alone must say which is the given name.
+    @Test func whichWordsAPersonGoesByIsReadOffTheirNames() {
+        let people = PersonRegistry(people: [
+            Person(id: "sigrid", displayName: "Sigrid", fullNames: ["Lindqvist Sigrid"]),
+            Person(id: "lisa", displayName: "Lisa", fullNames: ["Anna Elisabeth Holm", "Elisabeth Holm"]),
+            Person(id: "greta", displayName: "Greta", aliases: ["Greta Eriksson", "Nana"]),
+        ])
+        #expect(people.named(by: "Henrik Lindqvist") == [], "her one full name is written surname first")
+        #expect(people.named(by: "S. Lindqvist") == ["sigrid"])
+        #expect(people.named(by: "L. Lindqvist") == [], "the surname gives no initial")
+        #expect(people.named(by: "Elisabeth Holm") == ["lisa"], "a middle name she also signs with, since a name of hers starts with it")
+        #expect(people.named(by: "Anna Holm") == ["lisa"])
+        #expect(people.named(by: "Maria Eriksson") == [], "an alias of two words is a name: only its first word is gone by")
+        #expect(people.named(by: "Nana Eriksson") == ["greta"])
+    }
+
+    /// A folder is a person's by a whole name of theirs or a name they go by. A surname alone is
+    /// the family's folder, or a relative's.
+    @Test func aFolderIsAPersonsOnlyByANameTheyGoBy() {
+        let people = PersonRegistry(people: [
+            Person(id: "sigrid", displayName: "Sigrid", fullNames: ["Sigrid Lindqvist"]),
+            Person(id: "anna", displayName: "Anna", fullNames: ["Anna Maria Eriksson"]),
+        ])
+        #expect(people.named(inFolder: "Sigrid") == ["sigrid"])
+        #expect(people.named(inFolder: "Sigrid Lindqvist") == ["sigrid"])
+        #expect(people.named(inFolder: "2026 - Sigrid and Anna") == ["sigrid", "anna"])
+        #expect(people.detect(in: "Lindqvist") == ["sigrid"])
+        #expect(people.named(inFolder: "Lindqvist") == [])
+        #expect(people.named(inFolder: "Greta Lindqvist") == [])
+        #expect(people.named(inFolder: "2021 - Lindqvist, Greta and Mattias") == [])
+    }
+
     /// Mom is Granny: a file named `Mom - passport.pdf` must resolve to the same person as a folder
     /// whose axis says `Granny`, or the cross-person veto fires against the correct folder.
     @Test func aRelationshipAliasIsTheSamePerson() {

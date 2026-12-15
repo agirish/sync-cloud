@@ -42,10 +42,11 @@ import Testing
         return (model, scratch.defaults, proof, { try? FileManager.default.removeItem(at: folder) })
     }
 
-    static func render(_ model: VaultModel, defaults: UserDefaults, name: String, scheme: ColorScheme = .light) throws -> NSBitmapImageRep {
+    static func render(_ model: VaultModel, defaults: UserDefaults, name: String, scheme: ColorScheme = .light,
+                       openFact: VaultCard.FactChoice? = nil) throws -> NSBitmapImageRep {
         let panel = VaultCard(model: model, glassHue: .blue, onClose: {}, onOpenSettings: { _ in },
                               onQuickLook: { _ in }, onReveal: { _ in }, onAddPerson: { _, _ in nil },
-                              quickLookPath: nil, onCloseQuickLook: {})
+                              quickLookPath: nil, onCloseQuickLook: {}, openFact: openFact)
             .frame(width: size.width, height: size.height)
             .background(scheme == .dark ? Color.black : Color.white)
             .defaultAppStorage(defaults)

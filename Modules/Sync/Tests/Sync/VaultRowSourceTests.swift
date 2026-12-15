@@ -66,6 +66,35 @@ import Testing
         #expect(elsewhere.whose == "Unknown")
     }
 
+    /// A relative's card: her middle name and surname are Anna's, the only person in People with
+    /// either, and the card is still not Anna's. It goes by its own name, to be added to People.
+    @Test func aRelativesNameIsNotThePersonWhoseSurnameItShares() throws {
+        let theirs = try Self.row(Self.source(finds: [
+            Self.find("XZB123456789", .health, holder: "Greta Maria Eriksson", at: "/Health/Visitor Insurance/card.pdf"),
+        ]), "XZB123456789")
+        #expect(theirs.personID == nil)
+        #expect(theirs.whose == "Greta")
+        #expect(!theirs.isHousehold)
+        // Her own, shortened to a form People does not list: still hers, by her given name.
+        let hers = try Self.row(Self.source(finds: [
+            Self.find("XZB123456789", .health, holder: "Anna Eriksson", at: "/Health/Visitor Insurance/card.pdf"),
+        ]), "XZB123456789")
+        #expect(hers.personID == "anna")
+    }
+
+    /// A paper printing no name is whoever's folder it is in, and a relative's folder is not
+    /// Anna's for carrying her surname.
+    @Test func aNamelessPaperInARelativesFolderIsNotThePersonWhoseSurnameItShares() throws {
+        let theirs = try Self.row(Self.source(finds: [
+            Self.find("XZB123456789", .health, at: "/Health/Greta Eriksson/card.pdf"),
+        ]), "XZB123456789")
+        #expect(theirs.personID == nil)
+        let hers = try Self.row(Self.source(finds: [
+            Self.find("XZB123456789", .health, at: "/Health/Anna/card.pdf"),
+        ]), "XZB123456789")
+        #expect(hers.personID == "anna")
+    }
+
     @Test func aNameCorrectedEverywhereIsTheNameMatched() throws {
         let misread = "Amna Svensdotter"
         let found = [Self.find("X1234567", .passport, holder: misread, at: "/Immigration/Passport/scan.pdf")]

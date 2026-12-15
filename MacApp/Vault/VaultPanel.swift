@@ -56,7 +56,7 @@ struct VaultOverlay: View {
     let onReveal: (String) -> Void
     /// Adds a person to People (Settings ▸ Organize), the list filing uses too: their name to show,
     /// and the full name a document prints. Nil when People isn't available.
-    let onAddPerson: (_ displayName: String, _ fullName: String) -> Person?
+    let onAddPerson: (_ displayName: String, _ fullNames: [String]) -> Person?
     /// The document Quick Look shows for the Vault, nil while it shows none.
     let quickLookPath: String?
     let onCloseQuickLook: () -> Void
@@ -129,9 +129,12 @@ struct VaultCard: View {
     let onOpenSettings: (SettingsSubTab?) -> Void
     let onQuickLook: (String) -> Void
     let onReveal: (String) -> Void
-    let onAddPerson: (_ displayName: String, _ fullName: String) -> Person?
+    let onAddPerson: (_ displayName: String, _ fullNames: [String]) -> Person?
     let quickLookPath: String?
     let onCloseQuickLook: () -> Void
+    /// A People tile to draw open in the details from the first frame, for a test; nil in the app,
+    /// where a click chooses one (``factChosen``).
+    var openFact: FactChoice? = nil
     /// The household, for "Belongs to" and the filter: the model's, which the window's
     /// ``VaultHost`` keeps to Settings ▸ Organize ▸ People from launch.
     private var people: [Person] { model.people }
@@ -139,6 +142,9 @@ struct VaultCard: View {
     /// The name a number being added was read with, when it matches nobody in People: the
     /// question whether to add them first.
     @State private var askingToAddPerson: String?
+    /// New Person… in Belongs To: who gets the person once they are named.
+    @State private var namingPerson: NewPersonTarget?
+    @State private var newPersonName = ""
 
     /// Cards by kind (the default), one list, or sections by person: the model keeps the choice.
     private var layout: VaultLayout { model.layout }
@@ -184,6 +190,11 @@ struct VaultCard: View {
     @State private var contactEdit: ContactEdit?
     /// The Contact card row open in the details pane, by its id; nil while an ID is.
     @State private var contactChosen: String?
+    /// The People tile open in the details pane (a name, a date of birth, an address, a phone, an
+    /// email); nil while an ID or a Contact card's row is.
+    @State private var factChosen: FactChoice?
+    /// The tile open in the details: the one clicked, else a test's.
+    private var shownFact: FactChoice? { factChosen ?? openFact }
     @State private var newFieldValueFocused = false
     /// A new ID's Save is under way (its touch for the key, then the add).
     @State private var savingNew = false
@@ -419,8 +430,34 @@ struct VaultCard: View {
         }
         .onChange(of: largeType) { _, now in if now == nil { focusSearch() } }
         // Choosing an ID puts it in the details pane in place of a contact.
-        .onChange(of: model.selection) { _, id in if id != nil { contactChosen = nil } }
-        .onChange(of: contactChosen, initial: true) { _, id in model.showsAContact = id != nil }
+        .onChange(of: model.selection) { _, id in
+            if id != nil {
+                contactChosen = nil
+                factChosen = nil
+                roleChoosing = nil
+            }
+        }
+        .onChange(of: contactChosen) { _, id in if id != nil { factChosen = nil } }
+        // A search is for an ID: the tile lets go, the first hit is chosen, and Return copies that.
+        .onChange(of: model.query) { _, _ in if factChosen != nil { factChosen = nil } }
+        // Either stands in for an ID: the first ID is not chosen in its place.
+        .onChange(of: contactChosen != nil || chosenFact != nil, initial: true) { _, shows in model.showsAContact = shows }
+        // A tile whose card has left the list (another tab, a search, another view) stands in for
+        // nothing: it is let go, and the first ID is chosen, as when the Vault opens.
+        .onChange(of: chosenFact != nil) { _, shows in
+            guard !shows else { return }
+            factChosen = nil
+            chooseFirstIfNothingShown()
+        }
+        // The same for a contact row the cards no longer list (a search it does not match).
+        .onChange(of: contactChosen != nil && chosenContact == nil) { _, gone in
+            guard gone else { return }
+            contactChosen = nil
+            chooseFirstIfNothingShown()
+        }
+        // And when the editor closes over a pane left with nothing: what it stood in for went
+        // while it was open.
+        .onChange(of: editing == nil) { _, closed in if closed { chooseFirstIfNothingShown() } }
         // A read in progress goes on: the model runs it, and lets the numbers go when it ends.
         .onDisappear {
             activity.stop()
@@ -478,7 +515,7 @@ struct VaultCard: View {
             case .upArrow: arrow(-1); return .handled
             case .downArrow: arrow(1); return .handled
             default:
-                if largeType == nil, copyChosenContact() { return .handled }
+                if largeType == nil, copyChosenContact() || copyChosenFact() { return .handled }
                 guard largeType == nil, let id = model.selection else { return .ignored }
                 copy(id)
                 return .handled
@@ -515,6 +552,17 @@ struct VaultCard: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The document names someone who isn’t in People. Added, they get their own filter here, and Organize files their documents to them too. People is in Settings ▸ Organize.")
+        }
+        .alert("New Person", isPresented: Binding(get: { namingPerson != nil }, set: { if !$0 { namingPerson = nil } })) {
+            TextField("Name", text: $newPersonName)
+            Button("Add to People") {
+                if let target = namingPerson { addNewPerson(for: target) }
+                namingPerson = nil
+            }
+            .disabled(VaultNewPerson.plan(for: newPersonName, among: []) == nil)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(Self.newPersonMessage)
         }
         .alert(renamingIssuer.map { VaultModel.issuerNamesAKind($0.old) ? "Who Issued This?" : "Rename \u{201C}\($0.old)\u{201D}" } ?? "",
                isPresented: Binding(get: { renamingIssuer != nil }, set: { if !$0 { renamingIssuer = nil } })) {
@@ -919,7 +967,7 @@ struct VaultCard: View {
                 .onKeyPress(.space) { spaceKey() }
                 .onSubmit {
                     guard editing == nil else { return }
-                    if copyChosenContact() { return }
+                    if copyChosenContact() || copyChosenFact() { return }
                     if let id = model.selection { copy(id) }
                 }
         }
@@ -1461,6 +1509,7 @@ struct VaultCard: View {
     private func chooseContact(_ item: VaultContactCard.Item) {
         editing = nil
         model.selection = nil
+        factChosen = nil
         contactChosen = item.id
     }
 
@@ -1542,8 +1591,11 @@ struct VaultCard: View {
 
     /// A contact in the details pane: its parts, each copyable, the IDs whose papers print it,
     /// and Edit… and Not Their Address….
-    private func contactDetail(_ item: VaultContactCard.Item) -> some View {
-        let names = contactNames(item)
+    ///
+    /// `whose`: the card it is on in People when that is nobody in People (Household, a name as
+    /// read, Unknown): shown in place of the names, with nothing to edit or take from anyone.
+    private func contactDetail(_ item: VaultContactCard.Item, whose: String? = nil) -> some View {
+        let names = item.people.isEmpty ? [whose].compactMap { $0 } : contactNames(item)
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -1599,7 +1651,7 @@ struct VaultCard: View {
                 }
                 HStack(spacing: 8) {
                     Button("Copy") { copyString(item.value, key: "contact-\(item.id)") }
-                    if !item.past {
+                    if !item.past, !item.people.isEmpty {
                         Button("Edit…") { editContact(item) }
                             .popover(isPresented: editBinding(Self.contactEditAnchor), arrowEdge: .bottom) {
                                 if let person = item.people.first {
@@ -1608,7 +1660,9 @@ struct VaultCard: View {
                                 }
                             }
                     }
-                    Button(Self.contactRemoveTitle(item) + "…") { removingContact = item }
+                    if !item.people.isEmpty {
+                        Button(Self.contactRemoveTitle(item) + "…") { removingContact = item }
+                    }
                 }
                 .controlSize(.small)
             }
@@ -1735,7 +1789,7 @@ struct VaultCard: View {
     /// search and keys as the cards; only the grouping differs.
     ///
     /// One lazy stack, down to each line of two rows: a person's card is the pieces it is drawn
-    /// from (``personSection(_:isFirst:)``), each a child of this stack. Built at once, a section of
+    /// from (``personSection(_:isFirst:registry:)``), each a child of this stack. Built at once, a section of
     /// 14 IDs took 40 ms, and People jumped at every person. A lazy stack of lines inside each
     /// person's item placed a chosen ID from estimated heights, and choosing the list's last ID
     /// left it blank, the row never laid out (2026-11-22).
@@ -1751,8 +1805,12 @@ struct VaultCard: View {
                         Color.clear.frame(height: 0)
                     }
                     let sections = model.peopleSections
+                    // Compiled once, and only when a card of someone not in People is drawn.
+                    let registry = LazyRegistry(people: people)
                     if sections.isEmpty { noIDsState }
-                    ForEach(sections) { section in personSection(section, isFirst: section.id == sections.first?.id) }
+                    ForEach(sections) { section in
+                        personSection(section, isFirst: section.id == sections.first?.id, registry: registry)
+                    }
                 }
                 .padding(12)
             }
@@ -1771,7 +1829,7 @@ struct VaultCard: View {
     /// then each kind's heading and its lines of rows. Each piece draws its own slice of the card,
     /// and the last takes the card's bottom: its corners reach higher than a gap would.
     @ViewBuilder
-    private func personSection(_ section: VaultPersonSection, isFirst: Bool) -> some View {
+    private func personSection(_ section: VaultPersonSection, isFirst: Bool, registry: LazyRegistry) -> some View {
         let showsBirth = model.canShowBirth(in: section)
         let slots = Self.factSlots(section, tab: model.tab)
         let hasFacts = !slots.isEmpty
@@ -1781,7 +1839,9 @@ struct VaultCard: View {
         VaultPersonHeader(owner: section.id, title: section.title,
                           subtitle: Self.personSubtitle(ids: section.rows.count, elsewhere: section.elsewhere, tab: model.tab),
                           isAsking: model.isAsking,
-                          add: { id in startAdding(for: id) })
+                          nameToAdd: Self.nameToAdd(section, registry: registry.value),
+                          add: { id in startAdding(for: id) },
+                          addToPeople: { name in _ = addPerson(named: name) })
             .equatable()
             .modifier(VaultCardSlice(first: true, last: !hasFacts && kinds.isEmpty))
         if hasFacts {
@@ -1817,6 +1877,13 @@ struct VaultCard: View {
                 .modifier(VaultCardSlice(first: false, last: kind.id == kinds.last?.id && line.id == lines.last?.id))
             }
         }
+    }
+
+    /// People's names compiled for matching, the first time they are asked for.
+    final class LazyRegistry {
+        private let people: [Person]
+        private(set) lazy var value = PersonRegistry(people: people)
+        init(people: [Person]) { self.people = people }
     }
 
     /// A kind's rows under one person, told apart from the same kind under another.
@@ -1898,8 +1965,13 @@ struct VaultCard: View {
     /// A fact's tile, three lines whatever it holds: what it is in small capitals, with “+1 ›”
     /// when there is more (which opens `more`); the value on one line; where it comes from on one
     /// line; and a copy icon at its edge. A warning tile is for facts that need a look.
+    ///
+    /// `choice`: what a click on the tile opens in the details pane, as a click on an ID does; nil
+    /// for a tile with nothing to open yet. Its own controls (the chip, the source, Copy) keep
+    /// their clicks.
     private func factShell<Value: View, Source: View, Trailing: View, More: View>(
         _ label: String, warn: Bool = false, more: String? = nil, moreWarns: Bool = false, moreKey: String = "",
+        choice: FactChoice? = nil,
         @ViewBuilder value: () -> Value, @ViewBuilder source: () -> Source, @ViewBuilder trailing: () -> Trailing,
         @ViewBuilder more popover: @escaping () -> More
     ) -> some View {
@@ -1945,10 +2017,231 @@ struct VaultCard: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: Radius.card)
-            .fill(warn ? SemanticColor.warning.opacity(0.08) : Color(nsColor: .textBackgroundColor)))
+        .background {
+            // Chosen, it is washed as a chosen contact row is, over its own ground.
+            ZStack {
+                RoundedRectangle(cornerRadius: Radius.card)
+                    .fill(warn ? SemanticColor.warning.opacity(0.08) : Color(nsColor: .textBackgroundColor))
+                if choice != nil, choice == shownFact {
+                    RoundedRectangle(cornerRadius: Radius.card).fill(glassHue.accentColor.opacity(0.16))
+                }
+            }
+        }
         .overlay(RoundedRectangle(cornerRadius: Radius.card)
-            .strokeBorder(warn ? SemanticColor.warning.opacity(0.55) : Color.primary.opacity(0.09)))
+            // A warning keeps its outline when chosen: the wash says chosen, the outline says check.
+            .strokeBorder(warn ? SemanticColor.warning.opacity(0.55)
+                          : choice != nil && choice == shownFact ? glassHue.accentColor.opacity(0.7) : Color.primary.opacity(0.09)))
+        .modifier(FactChoosing(label: label, isChosen: choice != nil && choice == shownFact, tint: glassHue.accentColor,
+                               choose: choice.map { choice in { chooseFact(choice) } }))
+    }
+
+    /// One of a person's tiles in People: whose card, and which tile.
+    struct FactChoice: Hashable {
+        var owner: VaultPersonSection.Owner
+        var slot: VaultFactsLayout.Slot
+    }
+
+    /// A tile's click, where it has something to open: on the whole tile, with a ring under the
+    /// pointer to say so, and as an action for VoiceOver, whose cursor lands on the tile's parts.
+    struct FactChoosing: ViewModifier {
+        let label: String
+        let isChosen: Bool
+        let tint: Color
+        let choose: (() -> Void)?
+
+        @State private var hovering = false
+
+        func body(content: Content) -> some View {
+            if let choose {
+                content
+                    .overlay(RoundedRectangle(cornerRadius: Radius.card)
+                        .strokeBorder(tint.opacity(hovering && !isChosen ? 0.45 : 0))
+                        .allowsHitTesting(false))
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: choose)
+                    .onHover { hovering = $0 }
+                    .designAnimation(.easeOut(duration: 0.12), value: hovering)
+                    .accessibilityAction(named: "Show \(label) in Details", choose)
+                    .accessibilityAddTraits(isChosen ? .isSelected : [])
+            } else {
+                content
+            }
+        }
+    }
+
+    private func chooseFact(_ choice: FactChoice) {
+        editing = nil
+        model.selection = nil
+        contactChosen = nil
+        roleChoosing = nil
+        factChosen = choice
+    }
+
+    /// The first ID, chosen as when the Vault opens, once the details pane shows nothing: no ID,
+    /// no contact, no tile and no editor.
+    private func chooseFirstIfNothingShown() {
+        guard editing == nil, model.selection == nil, chosenContact == nil, chosenFact == nil else { return }
+        contactChosen = nil
+        model.showsAContact = false
+        model.moveSelection(by: 0)
+    }
+
+    /// The tile chosen, with its person's card as People draws it now; nil once that card is
+    /// gone (another tab, a search), or what the tile showed is.
+    private var chosenFact: (section: VaultPersonSection, slot: VaultFactsLayout.Slot)? {
+        guard layout == .people, let choice = shownFact,
+              let section = model.peopleSections.first(where: { $0.id == choice.owner }),
+              Self.factSlots(section, tab: model.tab).contains(choice.slot),
+              Self.opens(choice.slot, in: section, tab: model.tab) else { return nil }
+        return (section, choice.slot)
+    }
+
+    /// Whether a tile has anything for the details pane: a name and a date of birth always (who
+    /// they are, or that no ID gives it yet); an address, a phone or an email once there is one,
+    /// since until then the tile's Add… is all there is to do.
+    static func opens(_ slot: VaultFactsLayout.Slot, in section: VaultPersonSection, tab: VaultStanding.Tab) -> Bool {
+        switch slot {
+        case .name, .birth: return true
+        case .address: return (tab == .archive ? section.pastAddresses.first : section.home) != nil
+        case .phone: return !section.phones.isEmpty
+        case .email: return !section.emails.isEmpty
+        }
+    }
+
+    /// The tile's choice when it opens anything.
+    private func choice(_ slot: VaultFactsLayout.Slot, _ section: VaultPersonSection) -> FactChoice? {
+        Self.opens(slot, in: section, tab: model.tab) ? FactChoice(owner: section.id, slot: slot) : nil
+    }
+
+    /// An address, a phone or an email tile's value as a Contact card's row, which its details
+    /// are drawn as: the person's alone (``tileContact(_:in:)`` has an address name everyone there).
+    static func contactItem(_ slot: VaultFactsLayout.Slot, in section: VaultPersonSection, tab: VaultStanding.Tab,
+                            contacts: VaultContacts) -> VaultContactCard.Item? {
+        switch slot {
+        case .name, .birth: return nil
+        case .address: return section.contactItem(.addresses, tab: tab, contacts: contacts)
+        case .phone: return section.contactItem(.phones, tab: tab, contacts: contacts)
+        case .email: return section.contactItem(.emails, tab: tab, contacts: contacts)
+        }
+    }
+
+    /// A tile's contact as its details show and change it: the Contact card's own row, so an
+    /// address two people share names both, and is corrected or taken away for both.
+    private func tileContact(_ slot: VaultFactsLayout.Slot, in section: VaultPersonSection) -> VaultContactCard.Item? {
+        Self.contactItem(slot, in: section, tab: model.tab,
+                         contacts: section.personID.flatMap { model.contacts[$0] } ?? VaultContacts()).map(model.asListed)
+    }
+
+    /// A People tile in the details pane. An address, a phone or an email is drawn as a Contact
+    /// card's row is: its parts, the IDs that print it, Edit… and Not Theirs…. A name or a date
+    /// of birth lists every one their IDs give, with what the tile's “+1 ›” holds, then the IDs
+    /// themselves, each a click from its own details.
+    @ViewBuilder
+    private func factDetail(_ section: VaultPersonSection, _ slot: VaultFactsLayout.Slot) -> some View {
+        if let item = tileContact(slot, in: section) {
+            contactDetail(item, whose: section.title)
+        } else {
+            let showsBirth = model.canShowBirth(in: section)
+            let rows = Self.factRows(slot, in: section)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(slot == .name ? section.names.first?.name ?? section.title
+                             : section.births.first.map { showsBirth ? VaultReading.spelled($0.date) : "•• ••••• ••••" } ?? "Not known")
+                            .scaledFont(.title3.weight(.semibold))
+                        Text([slot == .name ? (section.names.count > 1 ? "Names" : "Name") : "Date of birth", section.title]
+                            .joined(separator: " · "))
+                            .scaledFont(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    if slot == .name {
+                        if section.names.isEmpty {
+                            factNote("No ID here prints their name yet. This one is from People.")
+                        } else {
+                            namesList(section)
+                        }
+                        if let unlisted = Self.nameToAdd(section, people: people) {
+                            Button("Add “\(unlisted)” to People") {
+                                if let person = addPerson(named: unlisted) {
+                                    factChosen = FactChoice(owner: .person(person.id), slot: .name)
+                                }
+                            }
+                            .controlSize(.small)
+                            .help("Their IDs become theirs, with a filter of their own. People is in Settings ▸ Organize.")
+                        }
+                    } else if section.births.isEmpty {
+                        factNote("No ID here gives a date of birth yet.")
+                    } else {
+                        birthsList(section, showsBirth: showsBirth, inDetails: true)
+                    }
+                    if !rows.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(slot == .name ? "PRINTED ON" : "READ FROM")
+                                .scaledFont(.caption2.weight(.semibold))
+                                .tracking(0.6)
+                                .foregroundStyle(.secondary)
+                            // Two IDs of one kind are told apart by their documents.
+                            ForEach(rows) { row in sourceLink(row, inWindow: true) }
+                        }
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    /// One ID a fact comes from, as a link that chooses it: what it is, and its document's name,
+    /// with any number in it hidden until the ID may be shown. In the details pane (`inWindow`)
+    /// it stays hidden: only a popover is kept out of screen sharing while no ID is chosen.
+    private func sourceLink(_ row: VaultModel.Row, inWindow: Bool = false) -> some View {
+        Button {
+            factPopover = nil
+            openSource(row)
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(Self.sourceLine(row))
+                    .foregroundStyle(glassHue.accentColor)
+                Spacer(minLength: 8)
+                Text(Self.fileName(row, shown: !inWindow && model.canShow(row: row)) ?? "")
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .scaledFont(.callout)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func factNote(_ text: String) -> some View {
+        Text(text)
+            .scaledFont(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The IDs a name or a date of birth comes from, each once, the leading one's first.
+    static func factRows(_ slot: VaultFactsLayout.Slot, in section: VaultPersonSection) -> [VaultModel.Row] {
+        let all = slot == .name ? section.names.flatMap(\.rows) : slot == .birth ? section.births.flatMap(\.rows) : []
+        var seen: Set<UUID> = []
+        return all.filter { seen.insert($0.id).inserted }
+    }
+
+    /// The name to add to People from a card of someone who is not in it: the name its IDs
+    /// print, as the card is titled, while nobody in People goes by it.
+    static func nameToAdd(_ section: VaultPersonSection, people: [Person]) -> String? {
+        nameToAdd(section, registry: PersonRegistry(people: people))
+    }
+
+    /// The same, with People's names compiled once for every card drawn; never compiled for a
+    /// card that is someone's in People.
+    static func nameToAdd(_ section: VaultPersonSection, registry: @autoclosure () -> PersonRegistry) -> String? {
+        // The card's title is the fullest spelling its papers print; a card of IDs that print no
+        // name at all (Unknown) has no one to add.
+        guard case .unnamed = section.id, section.rows.contains(where: { $0.facts?.holder != nil }),
+              !section.title.isEmpty, registry().named(by: section.title).isEmpty else { return nil }
+        return section.title
     }
 
     private func popoverBinding(_ key: String) -> Binding<Bool> {
@@ -2063,7 +2356,8 @@ struct VaultCard: View {
         let noted = misreadNote?.section == section.title
         let more: String? = others == 0 ? (noted ? "Corrected ›" : nil) : misread > 0 ? "+\(others) · \(misread) misread ›" : "+\(others) ›"
         let name = lead?.name ?? section.title
-        return factShell(section.names.count > 1 ? "Names" : "Name", more: more, moreWarns: misread > 0, moreKey: key) {
+        return factShell(section.names.count > 1 ? "Names" : "Name", more: more, moreWarns: misread > 0, moreKey: key,
+                         choice: choice(.name, section)) {
             factValue(name)
         } source: {
             if let lead {
@@ -2085,6 +2379,13 @@ struct VaultCard: View {
     /// Every spelling with its role and where it is printed; choosing a role swaps the popover to
     /// the four roles, with Back. One popover, never one opened from another.
     private func namesPopover(_ section: VaultPersonSection) -> some View {
+        namesList(section)
+            .padding(12)
+            .frame(width: 360, alignment: .leading)
+    }
+
+    /// The spellings, or one's roles: the names popover's, and a chosen Name tile's details.
+    private func namesList(_ section: VaultPersonSection) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if let choosing = roleChoosing, let person = section.personID,
                let name = section.names.first(where: { $0.name == choosing }) {
@@ -2113,8 +2414,6 @@ struct VaultCard: View {
                 }
             }
         }
-        .padding(12)
-        .frame(width: 360, alignment: .leading)
     }
 
     /// One spelling: the name, its role, where it is printed and a copy icon; one that looks
@@ -2246,7 +2545,7 @@ struct VaultCard: View {
         let lead = section.births.first
         let others = max(0, section.births.count - 1)
         return factShell("Date of birth", warn: others > 0, more: others == 0 ? nil : "+\(others) \(others == 1 ? "date" : "dates") ›",
-                         moreWarns: true, moreKey: key) {
+                         moreWarns: true, moreKey: key, choice: choice(.birth, section)) {
             if let lead {
                 factValue(showsBirth ? VaultReading.spelled(lead.date) : "•• ••••• ••••", muted: !showsBirth, secret: true)
             } else {
@@ -2261,33 +2560,44 @@ struct VaultCard: View {
         } trailing: {
             if let lead { birthTrailing(section, lead, showsBirth: showsBirth) }
         } more: {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(Array(section.births.enumerated()), id: \.offset) { index, birth in
-                    if index > 0 { Divider() }
-                    HStack(alignment: .center, spacing: 6) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(showsBirth ? VaultReading.spelled(birth.date) : "•• ••••• ••••")
-                                .scaledFont(index == 0 ? .body.weight(.semibold) : .callout.weight(.semibold))
-                                .foregroundStyle(showsBirth ? .primary : .secondary)
-                            birthSource(section, birth, showsBirth: showsBirth)
-                        }
-                        Spacer(minLength: 4)
-                        birthTrailing(section, birth, showsBirth: showsBirth)
+            birthsList(section, showsBirth: showsBirth)
+                .padding(12)
+                .frame(width: 340, alignment: .leading)
+        }
+    }
+
+    /// Every date of birth their IDs give, and what to do when they differ: the popover's, and a
+    /// chosen Date of birth tile's details.
+    /// `inDetails`: drawn in the details pane, beside the tile it was chosen from. Its links' own
+    /// popovers then go by another name, or one click would open the tile's as well.
+    private func birthsList(_ section: VaultPersonSection, showsBirth: Bool, inDetails: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(section.births.enumerated()), id: \.offset) { index, birth in
+                if index > 0 { Divider() }
+                HStack(alignment: .center, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(showsBirth ? VaultReading.spelled(birth.date) : "•• ••••• ••••")
+                            .scaledFont(index == 0 ? .body.weight(.semibold) : .callout.weight(.semibold))
+                            .foregroundStyle(showsBirth ? .primary : .secondary)
+                        birthSource(section, birth, showsBirth: showsBirth, inDetails: inDetails)
                     }
+                    Spacer(minLength: 4)
+                    birthTrailing(section, birth, showsBirth: showsBirth)
                 }
+            }
+            if section.births.count > 1 {
                 Text("Check which is right. Open the ID a wrong date came from to give it to whoever it belongs to, or to remove it.")
                     .scaledFont(.caption)
                     .foregroundStyle(SemanticColor.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(12)
-            .frame(width: 340, alignment: .leading)
         }
     }
 
-    private func birthSource(_ section: VaultPersonSection, _ birth: VaultPersonSection.Birth, showsBirth: Bool) -> some View {
+    private func birthSource(_ section: VaultPersonSection, _ birth: VaultPersonSection.Birth, showsBirth: Bool,
+                             inDetails: Bool = false) -> some View {
         factSource(VaultPersonText.sourceLine(birth.rows), rows: birth.rows,
-                   key: "\(section.title)-\(birth.date.timeIntervalSince1970)",
+                   key: "\(section.title)-\(birth.date.timeIntervalSince1970)\(inDetails ? "-details" : "")",
                    title: showsBirth ? "\(VaultReading.spelled(birth.date)) was read from \(birth.rows.count) IDs"
                                      : "This date of birth was read from \(birth.rows.count) IDs")
     }
@@ -2323,7 +2633,8 @@ struct VaultCard: View {
         let differs = archive ? nil : section.licenseDiffers
         let key = "address-\(section.title)"
         let more: String? = differs != nil ? "License differs ›" : older.isEmpty ? nil : "+\(older.count) ›"
-        return factShell(archive ? "Past address" : "Home address", more: more, moreWarns: differs != nil, moreKey: key) {
+        return factShell(archive ? "Past address" : "Home address", more: more, moreWarns: differs != nil, moreKey: key,
+                         choice: choice(.address, section)) {
             if let shown {
                 addressValue(shown.address)
             } else {
@@ -2438,7 +2749,8 @@ struct VaultCard: View {
         let lead = section.phones.first
         let key = "phone-\(section.title)"
         return factShell(lead?.label.map { "Phone · \($0)" } ?? "Phone",
-                         more: section.phones.count > 1 ? "+\(section.phones.count - 1) ›" : nil, moreKey: key) {
+                         more: section.phones.count > 1 ? "+\(section.phones.count - 1) ›" : nil, moreKey: key,
+                         choice: choice(.phone, section)) {
             if let lead {
                 factValue(lead.shown)
             } else {
@@ -2541,7 +2853,7 @@ struct VaultCard: View {
         let shown = lead.map { Self.typedShown($0, kind: kind) }
         let key = "\(kind.rawValue)-\(section.title)"
         return factShell(lead?.label.map { "\(noun) · \($0)" } ?? noun, more: values.count > 1 ? "+\(values.count - 1) ›" : nil,
-                         moreKey: key) {
+                         moreKey: key, choice: kind == .email ? choice(.email, section) : nil) {
             if let shown {
                 factValue(shown)
             } else {
@@ -2776,25 +3088,7 @@ struct VaultCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
-                    ForEach(rows) { row in
-                        Button {
-                            factPopover = nil
-                            openSource(row)
-                        } label: {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(Self.sourceLine(row))
-                                    .foregroundStyle(glassHue.accentColor)
-                                Spacer(minLength: 8)
-                                Text(Self.fileName(row, shown: model.canShow(row: row)) ?? "")
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                            }
-                            .scaledFont(.callout)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
+                    ForEach(rows) { row in sourceLink(row) }
                 }
             }
             .frame(maxHeight: 260)
@@ -3063,9 +3357,10 @@ struct VaultCard: View {
     private func belongsToMenu(_ row: VaultModel.Row) -> some View {
         // The document's name, when it names someone and no one is chosen, and how many in People
         // it could be.
+        let offers = Self.belongsToOffers(row, people: people)
         let named: (holder: String, matches: Int)? = {
             guard !row.isHousehold, row.personID == nil, let holder = row.facts?.holder else { return nil }
-            return (holder, PersonRegistry(people: people).detect(in: holder).count)
+            return (holder, offers.matches)
         }()
         return Menu {
             ForEach(people) { person in
@@ -3085,15 +3380,17 @@ struct VaultCard: View {
             } label: {
                 if row.isHousehold { Label("Household", systemImage: "checkmark") } else { Text("Household") }
             }
-            if let named, named.matches == 0 {
-                Divider()
-                Button("Add “\(named.holder)” to People") {
-                    if let person = addPerson(named: named.holder) { model.assign(row.id, to: .person(person.id)) }
+            Divider()
+            if let holder = offers.addNamed {
+                Button("Add “\(holder)” to People") {
+                    guard model.canChoose(for: row.id), let person = addPerson(named: holder) else { return }
+                    give(row.id, to: person)
                 }
             }
-            if row.assignment != nil, row.facts?.holder != nil {
+            Button("New Person…") { startNamingPerson(for: .row(row.id)) }
+            if let reset = offers.reset {
                 Divider()
-                Button("As the Document Says") { model.assign(row.id, to: nil) }
+                Button(reset) { model.assign(row.id, to: nil) }
             }
         } label: {
             // A name read from the document that matches nobody in People says so, rather than
@@ -3104,6 +3401,68 @@ struct VaultCard: View {
                 Text(row.isHousehold ? "Household" : row.whose)
             }
         }
+    }
+
+    /// What Belongs To offers below the people and Household, apart from New Person…, which is
+    /// always there.
+    ///
+    /// `addNamed`: the name on the document, when nobody in People goes by it, to add in one
+    /// click; also while the ID is someone's by choice, since a choice made before the person
+    /// could be added is how it got there. Not once it is the household's: that says the paper
+    /// is nobody's alone, whoever it names. `reset`: the way back from a choice to what the Vault
+    /// works out itself, named for what that is: the document's name, or with none, the folder
+    /// it is filed in or its kind. A typed-in ID has no document to go back to.
+    ///
+    /// `matches`: how many in People go by the document's name, which the menu's own title says
+    /// when it is none or several. The people's names are compiled once for all three.
+    static func belongsToOffers(_ row: VaultModel.Row, people: [Person]) -> (addNamed: String?, reset: String?, matches: Int) {
+        let holder = row.facts?.holder
+        let matches = holder.map { PersonRegistry(people: people).named(by: $0).count } ?? 0
+        let reset: String? = row.assignment == nil || row.facts == nil ? nil
+            : holder != nil ? "As the Document Says" : "Let the Vault Choose"
+        return (matches == 0 && row.assignment != .household ? holder : nil, reset, matches)
+    }
+
+    /// Who New Person… is for: an ID in the list, or the one in the editor.
+    enum NewPersonTarget: Equatable {
+        case row(UUID)
+        case draft
+    }
+
+    static let newPersonMessage = "They’re added to People, and this ID becomes theirs. Type their name as their documents print it, so the Vault finds their other IDs too. People is in Settings ▸ Organize."
+
+    private func startNamingPerson(for target: NewPersonTarget) {
+        newPersonName = ""
+        namingPerson = target
+    }
+
+    /// Adds the person typed into New Person… and gives them the ID it was asked for. A name
+    /// someone in People has already is theirs (``VaultNewPerson``). Nobody is added for an ID
+    /// that cannot then be made theirs: the Vault read-only, or locked while the name was typed.
+    private func addNewPerson(for target: NewPersonTarget) {
+        switch target {
+        case .row(let id):
+            guard model.canChoose(for: id), let person = addPerson(named: newPersonName) else { return }
+            give(id, to: person)
+        case .draft:
+            guard editing != nil, !model.isReadOnly, let person = addPerson(named: newPersonName) else { return }
+            draft.personID = person.id
+            draft.isHousehold = false
+        }
+    }
+
+    /// Makes an ID a person's: by its document's name when that names them, as it does once
+    /// they are added by it, so nothing is chosen that the Vault works out itself; by choice
+    /// otherwise.
+    private func give(_ id: UUID, to person: Person) {
+        let holder = model.rows.first { $0.id == id }?.facts?.holder
+        model.assign(id, to: Self.choice(giving: holder, to: person.id, among: model.people))
+    }
+
+    /// The choice that makes an ID printing `holder` this person's: none when its name is theirs
+    /// and no one else's in `people`.
+    static func choice(giving holder: String?, to person: String, among people: [Person]) -> VaultAssignment? {
+        holder.flatMap { VaultModel.person(named: $0, among: people) } == person ? nil : .person(person)
     }
 
     /// Kind: the card an account goes on. The app's account kinds, the household's own, and New
@@ -3314,14 +3673,29 @@ struct VaultCard: View {
                           shownOn: model.selection)
     }
 
-    /// Adds the person a document names to People: shown by their first name, matched by the full
-    /// name as printed. The Vault knows them at once; the window's list follows.
-    private func addPerson(named holder: String) -> Person? {
-        let first = holder.split(separator: " ").first.map(String.init) ?? holder
-        guard let person = onAddPerson(first, holder) else { return nil }
-        model.people = model.people + [person]
-        return person
+    /// The person a name is, added to People unless someone there has the name already: called
+    /// by their given name and matched by the whole one (``VaultNewPerson``). The Vault knows
+    /// them at once; the window's list follows. Nil, the notice saying why, when People cannot
+    /// be changed.
+    private func addPerson(named name: String) -> Person? {
+        switch VaultNewPerson.plan(for: name, among: people) {
+        case nil:
+            return nil
+        case .existing(let id):
+            return people.first { $0.id == id }
+        case .add(let shown, let fullNames):
+            guard let person = onAddPerson(shown, fullNames) else {
+                model.notice = Self.peopleUnavailable
+                return nil
+            }
+            model.people = model.people + [person]
+            return person
+        }
     }
+
+    /// Why nobody was added: People is kept with what SyncCloud learned of the folders, and
+    /// there is none yet. Ask Claude says the same.
+    static let peopleUnavailable = "People can’t be changed until the folder survey has run."
 
     /// Add to Vault, once the question about People is answered.
     private func finishConfirming() {
@@ -3352,9 +3726,15 @@ struct VaultCard: View {
     }
 
 
+    /// The editor's New Person… row: no assignment's tag (``VaultAssignment/tag(_:)``).
+    static let newPersonTag = "new-person"
+
     private var draftBelongsTo: Binding<String> {
         Binding(get: { VaultAssignment.tag(draft.assignment) }, set: { tag in
-            if tag == "household" {
+            if tag == Self.newPersonTag {
+                // Not a choice itself: the draft stays as it is until the person is named.
+                startNamingPerson(for: .draft)
+            } else if tag == "household" {
                 draft.personID = nil
                 draft.isHousehold = true
             } else if tag.hasPrefix("person:") {
@@ -3382,6 +3762,8 @@ struct VaultCard: View {
             editor
         } else if let item = chosenContact {
             contactDetail(item)
+        } else if let fact = chosenFact {
+            factDetail(fact.section, fact.slot)
         } else if let row = model.selectedRow {
             detail(row)
         } else {
@@ -4142,6 +4524,8 @@ struct VaultCard: View {
                         if let holder = draftHolder {
                             Text("As the Document Says (\(holder))").tag(VaultAssignment.tag(nil))
                         }
+                        Divider()
+                        Text("New Person…").tag(Self.newPersonTag)
                     }
                 }
                 field("Kind") {
@@ -4603,10 +4987,13 @@ struct VaultCard: View {
             // A name nobody in People answers to: ask whether to add them first, so the number
             // has a person, a filter chip, and Organize knows them too.
             // By the name as corrected, so a misread name is never offered to People.
+            // A name two in People could go by is neither's to add again: it is saved with no
+            // one, and Belongs To says Choose Who.
             if draft.personID == nil, !draft.isHousehold, let holder = draftHolder {
-                if let person = VaultModel.person(named: holder, among: people) {
-                    draft.personID = person
-                } else {
+                let named = PersonRegistry(people: people).named(by: holder)
+                if named.count == 1 {
+                    draft.personID = named.first
+                } else if named.isEmpty {
                     askingToAddPerson = holder
                     return
                 }
@@ -4744,6 +5131,11 @@ struct VaultCard: View {
     /// The arrows: the next row, or in Large Type the next line.
     private func arrow(_ step: Int) {
         if largeType != nil { return stepLargeType(by: step) }
+        // From a person's tile, into their IDs: the first under it, whichever arrow.
+        if let fact = chosenFact, let first = fact.section.rows.first {
+            model.selection = first.id
+            return
+        }
         // Among the IDs alone, the model walks as it always has.
         guard model.layout != .people, !model.contactItems.isEmpty else { return model.moveSelection(by: step) }
         let here: VaultWalkStop? = contactChosen.map { .contact($0) } ?? model.selection.map { .id($0) }
@@ -4766,6 +5158,33 @@ struct VaultCard: View {
         guard !stops.isEmpty else { return nil }
         guard let here, let index = stops.firstIndex(of: here) else { return stops.first }
         return stops[min(max(index + step, 0), stops.count - 1)]
+    }
+
+    /// Return on a chosen tile: copies what its Copy icon does. A date of birth asks for its
+    /// proof first, as its icon does.
+    private func copyChosenFact() -> Bool {
+        guard let fact = chosenFact else { return false }
+        let section = fact.section
+        switch fact.slot {
+        case .name:
+            let name = section.names.first?.name ?? section.title
+            copyString(name, key: "name-\(section.title)-\(name)")
+        case .birth:
+            guard let birth = section.births.first else { return true }
+            let key = "born-\(section.title)-\(birth.date.timeIntervalSince1970)"
+            Task { if await model.copyBirth(birth.date, in: section) { flashCopied(key) } }
+        case .address, .phone, .email:
+            guard let item = tileContact(fact.slot, in: section) else { return true }
+            // The tick is the tile's own copy icon's.
+            let key: String
+            switch fact.slot {
+            case .address: key = "address-\(section.title)-\(item.address?.address.key ?? "")"
+            case .phone: key = "phone-\(section.title)-\(item.phone?.key ?? "")"
+            default: key = "email-\(section.title)-0"
+            }
+            copyString(item.value, key: key)
+        }
+        return true
     }
 
     /// Return on a chosen contact: copies it, as Return copies a chosen ID.
@@ -4965,6 +5384,9 @@ struct VaultCardSlice: ViewModifier {
                         .padding(.bottom, last ? 0 : -Self.reach)
                     }
                     .clipped()
+                    // Drawn clipped, but a click is not: the ground reaches past this piece, and
+                    // over the piece above it, whose rows and tiles it would take every click from.
+                    .allowsHitTesting(false)
             }
     }
 }

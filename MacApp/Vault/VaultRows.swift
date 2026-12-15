@@ -144,7 +144,8 @@ struct VaultRowMenu<Content: View>: View {
     var body: some View { content(row) }
 }
 
-/// A person's heading in People: their initial and name, how many IDs, Copy and Add ID.
+/// A person's heading in People: their initial and name, how many IDs, and Add ID; for someone
+/// who is not in People, Add to People.
 ///
 /// Skipped while these are as they were (``==``); its actions find the person by `owner` when
 /// they run, so a kept heading never acts on an older section.
@@ -153,13 +154,17 @@ struct VaultPersonHeader: View, Equatable {
     let title: String
     let subtitle: String
     let isAsking: Bool
+    /// For a card of someone who is not in People: the name its IDs print, to add them by.
+    var nameToAdd: String? = nil
     let add: (_ person: String) -> Void
+    var addToPeople: (_ name: String) -> Void = { _ in }
 
     /// Counts this heading's draws, for a test; nil in the app.
     @Environment(\.vaultDraws) private var draws
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
         a.owner == b.owner && a.title == b.title && a.subtitle == b.subtitle && a.isAsking == b.isAsking
+            && a.nameToAdd == b.nameToAdd
     }
 
     var body: some View {
@@ -187,6 +192,13 @@ struct VaultPersonHeader: View, Equatable {
                     Label("Add ID", systemImage: "plus")
                 }
                 .help("Add an ID for \(title)")
+            } else if let nameToAdd {
+                Button {
+                    addToPeople(nameToAdd)
+                } label: {
+                    Label("Add to People", systemImage: "person.badge.plus")
+                }
+                .help("Add \(nameToAdd) to People: these IDs become theirs, with a filter of their own")
             }
         }
         .controlSize(.small)

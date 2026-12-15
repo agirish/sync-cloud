@@ -50,6 +50,34 @@ public struct VaultContactCard: Equatable, Identifiable, Sendable {
     public var id: Kind { kind }
 }
 
+extension VaultPersonSection {
+    /// What a card's Home address, Phone or Email tile holds in People, as a Contact card's row:
+    /// the leading one, with the same id as that row has when the Contact cards list it, so its
+    /// details are one thing wherever it was chosen. The person's alone; an address others share
+    /// is the Contact card's row once ``VaultModel/asListed(_:)`` has it name them all. Nobody's
+    /// for a card of no one in People (Household, a name as read), which has nothing typed to edit.
+    public func contactItem(_ kind: VaultContactCard.Kind, tab: VaultStanding.Tab, contacts: VaultContacts) -> VaultContactCard.Item? {
+        let people = personID.map { [$0] } ?? []
+        let owner = personID ?? title
+        switch kind {
+        case .addresses:
+            let past = tab == .archive
+            guard let address = past ? pastAddresses.first : home else { return nil }
+            return .init(id: "address:\(past ? "past" : "home"):\(address.address.key)", kind: .addresses, people: people,
+                         value: address.address.oneLine, address: address, past: past,
+                         licenseDiffers: !past && licenseDiffers != nil)
+        case .phones:
+            guard let phone = phones.first else { return nil }
+            return .init(id: "phone:\(owner):\(phone.key)", kind: .phones, people: people, value: phone.shown,
+                         typed: phone.typedIndex.flatMap { contacts.phones.indices.contains($0) ? contacts.phones[$0] : nil },
+                         index: phone.typedIndex, phone: phone)
+        case .emails:
+            guard let email = emails.first else { return nil }
+            return .init(id: "email:\(owner):0", kind: .emails, people: people, value: email.value, typed: email, index: 0)
+        }
+    }
+}
+
 extension VaultGroups {
     /// The Contact group: its cards are the household's addresses, phones and emails, not kinds
     /// of ID, so no kind is ever moved into it.
@@ -172,4 +200,15 @@ extension VaultModel {
 
     /// The Contact cards' rows, all of them, in the order they are drawn.
     public var contactItems: [VaultContactCard.Item] { contactCards.flatMap(\.items) }
+
+    /// `item` as the Contact cards list it on this tab, with nothing searched or filtered out;
+    /// `item` itself when they do not. A People tile's address is one person's, and the Contact
+    /// card's row for it names everyone who lives there: opened from the tile, its details name
+    /// them all, and Edit… and Not Their Address… act for all of them, as they do from the card.
+    public func asListed(_ item: VaultContactCard.Item) -> VaultContactCard.Item {
+        guard item.kind == .addresses, !item.people.isEmpty else { return item }
+        let listed = Self.contactCards(rows: rows, people: people, contacts: contacts, tab: tab, query: "",
+                                       person: .everyone, geo: .all, kind: nil)
+        return listed.first { $0.kind == .addresses }?.items.first { $0.id == item.id } ?? item
+    }
 }

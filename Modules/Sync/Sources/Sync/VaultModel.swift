@@ -522,7 +522,10 @@ public final class VaultModel: ObservableObject {
     /// How many merges the last rows rebuild made, for a test that each is made once.
     private(set) var rowsMerges = 0
 
-    /// The person in the household a printed name answers to, when exactly one does.
+    /// The person in the household a printed name answers to, when exactly one does. By their
+    /// given name, its initial or a one-letter misreading of it, never a surname or a middle name
+    /// alone (``PersonRegistry/named(by:)``): a parent's card is not their child's for sharing
+    /// those.
     public nonisolated static func person(named holder: String?, among people: [Person]) -> String? {
         guard !people.isEmpty else { return nil }
         return person(named: holder, in: PersonRegistry(people: people))
@@ -532,14 +535,15 @@ public final class VaultModel: ObservableObject {
     /// making one tokenises every person's names (VT66).
     nonisolated static func person(named holder: String?, in registry: PersonRegistry?) -> String? {
         guard let holder, let registry else { return nil }
-        let named = registry.detect(in: holder)
+        let named = registry.named(by: holder)
         return named.count == 1 ? named.first : nil
     }
 
     /// The person whose folder a document is filed in: the deepest folder below the read folder
-    /// that names one of the household's people and no one else (`Health/Medical/Sigrid`, never
-    /// `Visitor Insurance/2021 - Lindqvist, Greta and Mattias`). Never a folder above the read
-    /// folder: the home folder is named for whoever's Mac it is.
+    /// that names one of the household's people and no one else, by a whole name or a name they
+    /// go by (``PersonRegistry/named(inFolder:)``): `Health/Medical/Sigrid`, never a family's or a
+    /// relative's `Visitor Insurance/2021 - Lindqvist, Greta and Mattias`. Never a folder above
+    /// the read folder: the home folder is named for whoever's Mac it is.
     public nonisolated static func person(inPath path: String, under readFolders: [String], among people: [Person]) -> String? {
         guard !people.isEmpty else { return nil }
         return person(inPath: path, under: readFolders, in: PersonRegistry(people: people))
@@ -550,7 +554,7 @@ public final class VaultModel: ObservableObject {
               let root = readFolders.filter({ path.hasPrefix($0 + "/") }).max(by: { $0.count < $1.count }) else { return nil }
         let below = String(path.dropFirst(root.count + 1))
         for folder in (below as NSString).deletingLastPathComponent.split(separator: "/").reversed() {
-            let named = registry.detect(in: String(folder))
+            let named = registry.named(inFolder: String(folder))
             if named.count == 1 { return named.first }
             if named.count > 1 { return nil }
         }
@@ -654,6 +658,15 @@ public final class VaultModel: ObservableObject {
         let built = rowSource.rows()
         rowsMerges = built.merges
         return built.rows
+    }
+
+    /// Whether an ID's choices can be changed now, asked before anything is done on the way to
+    /// one, as adding a person to People is on the way to making an ID theirs. False with the
+    /// notice saying why while the Vault is read-only, and false when no ID has `id` any more
+    /// (the Vault locked in the meantime).
+    public func canChoose(for id: UUID) -> Bool {
+        if refusedReadOnly() { return false }
+        return entries.contains { $0.id == id } || finds.contains { $0.id == id }
     }
 
     /// Belongs To: whose a number is, a person or the household; nil goes by what was read again.
