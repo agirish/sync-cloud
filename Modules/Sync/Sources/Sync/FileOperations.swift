@@ -914,6 +914,8 @@ extension FileSyncManager {
         } else if !nodes.isEmpty {
             // A replaced item the Trash refused is kept beside the item that replaced it, under a
             // name that says so (FR61-B16): said here too, or it is a full-size copy nobody knew of.
+            // `.warn`, not `.loggedAtSite`: each item's own WARN is written in `finalizeBackup`,
+            // far from here, so this banner's copy is the line that sits beside it.
             let keptBeside = transferred.compactMap { item -> (kept: URL, by: URL)? in
                 guard let kept = item.overwritten, Self.isKeptBeside(kept, destination: item.to) else { return nil }
                 return (kept, item.to)
@@ -922,7 +924,7 @@ extension FileSyncManager {
                 banner = .warning(keptBeside.count == 1
                     ? "The “\(first.by.lastPathComponent)” it replaced couldn’t go to the Trash, so it’s kept beside the new one as “\(first.kept.lastPathComponent)”, for you to keep or delete."
                     : "\(keptBeside.count) replaced items couldn’t go to the Trash, so each is kept beside the item that replaced it, named “… (replaced)”, for you to keep or delete.",
-                    log: .loggedAtSite)
+                    log: .warn)
             }
             // Every item was skipped for already being at its target (both panes on one provider
             // at the same path, say). Say so, or it looks like a dropped click. Only for this
