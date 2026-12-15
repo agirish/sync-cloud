@@ -547,9 +547,9 @@ public enum VaultStandings {
         let groups = Dictionary(grouping: read.indices) { index -> String in
             let (item, facts) = read[index]
             // Whose the user said it is wins over the name it was read with.
-            guard let person = person[index] else {
-                return "alone:" + (policy(item, facts) ?? VaultReading.normalized(item.value))
-            }
+            // A policy's terms are one policy, whoever each was read with.
+            if let policy = policy(item, facts) { return "policy:" + policy }
+            guard let person = person[index] else { return "alone:" + VaultReading.normalized(item.value) }
             // Each kind weighs by what its row says (``VaultKindSpec/weighing``); an account is
             // weighed against the same issuer's for the same person, filed under the same kinds of
             // folder: a dental plan's member ID never sends a vision plan's to Archive, though one
@@ -594,6 +594,9 @@ public enum VaultStandings {
                 } else if earlierTerm {
                     standing.reason = (ranOut ? facts.category.spec.endedWord
                         + VaultReading.monthYear(facts.validUntil) + " · an earlier term" : "An earlier term")
+                } else if Self.inForce(facts, now: now) {
+                    // Two policies of one insurer, both in force (a home's and an umbrella): two.
+                    standing.tab = .current
                 } else {
                     standing.reason = (ranOut ? facts.category.spec.endedWord
                         + VaultReading.monthYear(facts.validUntil) + " · replaced" : "Replaced by a newer one")
@@ -646,10 +649,14 @@ public enum VaultStandings {
             guard facts.category.spec.isAccount, item.pin == nil, out[item.id]?.tab == .current else { continue }
             if let ended = Self.ended(facts, now: now, readFolders: readFolders) {
                 out[item.id] = VaultStanding(tab: .archive, reason: ended)
-            } else if holder(index) == nil {
+            } else if holder(index) == nil, !Self.inForce(facts, now: now) {
+                // Weighed as the groups above are: one company's dental and vision plans, or
+                // home and auto policies, are two accounts (``plan(of:under:)``).
                 let issuer = facts.details.first { $0.label == "Issued by" }.map { VaultReading.normalized($0.drawn(shown: true)) }
                 if let issuer, !issuer.isEmpty {
-                    households["\(item.card ?? facts.category.rawValue)|\(facts.form ?? "")|\(issuer)", default: []].append(index)
+                    let plan = Self.plan(of: facts, under: readFolders)
+                    households["\(item.card ?? facts.category.rawValue)|\(facts.form ?? "")|\(issuer)|\(plan)", default: []]
+                        .append(index)
                 }
             }
         }
@@ -667,6 +674,12 @@ public enum VaultStandings {
             }
         }
         return out
+    }
+
+    /// Whether an account's term runs past `now`, as a policy's in force does: no other
+    /// account replaces it while it does.
+    static func inForce(_ facts: VaultReadFacts, now: Date) -> Bool {
+        facts.category.spec.isAccount && facts.validUntil.map { $0 > now } == true
     }
 
     /// Which plan an account's paper is filed as: the kind folders it is filed under ("health/
@@ -726,16 +739,25 @@ public enum VaultStandings {
     /// What a paper says ended the account `category` names, when it is that account's own:
     /// never a paper that only names the number (a mention), nor, for a car or a loan, an
     /// insurer's paper filed under Insurance, which prints the VIN or the mortgagee's loan
-    /// number when a policy, not the car or the loan, is canceled. A loan is not ended by a
-    /// termination (PMI, an escrow waiver, autopay) or a transfer, whose servicer as often keeps
-    /// the loan going: only a payoff, a closing or a sale ends one.
+    /// number when a policy, not the car or the loan, is canceled.
+    ///
+    /// A loan is ended only by a payoff, a closing, or a sale of what it bought (a Sold or Sale
+    /// folder): a termination or a cancellation (PMI, an escrow waiver, autopay), a transfer, or
+    /// a notice that the loan was sold to another servicer keeps it going. A car only by its sale
+    /// or a lease's end: its insurer's cancellation, filed beside it, cancels a policy, a payoff
+    /// a loan, and a title transferred as often brings it to the household.
     static func endsIt(_ source: VaultSource, of category: VaultCategory, under readFolders: [String] = []) -> String? {
         guard source.rank != VaultReading.Rank.mention, let word = endWord(source.path) else { return nil }
         if category == .vehicles || category == .loans, VaultReading.isInsurancePaper(source.path, under: readFolders) {
             return nil
         }
-        if category == .loans, word == "Ended" || word == "Transferred" { return nil }
-        return word
+        let soldFolder = word == "Sold" && !VaultReading.letterWords(
+            ((source.path as NSString).lastPathComponent as NSString).deletingPathExtension).contains("sold")
+        switch category {
+        case .loans: return word == "Paid off" || word == "Closed" || soldFolder ? word : nil
+        case .vehicles: return word == "Sold" || word == "Ended" ? word : nil
+        default: return word
+        }
     }
 
     /// An account's papers' dates, oldest first: one filed only in a year folder on that year's
@@ -789,7 +811,8 @@ public enum VaultStandings {
             (["closure", "closed"], "Closed"),
             (["termination", "terminated"], "Ended"),
         ]
-        if name.joined(separator: " ").contains("paid off") { return "Paid off" }
+        // "Paid off" as two words of their own: not "Prepaid Offer".
+        if zip(name, name.dropFirst()).contains(where: { $0 == "paid" && $1 == "off" }) { return "Paid off" }
         return ends.first { !$0.0.isDisjoint(with: name) }?.1
     }
 }
@@ -920,9 +943,10 @@ public enum VaultCopies {
            let kindReading = ordered.first(where: { $0.facts.category == kind }), let form = kindReading.facts.form {
             best.facts.category = kind
             best.facts.form = form
-            // A loan's number on an insurer's paper is the lender's: the insurer did not issue it
-            // (VD7). The lender its own page names beside a lienholder's label, when it does (GC7).
-            if kind == .loans, VaultReading.isInsurancePaper(best.sourcePath) {
+            // A loan's number is its lender's, as the paper that reads it as a loan names it: the
+            // lender beside a lienholder's label, or no one, wherever the paper is filed (GC7). On
+            // an insurer's paper, never the insurer: it did not issue it (VD7).
+            if kind == .loans, kindReading.sourcePath == best.sourcePath || VaultReading.isInsurancePaper(best.sourcePath) {
                 best.facts.details.removeAll { $0.label == "Issued by" }
                 if kindReading.sourcePath == best.sourcePath,
                    let lender = kindReading.facts.details.first(where: { $0.label == "Issued by" }) {

@@ -286,14 +286,19 @@ extension VaultReading {
     }
 
     /// Who a loan is printed for on another party's paper: "Lienholder", "Lien Holder", "Loss
-    /// Payee", "Mortgagee" or "Additional Interest", and what follows it.
+    /// Payee", "Mortgagee" or "Additional Interest", and what follows it. With what a form adds
+    /// to the label before the name: "Lienholder/Loss Payee", "Mortgagee 1", "Mortgagee Clause",
+    /// "Lienholder Name and Address".
+    private static let lienParties = #"(?:lien\s*holder|loss\s*payee|mortgagee|additional\s*interest)s?"#
     private static let lienLabel = try! NSRegularExpression(
-        pattern: #"(?<![A-Za-z])(?:lien\s*holder|loss\s*payee|mortgagee|additional\s*interest)s?(?![A-Za-z])(?:\s*name(?![A-Za-z]))?\s*[:#\-–—]?\s*"#,
+        pattern: #"(?<![A-Za-z])"# + lienParties + #"(?:\s*(?:/|&|and|or)\s*"# + lienParties + #")*(?![A-Za-z])"#
+            + #"(?:\s*#?\s*\d{1,2}(?!\d))?(?:\s+(?:name|clause|information|info|details|type)(?![A-Za-z]))*"#
+            + #"(?:\s*(?:and|&|/)\s*address(?![A-Za-z]))?\s*[:#\-–—]?\s*"#,
         options: [.caseInsensitive])
     /// The first words of what a heading or an empty field prints where a lienholder's name would
     /// be: "Lienholder Information", "Additional Interest Details", "Mortgagee: None", "N/A".
     private static let lienBlanks: Set<String> = ["information", "info", "details", "detail", "none", "n/a", "na",
-                                                  "not", "same", "see"]
+                                                  "not", "same", "see", "clause", "type", "name"]
     /// What a policy's papers add after a lienholder's name: "ISAOA/ATIMA", "Its Successors
     /// and/or Assigns".
     private static let lienTail = try! NSRegularExpression(
@@ -315,7 +320,9 @@ extension VaultReading {
             var name = ns.substring(from: m.range.upperBound)
             // The name runs to the next column, or to the next label on the line.
             if let gap = name.range(of: #"\s{2,}"#, options: .regularExpression) { name = String(name[..<gap.lowerBound]) }
-            if let next = name.range(of: #"(?i)(?<![A-Za-z])(?:loan|account|acct|policy|address|phone)(?![A-Za-z])"#,
+            // A lender's own name may hold "Loan" ("Brightwater Loan Services"): only "Loan
+            // Number", "Account #" and the like begin a label.
+            if let next = name.range(of: #"(?i)(?<![A-Za-z])(?:(?:loan|account|acct|policy)\s*(?:number|num|no\.?|#|:|id)|address|phone)(?![A-Za-z])"#,
                                      options: .regularExpression) {
                 name = String(name[..<next.lowerBound])
             }
@@ -323,8 +330,13 @@ extension VaultReading {
                                                      withTemplate: "")
             name = name.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ":#,;.-–—")))
             let letters = name.filter(\.isLetter).count
-            // A heading's word, or a form's blank, is no one's name: "Lienholder Information".
-            let blank = lienBlanks.contains(name.lowercased().split(separator: " ").first.map(String.init) ?? "")
+            // A heading's word, or a form's blank, is no one's name: "Lienholder Information",
+            // "N/A"; nor another party's label ("Additional Interest Type: Loss Payee").
+            let first = name.lowercased().split(separator: " ").first
+                .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ":#,;.-–—")) } ?? ""
+            let nsName = name as NSString
+            let blank = lienBlanks.contains(first)
+                || lienLabel.firstMatch(in: name, options: .anchored, range: NSRange(location: 0, length: nsName.length)) != nil
             let isName = !blank && letters >= 3 && name.first?.isLetter == true && name.filter(\.isNumber).count < letters
             return .some(isName ? name : nil)
         }
@@ -403,7 +415,10 @@ extension VaultReading {
         let registry = people.isEmpty ? nil : PersonRegistry(people: people)
         let household = householdWords(people)
         let folder = folderIssuer(path, under: roots, registry: registry)
-        if let folder, !kindFolders.contains(folder.lowercased()) { return issuers.canonical(folder) }
+        // A kind's folder names no issuer ("Insurance", "Medical Insurance"): the paper does.
+        if let folder, !kindFolders.contains(folder.lowercased()), !isInsuranceFolder(folder) {
+            return issuers.canonical(folder)
+        }
         if let page {
             let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
             if let named = issuersNamed(in: name, registry: registry, household: household)
@@ -420,7 +435,7 @@ extension VaultReading {
     /// area that is neither a year (or a year's folder, "2023 - Lindqvist"), a kind of paper, nor one
     /// of the household's people ("LVMUD" in `Home/Utilities/LVMUD/2024`, "Twin Willow" in
     /// `School/US/Twin Willow/Liv`, "Medical" in `Health/Medical/Sigrid/ID Cards`). With none,
-    /// the folder just below the area ("Insurance" in `Home/Insurance/Policy`); nil when the paper
+    /// the first folder below the area that is not a year ("Insurance" in `Home/Insurance/Policy`); nil when the paper
     /// sits in the area itself.
     private static func folderIssuer(_ path: String, under roots: [String], registry: PersonRegistry?) -> String? {
         let place = VaultReadPlan.place(of: path, under: roots)
@@ -432,7 +447,8 @@ extension VaultReading {
                 && folder.range(of: VaultReadPlan.yearFolderPattern, options: .regularExpression) == nil
         }
         // A folder named for its issuer and its papers' dates: "GEICO Documents - Jan 2024-Jul 2024".
-        return named.last.map(folderName) ?? notAPerson.first
+        return named.last.map(folderName)
+            ?? notAPerson.first { $0.range(of: VaultReadPlan.yearFolderPattern, options: .regularExpression) == nil }
     }
 
     /// A folder named for its issuer, without what it adds about its papers: "GEICO" for "GEICO

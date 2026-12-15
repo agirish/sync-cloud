@@ -213,6 +213,9 @@ import Testing
         var named = VaultRecord(Self.fullFind())
         named.holderName = "Pat"
         #expect(throws: VaultRecordError.notAWaitingRecord) { try VaultFind(record: named) }
+        var settled = VaultRecord(Self.fullFind())
+        settled.readCategory = .insurance
+        #expect(throws: VaultRecordError.notAWaitingRecord) { try VaultFind(record: settled) }
     }
 
     // MARK: On disk

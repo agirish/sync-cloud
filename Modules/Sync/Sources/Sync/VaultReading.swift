@@ -117,7 +117,7 @@ public enum VaultReading {
 
     /// Raised whenever a rule changes what is read, so the next Read Documents reads every file
     /// again rather than trusting what an older build made of it.
-    public static let version = 38
+    public static let version = 39
 
     /// Every number on a document, once each, and the numbers it only names.
     /// `roots` are the read folders and `people` the household's, for account numbers: which area
@@ -608,6 +608,10 @@ public enum VaultReading {
         pattern: #"(?<![A-Za-z])([A-Za-z]{3,9})\.?[\s_-]*((?:19|20)[0-9]{2})(?![0-9])"#)
     private static let monthDayYearInName = try! NSRegularExpression(
         pattern: #"(?<![A-Za-z])([A-Za-z]{3,9})\.?[\s_-]+([0-9]{1,2}),?[\s_-]+((?:19|20)[0-9]{2})(?![0-9])"#)
+    /// A range's first month and day, just before its last's full date: "Jun 15-" in "Jun 15-Dec
+    /// 15 2026".
+    private static let rangeStartInName = try! NSRegularExpression(
+        pattern: #"(?<![A-Za-z])([A-Za-z]{3,9})\.?[\s_]+([0-9]{1,2})\s*[-–—]\s*$"#)
     private static let yearInName = try! NSRegularExpression(pattern: #"(?<![0-9])((?:19|20)[0-9]{2})(?![0-9])"#)
     /// The furthest a year alone in a file's name may be past this one and still be its date.
     private static let yearsAheadInName = 15
@@ -637,6 +641,16 @@ public enum VaultReading {
                 if let month = monthNumber(ns.substring(with: m.range(at: 1))), let day = Int(ns.substring(with: m.range(at: 2))),
                    let year = Int(ns.substring(with: m.range(at: 3))),
                    let date = calendarDate(year: year, month: month, day: day) {
+                    // A term's paper is dated by its start, as "Jul 2026-Jan 2027" is: "Jun 15-Dec
+                    // 15 2026" by Jun 15, the year before when it runs over a new year.
+                    let before = ns.substring(to: m.range.location)
+                    let bns = before as NSString
+                    if let r = rangeStartInName.firstMatch(in: before, range: NSRange(location: 0, length: bns.length)),
+                       let startMonth = monthNumber(bns.substring(with: r.range(at: 1))),
+                       let startDay = Int(bns.substring(with: r.range(at: 2))) {
+                        let startYear = (startMonth, startDay) > (month, day) ? year - 1 : year
+                        if let start = calendarDate(year: startYear, month: startMonth, day: startDay) { return (start, true, true) }
+                    }
                     return (date, true, true)
                 }
             }

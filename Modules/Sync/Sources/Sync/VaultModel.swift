@@ -1403,9 +1403,16 @@ public final class VaultModel: ObservableObject {
         if refusedReadOnly() || documentMode && contents != .loaded { return }
         let kept = Set(new.custom.filter { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.map(\.id))
         let gone = kinds.custom.filter { !kept.contains($0.id) }.map { VaultCardID.custom($0.id) }
+        let before = kinds
         kinds = VaultKinds(custom: new.custom.compactMap { kind in
             var kind = kind
             kind.name = kind.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            // An app kind's name is that kind (``addKind(named:group:)``): a kind renamed so keeps
+            // the name it had, or the next open would fold its numbers into the app's (GC3).
+            if VaultKinds.appKind(named: kind.name) != nil {
+                guard let old = before.kind(kind.id) else { return nil }
+                kind.name = old.name
+            }
             return kind.name.isEmpty ? nil : kind
         })
         if documentMode {

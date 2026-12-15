@@ -101,8 +101,11 @@ extension VaultReading {
                 }
                 return out
             }
-            // A number the page calls a receipt number is a notice's, scanned with the card.
-            let cards = all(printedCardNumber, on: lines.filter { !PrintedPage.squeeze($0).contains("receipt") }) { m, ns in
+            // A number the page calls a receipt number is a notice's, scanned with the card: on
+            // its label's line, or on the line under it ("Receipt Number" over "IOE0912345670").
+            let receipt = lines.map { PrintedPage.squeeze($0).contains("receipt") }
+            let kept = lines.indices.filter { !receipt[$0] && !($0 > 0 && receipt[$0 - 1]) }.map { lines[$0] }
+            let cards = all(printedCardNumber, on: kept) { m, ns in
                 ns.substring(with: m.range)
             }
             guard !cards.isEmpty else { return [] }
@@ -149,6 +152,7 @@ extension VaultReading {
     static func permitZones(in lines: [String]) -> [PermitZone] {
         let cleaned = lines.map(MachineZone.clean)
         var out: [PermitZone] = []
+        var taken: Set<Int> = []
         for (index, first) in cleaned.enumerated() where first.hasPrefix("IAUSA") {
             // Vision drops the fillers ending the line, or reads one too many.
             let line1 = String(first.reversed().drop { $0 == "<" }.reversed())
@@ -158,7 +162,9 @@ extension VaultReading {
             let alien = ns.substring(with: one.range(at: 1))
             guard MachineZone.checkDigit(alien) == Int(ns.substring(with: one.range(at: 2))) else { continue }
             let card = ns.substring(with: one.range(at: 3))
-            for second in cleaned[(index + 1)...].prefix(2) {
+            // Two backs side by side read row by row (A1, B1, A2, B2): a line 2 one card's zone
+            // took is not the next card's, whose overall check passes on it one time in ten.
+            for (at, second) in zip((index + 1)..., cleaned[(index + 1)...].prefix(2)) where !taken.contains(at) {
                 let sn = second as NSString
                 guard let two = permitDatesLine.firstMatch(in: second, range: NSRange(location: 0, length: sn.length)) else { continue }
                 let born = sn.substring(with: two.range(at: 1)), expiry = sn.substring(with: two.range(at: 4))
@@ -173,6 +179,7 @@ extension VaultReading {
                 if !out.contains(where: { $0.card == card }) {
                     out.append(PermitZone(card: card, alien: alien, born: bornDate, expires: expires))
                 }
+                taken.insert(at)
                 break
             }
         }
@@ -290,7 +297,7 @@ extension VaultReading {
     /// "Dear ANNA ERIKSSON,", "Hello Anna Eriksson:", "Dear Ms. Anna Eriksson,": the name a letter
     /// greets, on a line of its own.
     private static let greeting = try! NSRegularExpression(
-        pattern: #"^\s*(?:dear|hello|hi)\s+(?:(?:mr|mrs|ms|miss|mx|dr)\.?\s+)?([A-Za-z][A-Za-z .'-]*[A-Za-z])\s*[,:]"#,
+        pattern: #"^\s*(?:dear|hello|hi)\s+(?:(?:mr|mrs|ms|miss|mx|dr)\.?\s+)?(\p{L}[\p{L} .'’-]*\p{L})\s*[,:]"#,
         options: [.caseInsensitive])
 
     /// Whose a Known Traveler Number is (GC5), as its letter prints it: the name it greets, when

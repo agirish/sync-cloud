@@ -90,8 +90,8 @@ public struct VaultKinds: Equatable, Sendable {
 
     /// The household's kinds named as an app kind is (``appKind(named:)``: its title or its
     /// singular, case and spaces aside), each with that kind. A kind can no longer be made or
-    /// renamed so (``VaultModel/addKind(named:group:)``), so each was made before the app had its
-    /// own: Insurance and Vehicles came in VD4, Work Permits and Known Traveler Numbers in VD8.
+    /// renamed so (``VaultModel/addKind(named:group:)``, ``VaultModel/setKinds(_:)``), so each was
+    /// made before the app had its own: Insurance and Vehicles came in VD4, Work Permits and Known Traveler Numbers in VD8.
     /// They are folded into the app's (GC3).
     public var namedAsAppKinds: [(kind: VaultCustomKind, into: VaultCategory)] {
         custom.compactMap { kind in Self.appKind(named: kind.name).map { (kind, $0) } }
