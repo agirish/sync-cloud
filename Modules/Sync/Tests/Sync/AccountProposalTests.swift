@@ -108,10 +108,10 @@ import Foundation
     }
 
     @Test func theNewAccountCopiesTheModelsLayoutInside() throws {
-        let acct = "Bank Accounts/Wells Fargo/Checking 4410"
-        let wells = dir("Bank Accounts/Wells Fargo", [dir(acct, [dir(acct + "/Statements", [dir(acct + "/Statements/2025",
+        let acct = "Bank Accounts/Ridgeway Bank/Checking 0731"
+        let ridgeway = dir("Bank Accounts/Ridgeway Bank", [dir(acct, [dir(acct + "/Statements", [dir(acct + "/Statements/2025",
             (1...6).map { file(acct + String(format: "/Statements/2025/eStmt_2025-%02d-28.pdf", $0)) })])])])
-        let t = [dir("Bank Accounts", [wells, dir("Bank Accounts/Hollis", [])])]
+        let t = [dir("Bank Accounts", [ridgeway, dir("Bank Accounts/Hollis", [])])]
         let p = try #require(AccountProposal.propose(institution: "hollis", type: "Checking", ending: "0896",
                                                      index: AccountIndex.build(tree: t), tree: t,
                                                      period: .init(year: 2026, month: 3)))

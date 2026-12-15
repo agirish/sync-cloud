@@ -309,7 +309,7 @@ import Foundation
 
     @Test func anAccountNamedWithoutDigitsIsLearnedFromItsStatements() throws {
         let marlo = "Finance/US/Credit Accounts/Marlo/Statements"
-        let pilot = "Vehicles/Subaru/Pilot/Statements"
+        let tamarack = "Vehicles/Subaru/Tamarack/Statements"
         let boaFolder = "Finance/US/Bank Accounts/Bank of Westmark"
         let t = [
             dir("Finance", [dir("Finance/US", [
@@ -318,19 +318,19 @@ import Foundation
                 dir("Finance/US/Credit Accounts", [dir("Finance/US/Credit Accounts/Marlo", [dir(marlo, [dir(marlo + "/2025",
                     monthly(marlo + "/2025") { "\(Self.months[$0 - 1]) 2025.pdf" })])])]),
             ])]),
-            dir("Vehicles", [dir("Vehicles/Subaru", [dir("Vehicles/Subaru/Pilot", [dir(pilot,
-                monthly(pilot) { String(format: "Statement 2025-%02d.pdf", $0) })])])]),
+            dir("Vehicles", [dir("Vehicles/Subaru", [dir("Vehicles/Subaru/Tamarack", [dir(tamarack,
+                monthly(tamarack) { String(format: "Statement 2025-%02d.pdf", $0) })])])]),
         ]
         let named = AccountIndex.build(tree: t)
         let samples = named.unnamedSamples(tree: t)
-        #expect(samples.contains { $0.file.hasPrefix(marlo) } && samples.contains { $0.file.hasPrefix(pilot) },
+        #expect(samples.contains { $0.file.hasPrefix(marlo) } && samples.contains { $0.file.hasPrefix(tamarack) },
                 "statements are sampled where they sit: \(samples.map(\.file))")
-        let marloPage = DocumentFacts(page: "Marlo Costco Card\nBilling Period: 01/04/26-02/03/26\nAccount number ending in: 9601")
+        let marloPage = DocumentFacts(page: "Marlo Pinecrest Card\nBilling Period: 01/04/26-02/03/26\nAccount number ending in: 9601")
         // A loan statement printing the checking account it is paid from, on every statement.
         let loanPage = DocumentFacts(page: "Subaru Financial Services\nStatement Date 03/10/2026\nPaid from account ending in 6701\nAccount Number 4404405")
         let read = samples.compactMap { s -> (sample: AccountIndex.Sample, facts: DocumentFacts)? in
             if s.file.hasPrefix(marlo) { return (s, marloPage) }
-            if s.file.hasPrefix(pilot) { return (s, loanPage) }
+            if s.file.hasPrefix(tamarack) { return (s, loanPage) }
             return nil
         }
         let index = named.adding(read: read)

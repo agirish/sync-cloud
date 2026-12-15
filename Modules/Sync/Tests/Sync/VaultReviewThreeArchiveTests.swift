@@ -37,8 +37,8 @@ import Testing
     //    its payoff: endsIt lets a vehicle end only by "Sold" or "Ended".
     @Test func aCarLoanOnVehiclesEndsWithItsPayoff() {
         let now = day(2026, 6, 1)
-        let loan = item(.vehicles, "7700123456", ["/D/Vehicles/Ridge/Statement - Jan 2026.pdf",
-                                                  "/D/Vehicles/Ridge/Payoff Letter - Mar 2026.pdf"], form: "Loan number")
+        let loan = item(.vehicles, "7700123456", ["/D/Vehicles/Tamarack/Statement - Jan 2026.pdf",
+                                                  "/D/Vehicles/Tamarack/Payoff Letter - Mar 2026.pdf"], form: "Loan number")
         let out = VaultStandings.compute([loan], now: now)
         #expect(out[loan.id]?.tab == .archive, "\(String(describing: out[loan.id]?.reason))")
     }
@@ -46,8 +46,8 @@ import Testing
     // 3. "a car only with its sale or a lease's end": any termination in a car's folder ends its VIN.
     @Test func aWarrantyTerminationDoesNotEndACar() {
         let now = day(2026, 6, 1)
-        let car = item(.vehicles, "1HGCM82633A004352", ["/D/Vehicles/Ridge/Registration - Jan 2026.pdf",
-                                                        "/D/Vehicles/Ridge/Extended Warranty Termination - Mar 2026.pdf"],
+        let car = item(.vehicles, "1HGCM82633A004352", ["/D/Vehicles/Tamarack/Registration - Jan 2026.pdf",
+                                                        "/D/Vehicles/Tamarack/Extended Warranty Termination - Mar 2026.pdf"],
                        form: "VIN")
         let out = VaultStandings.compute([car], now: now)
         #expect(out[car.id]?.tab == .current, "\(String(describing: out[car.id]?.reason))")
@@ -56,8 +56,8 @@ import Testing
     // 3b. A car's loan on Vehicles is ended by an autopay termination, which keeps a loan going.
     @Test func anAutopayTerminationDoesNotEndACarLoan() {
         let now = day(2026, 6, 1)
-        let loan = item(.vehicles, "7700123457", ["/D/Vehicles/Ridge/Statement - Jan 2026.pdf",
-                                                  "/D/Vehicles/Ridge/Autopay Termination - Mar 2026.pdf"], form: "Loan number")
+        let loan = item(.vehicles, "7700123457", ["/D/Vehicles/Tamarack/Statement - Jan 2026.pdf",
+                                                  "/D/Vehicles/Tamarack/Autopay Termination - Mar 2026.pdf"], form: "Loan number")
         let out = VaultStandings.compute([loan], now: now)
         #expect(out[loan.id]?.tab == .current, "\(String(describing: out[loan.id]?.reason))")
     }

@@ -401,10 +401,10 @@ extension VaultReading {
     ]
 
     /// Who issued the account (VD1, TA): the household's folder for it, when that folder names an
-    /// issuer ("LVMUD" in `Home/Utilities/LVMUD/2024`, "NORVO" in `NORVO Documents - Jan 2024-Jul
+    /// issuer ("LVMUD" in `Home/Utilities/LVMUD/2024`, "NORVO" in `NORVO Documents - Mar 2024-Sep
     /// 2024`); under a folder of the account's kind ("Insurance", "Dental"), the issuer the file's
-    /// name leads with when the paper prints it too ("Marten" in "Marten Declarations - Feb 2024-Feb
-    /// 2025", "Ironleaf" in "Form 1098 - Ironleaf - 2024"); else the company a line at the top of the paper
+    /// name leads with when the paper prints it too ("Marten" in "Marten Declarations - Apr 2024-Apr
+    /// 2025\", "Ironleaf" in "Form 1098 - Ironleaf - 2024"); else the company a line at the top of the paper
     /// names ("Wrenfield Home Mortgage Corp."); else the kind's folder. A folder named for its issuer
     /// holds papers named for what they are ("Rate Class", "Auto Pay"), which the paper prints too,
     /// so its name goes first; a name the paper does not print is passed over ("Billing").
@@ -547,8 +547,8 @@ extension VaultReading {
         "your", "our", "name", "member", "payable", "pay", "remit", "make", "please", "mail", "send", "to", "dear",
     ]
 
-    /// The company a line near the top of the paper names: "Meridian Benefits" for "Discovery
-    /// Benefits, Inc.", "Maple-Glen Neighborhood Association" as printed; nil when none of
+    /// The company a line near the top of the paper names: "Meridian Benefits" for \"Meridian
+    /// Benefits, Inc.\", "Maple-Glen Neighborhood Association" as printed; nil when none of
     /// its first fifteen lines is one. Every word of it is capitalized, bar a few small ones; of
     /// several sentences, the last speaks ("Member FDIC. Equal Housing Lender. Ridgeway Bank").
     /// A line printed in capitals is set in title case, its names with "&" kept ("PB&L").

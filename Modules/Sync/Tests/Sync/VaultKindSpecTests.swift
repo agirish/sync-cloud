@@ -167,8 +167,8 @@ import Testing
                                                   "/D/Vehicles/Insurance/2025/Acme Cancellation - Dec 2025.pdf"], issuer: "Gamma")
         let reinstated = item(.insurance, "1004", ["/D/Vehicles/Insurance/2025/Acme Cancellation - Jun 2025.pdf",
                                                    "/D/Vehicles/Insurance/2025/Acme ID Card - Dec 2025.pdf"], issuer: "Delta")
-        let sold = item(.vehicles, "1005", ["/D/Vehicles/Kestrel/Ridge/Registration 2025.pdf", "/D/Vehicles/Kestrel/Ridge/Sold/Bill.pdf"],
-                        issuer: "Ridge")
+        let sold = item(.vehicles, "1005", ["/D/Vehicles/Kestrel/Tamarack/Registration 2025.pdf", "/D/Vehicles/Kestrel/Tamarack/Sold/Bill.pdf"],
+                        issuer: "Tamarack")
         let bought = item(.vehicles, "1006", ["/D/Vehicles/Voltara/Bill of Sale - Jan 2026.pdf"], issuer: "Voltara")
         let ended = item(.insurance, "1007", ["/D/Home/Insurance/2025/Hearth Policy - Jan 2025-Jan 2026.pdf"],
                          issuer: "Hearth", until: VaultReading.calendarDate(year: 2026, month: 1, day: 31))
@@ -251,8 +251,8 @@ import Testing
         #expect(out[canceled.id]?.tab == .archive && out[canceled.id]?.reason == "Canceled · 2026")
         #expect(out[first.id]?.tab == .current && out[second.id]?.tab == .current)
 
-        #expect(VaultStandings.endWord("/D/Vehicles/Kestrel/Ridge/Sale/Drivewell/Purchase Agreement.pdf") == "Sold")
-        #expect(VaultStandings.endWord("/D/Vehicles/Kestrel/Ridge/For Sale Ads/Listing.pdf") == nil)
+        #expect(VaultStandings.endWord("/D/Vehicles/Kestrel/Tamarack/Sale/Drivewell/Purchase Agreement.pdf") == "Sold")
+        #expect(VaultStandings.endWord("/D/Vehicles/Kestrel/Tamarack/For Sale Ads/Listing.pdf") == nil)
         #expect(VaultStandings.endWord("/D/Health/FSA/2019/1. Jan 2019 (Closed Account).pdf") == "Closed")
         #expect(VaultStandings.endWord("/D/Home/Lease/Lease Termination - Jun 2020.pdf") == "Ended")
         #expect(VaultStandings.endWord("/D/Home/Mortgage/Loan Transferred to Ironleaf.pdf") == "Transferred")

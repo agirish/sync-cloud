@@ -17,7 +17,7 @@ import Testing
         Two files look like **receipts**
         from this month:
 
-        - Receipt Costco 2025.pdf, `2 MB`
+        - Receipt Pinecrest 2025.pdf, `2 MB`
         - Also:
           1. one
           2. two
@@ -60,7 +60,7 @@ import Testing
         let blocks = AskClaudeMarkdown.blocks(Self.answer)
         #expect(blocks.map(Self.describe) == [
             "text Two files look like receipts\nfrom this month:",
-            ">• text Receipt Costco 2025.pdf, 2 MB",
+            ">• text Receipt Pinecrest 2025.pdf, 2 MB",
             ">• text Also:",
             ">>1. text one",
             ">>2. text two",
@@ -225,7 +225,7 @@ import Testing
 
     /// A wide table in the panel's width wraps its cells rather than running out of the bubble.
     @Test func aWideTableStaysInsideTheBubble() throws {
-        let text = "| File | Where it is now | Where it goes |\n|---|---|---|\n| Receipt Costco 2025.pdf | Downloads | Documents/Taxes/2025/Receipts |"
+        let text = "| File | Where it is now | Where it goes |\n|---|---|---|\n| Receipt Pinecrest 2025.pdf | Downloads | Documents/Taxes/2025/Receipts |"
         let rep = try Self.answer(text, width: 300)
         #expect(rep.size.width == 300)
         // No text in the last 2 points: the cells wrapped inside. (Dark ink only: the card's own

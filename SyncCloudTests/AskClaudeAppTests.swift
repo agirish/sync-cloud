@@ -67,7 +67,7 @@ private func makeChat(_ transport: @autoclosure @escaping () -> any AskClaudeTra
     private static let tree: [FileNode] = [
         folder("Documents", [
             folder("Documents/Taxes", [
-                file("Documents/Taxes/Receipt Costco 2025.pdf"),
+                file("Documents/Taxes/Receipt Pinecrest 2025.pdf"),
                 file("Documents/Taxes/Receipt REI 2025.pdf"),
                 file("Documents/Taxes/Home Depot.jpg", size: 6_400_000, kind: "JPEG image"),
             ]),
@@ -350,7 +350,7 @@ private func makeChat(_ transport: @autoclosure @escaping () -> any AskClaudeTra
         var handles = AskClaudeHandles()
         let listed = await tools().run(call("list_folder", ["folder": .string("Documents/Taxes")]), handles: &handles)
         #expect(!listed.isError)
-        #expect(listed.result.contains("r1|Receipt Costco 2025.pdf|PDF document|1 KB|"))
+        #expect(listed.result.contains("r1|Receipt Pinecrest 2025.pdf|PDF document|1 KB|"))
         #expect(!listed.result.contains(Self.root))
         // A folder the pane hasn't opened is read from disk instead of refused.
         let archived = [Self.file("Documents/Archive/2019 Return.pdf")]
@@ -501,11 +501,11 @@ private func makeChat(_ transport: @autoclosure @escaping () -> any AskClaudeTra
         let recorder = Recorder()
         let runner = tools(recorder: recorder)
         var handles = AskClaudeHandles()
-        let costco = handles.handle(for: Self.root + "/Documents/Taxes/Receipt Costco 2025.pdf")
+        let pinecrest = handles.handle(for: Self.root + "/Documents/Taxes/Receipt Pinecrest 2025.pdf")
         let elsewhere = handles.handle(for: Self.root + "/Documents/Archive")
-        let ok = await runner.run(call("select", ["handles": .array([.string(costco)])]), handles: &handles)
+        let ok = await runner.run(call("select", ["handles": .array([.string(pinecrest)])]), handles: &handles)
         #expect(!ok.isError)
-        #expect(recorder.selected == [[Self.root + "/Documents/Taxes/Receipt Costco 2025.pdf"]])
+        #expect(recorder.selected == [[Self.root + "/Documents/Taxes/Receipt Pinecrest 2025.pdf"]])
         let refused = await runner.run(call("select", ["handles": .array([.string(elsewhere), .string("r99")])]), handles: &handles)
         #expect(refused.isError)
         #expect(recorder.selected.count == 1)
@@ -1087,21 +1087,21 @@ private func makeChat(_ transport: @autoclosure @escaping () -> any AskClaudeTra
         // Nothing minted: a handle could be guessed and asked about before they share.
         #expect(handles.count == 0 && elsewhere.found?.files?.allSatisfy { $0.row.hasPrefix("|") } == true)
         #expect(elsewhere.result.hasPrefix("The folders the pane has opened hold 2 matches for “receipt 2025” under Documents, on their Mac."))
-        #expect(elsewhere.result.contains("Their names weren’t sent to you") && !elsewhere.result.contains("Costco"))
+        #expect(elsewhere.result.contains("Their names weren’t sent to you") && !elsewhere.result.contains("Pinecrest"))
         let found = try #require(elsewhere.found)
         #expect(found.source == .names && found.fromIndex == false && found.count == 2 && found.files?.count == 2)
         #expect(found.folderPath == Self.root + "/Documents")
-        #expect(found.rows.contains("Receipt Costco 2025.pdf|PDF document|1 KB|") && found.rows.contains("|Documents/Taxes"))
+        #expect(found.rows.contains("Receipt Pinecrest 2025.pdf|PDF document|1 KB|") && found.rows.contains("|Documents/Taxes"))
         #expect(AskClaudeHeldAnswer.foundTitle(found) == "SyncCloud found 2 files named “receipt 2025” in Documents, among the folders it has opened:")
         #expect(elsewhere.step == "Found 2 for “receipt 2025”")
         // On screen, or below it: the rows go.
         let here = await held.run(call("find_by_name", ["words": .string("receipt 2025")]), handles: &handles)
-        #expect(here.found == nil && here.result.contains("Receipt Costco 2025.pdf"))
+        #expect(here.found == nil && here.result.contains("Receipt Pinecrest 2025.pdf"))
         let mine = await held.run(call("list_folder", ["folder": .string("Documents/Taxes")]), handles: &handles)
-        #expect(mine.found == nil && mine.result.contains("|Receipt Costco 2025.pdf|"))
+        #expect(mine.found == nil && mine.result.contains("|Receipt Pinecrest 2025.pdf|"))
         let below = await tools(folder: "Documents", lookupsGo: false)
             .run(call("list_folder", ["folder": .string("Documents/Taxes")]), handles: &handles)
-        #expect(below.found == nil && below.result.contains("|Receipt Costco 2025.pdf|"))
+        #expect(below.found == nil && below.result.contains("|Receipt Pinecrest 2025.pdf|"))
         // A listing elsewhere: how many, and the card.
         let archived = [Self.file("Documents/Archive/2019 Return.pdf")]
         let archive = await tools(disk: [Self.root + "/Documents/Archive": archived], lookupsGo: false)
@@ -1114,11 +1114,11 @@ private func makeChat(_ transport: @autoclosure @escaping () -> any AskClaudeTra
         #expect(listing.header?.hasSuffix("rows: handle|name|kind|size|modified|tags|folder") == true)
         // Shared without asking, or the chat's tick: the rows go.
         let shared = await tools(lookupsGo: false, shared: [Self.root + "/Documents"]).run(search, handles: &handles)
-        #expect(shared.found == nil && shared.result.contains("Receipt Costco 2025.pdf"))
+        #expect(shared.found == nil && shared.result.contains("Receipt Pinecrest 2025.pdf"))
         let ticked = await tools(lookupsGo: true).run(search, handles: &handles)
-        #expect(ticked.found == nil && ticked.result.contains("Receipt Costco 2025.pdf"))
+        #expect(ticked.found == nil && ticked.result.contains("Receipt Pinecrest 2025.pdf"))
         // Spotlight's answer is credited to it.
-        let hit = Self.root + "/Documents/Taxes/Receipt Costco 2025.pdf"
+        let hit = Self.root + "/Documents/Taxes/Receipt Pinecrest 2025.pdf"
         let indexed = await tools(spotlight: [hit], lookupsGo: false).run(search, handles: &handles)
         #expect(indexed.result.hasPrefix("Spotlight found 1 match for “receipt 2025” under Documents, on their Mac."))
         #expect(indexed.found.map(AskClaudeHeldAnswer.foundTitle) == "Spotlight found 1 file named “receipt 2025” in Documents, on this Mac:")

@@ -224,9 +224,9 @@ import Sync
         let text = DuplicateComparePrompt.informativeText(
             kind: .identical,
             copyName: "Lease Agreement.pdf",
-            copyLocation: "iCloud › Documents › Vehicles › Subaru › Accord › Car Papers › Pilot",
+            copyLocation: "iCloud › Documents › Vehicles › Subaru › Glide › Car Papers › Tamarack",
             keeperName: "Car Lease.pdf",
-            keeperLocation: "iCloud › Documents › Vehicles › Subaru › Pilot › Papers",
+            keeperLocation: "iCloud › Documents › Vehicles › Subaru › Tamarack › Papers",
             reclaimText: "11.8 MB")
         let trashing = try? #require(text.range(of: "Trashing “Lease Agreement.pdf”"))
         let keeping = try? #require(text.range(of: "Keeping “Car Lease.pdf”"))
@@ -234,7 +234,7 @@ import Sync
         if let t = trashing, let k = keeping {
             #expect(t.lowerBound < k.lowerBound, "the survivor was named before the victim")
         }
-        #expect(text.contains("Accord › Car Papers › Pilot"),
+        #expect(text.contains("Glide › Car Papers › Tamarack"),
                 "the folder losing the file is not named: \(text)")
         #expect(text.contains("11.8 MB"))
     }

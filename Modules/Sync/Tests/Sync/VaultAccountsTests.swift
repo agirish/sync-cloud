@@ -68,7 +68,7 @@ import Testing
     @Test func recordsHomeworkAndBylawsAreNeverOpened() {
         let paths = ["Health/Medical/Anna/Test Results/2024/CBC.pdf", "Health/Medical/Anna/Visits/note.pdf",
                      "Home/HOA/CC&Rs/Master/bylaws.pdf", "School/US/Liv/Homework/math.pdf",
-                     "Vehicles/Subaru/Accord/Brochures/2019.pdf"]
+                     "Vehicles/Subaru/Glide/Brochures/2019.pdf"]
         #expect(Self.plan(paths).isEmpty)
     }
 
@@ -289,19 +289,19 @@ import Testing
     }
 
     @Test func aVINCountsOnlyWhenItsCheckDigitAgrees() throws {
-        // The check-digit example every VIN decoder uses: a 2003 Subaru Accord.
+        // The check-digit example every VIN decoder uses: a 2003 sedan.
         #expect(VaultReading.isVIN("1HGCM82633A004352"))
         #expect(!VaultReading.isVIN("1HGCM82633A004353"), "one character misread")
         #expect(!VaultReading.isVIN("1HGCM8263OA004352"), "an O is never in a VIN")
         let page = ["Registration Card", "Vehicle Identification Number: 1HGCM82633A004352"]
-        let vin = try #require(Self.read(page, at: "Vehicles/Subaru/Accord/Registration/2025.pdf").first)
+        let vin = try #require(Self.read(page, at: "Vehicles/Subaru/Glide/Registration/2025.pdf").first)
         #expect(vin.facts.form == "VIN")
-        #expect(vin.title == "Accord · VIN")
+        #expect(vin.title == "Glide · VIN")
         let misread = ["Vehicle Identification Number: 1HGCM82633A004353"]
-        #expect(Self.read(misread, at: "Vehicles/Subaru/Accord/Registration/2025.pdf").isEmpty)
+        #expect(Self.read(misread, at: "Vehicles/Subaru/Glide/Registration/2025.pdf").isEmpty)
         // A registration's row runs on into the model year: the VIN is still read.
         let row = ["VIN 1HGCM82633A004352 2003 SUBARU"]
-        #expect(Self.read(row, at: "Vehicles/Subaru/Accord/Registration/2025.pdf").first?.value == "1HGCM82633A004352")
+        #expect(Self.read(row, at: "Vehicles/Subaru/Glide/Registration/2025.pdf").first?.value == "1HGCM82633A004352")
     }
 
     @Test func whoIssuedItIsTheFolderNotAPaperOrAYear() {
@@ -627,11 +627,11 @@ import Testing
                           at: "Vehicles/Insurance/2025/Declarations.pdf").first?.value == "12 3456-78-90")
         // A VIN is checked by its own check digit, so a space anywhere in it costs nothing.
         for printed in ["1HGCM82633 A004352", "1HGCM 82633A 004352", "1HG CM82633A004352", "1HGCM-82633A-004352"] {
-            #expect(Self.read(["VIN: " + printed], at: "Vehicles/Subaru/Accord/Registration/2025.pdf").first?.value
+            #expect(Self.read(["VIN: " + printed], at: "Vehicles/Subaru/Glide/Registration/2025.pdf").first?.value
                     == "1HGCM82633A004352", "\(printed.count)")
         }
         #expect(Self.read(["Vehicle Identification Number", "1HGCM82633 A004352"],
-                          at: "Vehicles/Subaru/Accord/Registration/2025.pdf").first?.value == "1HGCM82633A004352")
+                          at: "Vehicles/Subaru/Glide/Registration/2025.pdf").first?.value == "1HGCM82633A004352")
     }
 
     @Test func aNumberIsSevenGroupsAtMost() {

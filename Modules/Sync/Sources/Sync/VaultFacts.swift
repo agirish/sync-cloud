@@ -815,7 +815,7 @@ public enum VaultStandings {
 
     /// What a paper's name or folder says ended its account: "Voltara Insurance Cancellation - Dec
     /// 2026.pdf", "Payoff Letter.pdf", a Sold or Sale folder, or one inside it
-    /// ("Ridge/Sale/Drivewell/Purchase Agreement.pdf"). Not a bill of sale or a transfer in a name,
+    /// ("Tamarack/Sale/Drivewell/Purchase Agreement.pdf"). Not a bill of sale or a transfer in a name,
     /// which as often begin one.
     static func endWord(_ path: String) -> String? {
         let name = VaultReading.letterWords(((path as NSString).lastPathComponent as NSString).deletingPathExtension)

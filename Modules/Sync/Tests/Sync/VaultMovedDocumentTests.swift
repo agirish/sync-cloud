@@ -37,9 +37,9 @@ import Testing
     }
 
     static let root = "/Users/anna/Documents"
-    static let tesla = root + "/Vehicles/Tesla"
-    static let old = tesla + "/2024/Invoice.pdf"
-    static let invoice = ["Tesla, Inc.", "Account Number: 7701 2345 6789", "Model Y"]
+    static let voltara = root + "/Vehicles/Voltara"
+    static let old = voltara + "/2024/Invoice.pdf"
+    static let invoice = ["Voltara, Inc.", "Account Number: 7701 2345 6789", "Model V"]
     static let bill = ["Q-Power", "Account Number: 4400 1122 3344"]
 
     static func row(_ model: VaultModel) -> VaultModel.Row? { model.rows.first { $0.value.hasPrefix("7701") } }
@@ -73,7 +73,7 @@ import Testing
     }
 
     @Test func aPaperFiledAwayInAnArchiveIsFollowed() async throws {
-        let new = Self.tesla + "/Archive/2024 Invoice.pdf"
+        let new = Self.voltara + "/Archive/2024 Invoice.pdf"
         let (rig, model, shelf) = try await saved(movedTo: new); defer { rig.cleanUp() }
         await model.readDocuments(with: shelf)
         #expect(!shelf.opens.contains(new), "Discover More does not open an account's Archive")
@@ -81,7 +81,7 @@ import Testing
     }
 
     @Test func aPaperMovedOutOfTheAccountAreasIsFollowed() async throws {
-        let new = Self.root + "/Purchases/Tesla/2024 Invoice.pdf"
+        let new = Self.root + "/Purchases/Voltara/2024 Invoice.pdf"
         let (rig, model, shelf) = try await saved(movedTo: new); defer { rig.cleanUp() }
         await model.readDocuments(with: shelf)
         try expectFollowed(model, to: new)
@@ -92,8 +92,8 @@ import Testing
     }
 
     @Test func aPaperRenamedBesideAnotherOfItsYearIsFollowed() async throws {
-        let new = Self.tesla + "/2024/Invoice Mar 2024.pdf"
-        let (rig, model, shelf) = try await saved(movedTo: new, after: [Self.tesla + "/2024/Invoice Dec 2024.pdf": ["Tesla, Inc.", "Thank you"]])
+        let new = Self.voltara + "/2024/Invoice Mar 2024.pdf"
+        let (rig, model, shelf) = try await saved(movedTo: new, after: [Self.voltara + "/2024/Invoice Dec 2024.pdf": ["Voltara, Inc.", "Thank you"]])
         defer { rig.cleanUp() }
         await model.readDocuments(with: shelf)
         #expect(!shelf.opens.contains(new), "one paper speaks for the account's year")
@@ -101,8 +101,8 @@ import Testing
     }
 
     @Test func twoCopiesOfTheSameBytesFollowTheOriginal() async throws {
-        let archived = Self.tesla + "/Archive/Invoice.pdf"
-        let filed = Self.tesla + "/Invoice 2024.pdf"
+        let archived = Self.voltara + "/Archive/Invoice.pdf"
+        let filed = Self.voltara + "/Invoice 2024.pdf"
         let (rig, model, shelf) = try await saved(movedTo: archived); defer { rig.cleanUp() }
         shelf.copy(archived, to: filed)
         await model.readDocuments(with: shelf)
@@ -110,7 +110,7 @@ import Testing
     }
 
     @Test func twoFilesOfTheSameSizeAndDateWhoseBytesDifferAreNotFollowed() async throws {
-        let new = Self.tesla + "/Archive/Invoice.pdf"
+        let new = Self.voltara + "/Archive/Invoice.pdf"
         let (rig, model, shelf) = try await saved(movedTo: new); defer { rig.cleanUp() }
         let stamp = try #require(shelf.stampOf(new))
         shelf.put(Self.root + "/Purchases/Receipt.pdf", ["A receipt"], stamp: stamp, bytes: "other")
@@ -120,7 +120,7 @@ import Testing
     }
 
     @Test func aPaperChangedAfterItsMoveIsNotFollowed() async throws {
-        let new = Self.tesla + "/Archive/Invoice.pdf"
+        let new = Self.voltara + "/Archive/Invoice.pdf"
         let (rig, model, shelf) = try await saved(movedTo: new); defer { rig.cleanUp() }
         shelf.put(new, Self.invoice + ["Paid"])
         await model.readDocuments(with: shelf)
@@ -150,14 +150,14 @@ import Testing
         let (rig, model, shelf) = try await saved(movedTo: away); defer { rig.cleanUp() }
         await model.readDocuments(with: shelf)
         #expect(Self.row(model)?.documentMissing == true)
-        let back = Self.tesla + "/Archive/Invoice.pdf"
+        let back = Self.voltara + "/Archive/Invoice.pdf"
         shelf.move(away, to: back)
         await model.readDocuments(with: shelf)
         try expectFollowed(model, to: back)
     }
 
     @Test func whatWasFollowedIsSealed() async throws {
-        let new = Self.tesla + "/Archive/2024 Invoice.pdf"
+        let new = Self.voltara + "/Archive/2024 Invoice.pdf"
         let (rig, model, shelf) = try await saved(movedTo: new); defer { rig.cleanUp() }
         await model.readDocuments(with: shelf)
         #expect(try rig.store.savedOnDisk().first?.savedFrom == new)

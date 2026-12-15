@@ -107,7 +107,7 @@ public struct AskClaudeScreen: Equatable, Sendable {
     }
 }
 
-/// Short names for files and folders, kept for the whole chat, so "r9" still means the Costco
+/// Short names for files and folders, kept for the whole chat, so "r9" still means the Pinecrest
 /// receipt after a re-sort. The app maps a handle back to its path; Claude never sees the path.
 public struct AskClaudeHandles: Equatable, Sendable, Codable {
     private var byPath: [String: String] = [:]
