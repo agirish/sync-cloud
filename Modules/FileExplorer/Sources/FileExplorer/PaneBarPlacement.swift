@@ -26,10 +26,10 @@ public final class PaneBarPlacement {
     /// rects, which are cells, a few points lower. So the same row flips the bar a few points
     /// sooner in Columns; the cell is the row as its highlight draws it.
     var rowBottoms: [String: CGFloat] = [:]
-    /// The measured footprint of the bottom-docked bar, its padded overlay height. This is the
-    /// coverage zone: the bar only hides a row whose bottom edge falls inside it, so the flip
-    /// triggers exactly when covering would happen, not at a guessed band. Holds a bar-at-rest
-    /// estimate until measured. Public because the host renders the bar and writes this.
+    /// The measured footprint of the bottom-docked bar, its padded overlay height: the zone it
+    /// covers. A selected row reaching into it flips the bar even from the upper half, which a pane
+    /// shorter than twice the stack allows. Holds a bar-at-rest estimate until measured. Public
+    /// because the host renders the bar and writes this.
     public var coverage: CGFloat = 64
     /// The measured footprint of the result message, written by the host the same way. It docks in
     /// one stack with the bar, so the zone covered is the sum of the two and the pair flips as one.
@@ -60,17 +60,20 @@ public final class PaneBarPlacement {
     /// which `reresolveAtTop()` reads.
     private(set) var barSelection: Set<String> = []
 
-    /// Extra clearance (beyond leaving the coverage zone) a selected row must gain before the bar
-    /// drops back to the bottom, about one comfortable row. A dead zone thinner than a row step
-    /// would bounce the bar when arrowing near the boundary.
+    /// Extra clearance (beyond the flip line) a selected row must gain before the bar drops back to
+    /// the bottom, about one comfortable row. A dead zone thinner than a row step would bounce the
+    /// bar when arrowing near the boundary.
     private static let exitHysteresis: CGFloat = 44
 
-    /// Resolves, and commits, which edge the bar belongs on for the given selection: top exactly
-    /// when a bottom-docked bar would cover the lowest selected visible row. A short or unscrolled
-    /// list keeps the bar at the bottom because its rows hug the top of the viewport; a selection
-    /// with no visible row does too (there is nothing on screen to cover). Entering the top edge
-    /// happens the moment covering would occur; returning to the bottom additionally requires
-    /// `exitHysteresis` of clearance, so a row parked at the boundary can't chatter the bar.
+    /// Resolves, and commits, which edge the bar belongs on for the given selection: the edge away
+    /// from the lowest selected visible row. Top once that row reaches into the lower half of the
+    /// viewport, so the bar never sits over the rows just below the one clicked, which is where
+    /// the next click goes; top too whenever a bottom-docked bar would cover the row, which a
+    /// short pane can do from the upper half. A short or unscrolled list keeps the bar at the
+    /// bottom because its rows hug the top of the viewport; a selection with no visible row does
+    /// too (there is nothing on screen to cover). Entering the top edge happens at the line;
+    /// returning to the bottom additionally requires `exitHysteresis` of clearance, so a row parked
+    /// at the boundary can't chatter the bar.
     /// Idempotent for unchanged geometry + selection, so the host may call it on every render.
     ///
     /// This is the host's entry point, and defines the bar's selection of record. A pane
@@ -135,8 +138,9 @@ public final class PaneBarPlacement {
             atTop = false
             return false
         }
-        let coveredFrom = viewportHeight - zone
-        atTop = atTop ? lowest > coveredFrom - Self.exitHysteresis : lowest > coveredFrom
+        // The row's bottom edge past the middle, or into the zone a bottom stack covers.
+        let flipLine = min(viewportHeight / 2, viewportHeight - zone)
+        atTop = atTop ? lowest > flipLine - Self.exitHysteresis : lowest > flipLine
         return atTop
     }
 

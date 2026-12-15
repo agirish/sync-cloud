@@ -87,7 +87,7 @@ import Sync
     }
 
     /// Scrolling a column flips the bar once: with the lowest row selected the bar is at the top,
-    /// and once that row scrolls clear of the band it is asked back down exactly once.
+    /// and once that row scrolls well into the upper half it is asked back down exactly once.
     @Test func scrollingAColumnFlipsTheBarOnce() async throws {
         let box = Box(tree: PaneBarHostHarness.tree(folders: 40))
         let counter = Counter()
@@ -108,10 +108,16 @@ import Sync
         let list = try #require(PaneRowRevealTests.scrollViews(window.contentView!).first { $0.documentView is NSTableView },
                                 "no column list")
         let clip = list.contentView
-        clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: clip.bounds.origin.y + 160))
+        // Up to 80pt above the middle, past the 44pt exit hysteresis; from live geometry, as the
+        // viewport's height depends on the window's chrome.
+        let bottom = try #require(placement.rowBottoms[target.key], "the selected row stopped reporting")
+        let rise = (bottom - placement.viewportGlobalMinY) - (placement.viewportHeight / 2 - 80)
+        try #require(rise > 0 && rise < clip.documentRect.height - clip.bounds.height - clip.bounds.origin.y,
+                     "the column can't scroll its lowest row \(rise)pt up")
+        clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: clip.bounds.origin.y + rise))
         list.reflectScrolledClipView(clip)
         await waitUntil(window) { counter.flips > 0 }
-        #expect(counter.flips == 1, "scrolling the selected row clear of the band flipped the bar \(counter.flips) times")
+        #expect(counter.flips == 1, "scrolling the selected row into the upper half flipped the bar \(counter.flips) times")
         #expect(!placement.atTop, "the bar stayed at the top after its row rose clear")
     }
 }

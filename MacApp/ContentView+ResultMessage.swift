@@ -201,8 +201,8 @@ extension ContentView {
         if !barNodes.isEmpty {
             paneActionBar(isLeft: isLeft, selectionNodes: barNodes)
                 .padding(10)
-                // The padded bar's real footprint feeds the placement math, so it flips to the top
-                // exactly when a bottom bar would cover the selected row. Writes to the shared class,
+                // The padded bar's real footprint feeds the placement math, so a short pane still
+                // flips it before it covers the selected row. Writes to the shared class,
                 // so no view invalidation.
                 .background(
                     GeometryReader { proxy in

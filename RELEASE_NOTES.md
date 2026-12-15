@@ -183,6 +183,9 @@ Requires **macOS 26**, unchanged from v7.2.
 
 ### Around the app
 
+- **The action bar moves to the top for a file in the lower half of the pane.** It moved only
+  when it would cover the selected file, so it sat over the files just below, where the next click
+  goes. A file in the upper half keeps it at the bottom.
 - **Macintosh HD looks as it does in Finder.** With Hidden Files off, items macOS marks hidden
   leave the panes as names starting with a dot already did: `bin`, `usr`, `private` and the other
   Unix folders at the top of the disk, `~/Library`, and Word's `~$` lock files. Hidden Files (⇧⌘.)

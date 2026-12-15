@@ -3963,7 +3963,7 @@ struct ContentView: View {
                     // The file actions (Compare/Copy/Move/Delete) on whichever pane holds the
                     // selection, so the buttons name their target. Scoped to the list, not the column,
                     // so at the top it lands under the header; it flips to the top when a selected row
-                    // nears the bottom. The result message shares the stack on the list's side, so it
+                    // reaches the lower half. The result message shares the stack on the list's side, so it
                     // never covers the bar, the header or the row acted on.
                     .overlay(alignment: barAtTop ? .top : .bottom) {
                         VStack(spacing: 0) {

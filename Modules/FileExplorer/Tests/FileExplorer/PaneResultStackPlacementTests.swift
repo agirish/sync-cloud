@@ -4,7 +4,7 @@ import CoreGraphics
 
 /// The result message docks in one stack with the action bar, so the bar's flip rule decides the
 /// pair's edge and the zone it covers is the two together. Same geometry as
-/// `PaneBarPlacementTests`: a 600pt viewport, a 64pt bar, here a 60pt message.
+/// `PaneBarPlacementTests`: a 600pt viewport (middle 300), a 64pt bar, here a 60pt message.
 @Suite struct PaneResultStackPlacementTests {
 
     private func makePlacement() -> PaneBarPlacement {
@@ -16,21 +16,33 @@ import CoreGraphics
     }
 
     @Test func theMessageWidensTheZoneTheBarCovers() {
-        // A row ending at 500 clears a 64pt bar (covered from 536) but not bar + message (from 476).
+        // A short pane, where the zone sets the line rather than the middle (120): a row ending at
+        // 118 clears a 64pt bar (covered from 176) but not bar + message (from 116).
         let p = makePlacement()
-        p.rowBottoms = ["/a": 500]
+        p.viewportHeight = 240
+        p.rowBottoms = ["/a": 118]
         #expect(p.resolveAtTop(guarding: ["/a"], bar: true, message: false) == false)
         #expect(p.resolveAtTop(guarding: ["/a"], bar: true, message: true) == true,
                 "the message would have drawn over the selected row")
     }
 
-    @Test func aMessageAloneUsesItsOwnHeight() {
-        // Browse has no bar: only the message's 60pt counts (covered from 540).
+    @Test func aMessageAloneFollowsTheSameRule() {
+        // Browse has no bar: the message takes the edge away from the row, as the bar does.
         let p = makePlacement()
-        p.rowBottoms = ["/a": 530]
+        p.rowBottoms = ["/a": 290]
         #expect(p.resolveAtTop(guarding: ["/a"], bar: false, message: true) == false)
-        p.rowBottoms = ["/a": 560]
+        p.rowBottoms = ["/a": 310]
         #expect(p.resolveAtTop(guarding: ["/a"], bar: false, message: true) == true)
+    }
+
+    @Test func aMessageAloneUsesItsOwnHeight() {
+        // A 110pt pane (middle 55): only the message's 60pt counts, covering from 50, where the
+        // 64pt bar would cover from 46. A row ending at 48 is clear of the message alone.
+        let p = makePlacement()
+        p.viewportHeight = 110
+        p.rowBottoms = ["/a": 48]
+        #expect(p.resolveAtTop(guarding: ["/a"], bar: false, message: true) == false)
+        #expect(p.resolveAtTop(guarding: ["/a"], bar: true, message: false) == true, "the premise: the bar's zone reaches it")
     }
 
     @Test func anEmptyStackNeverLeavesTheBottom() {
