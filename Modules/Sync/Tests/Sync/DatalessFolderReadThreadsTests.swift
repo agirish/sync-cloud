@@ -12,6 +12,12 @@ import Testing
 ///
 /// The listings here are the test's own closures, blocked until the test lets go (bounded at 30 s).
 /// Every path is under this suite's own root, and no folder exists, so none resolves to another.
+///
+/// No test here runs on the main actor, nor starts a read from it: a single-process Sync run keeps
+/// the main actor busy for about its first minute. A read started there waited for its first turn
+/// past the 10 s wait for its listing, and the test's own next turn once came after the listings'
+/// 30 s hold had run out (`docs/flaky-tests.md`, "A read started from a main-actor test waited for
+/// its first turn past the test's wait for it").
 @Suite struct DatalessFolderReadThreadsTests {
 
     /// How many listings started, and how many came back.
@@ -30,16 +36,22 @@ import Testing
         { counts.start(); let answered = hold.wait(timeout: .now() + 30) == .success; counts.end(); return answered }
     }
 
-    /// Polls off the main actor: what it waits for is a dispatch thread, not a main-actor turn.
+    /// Polls off the main actor: what it waits for is a pool turn and a dispatch thread, never a
+    /// main-actor turn. Bounded by polls and scheduler turns as well as seconds, as `waitUntil` is
+    /// (`TurnDeadline`): early in a single-process run a detached task waited 5.6 s for its first
+    /// pool turn, and a starved pool stops this clock instead of spending it.
     static func waitFor(_ what: Comment, timeout: TimeInterval = 10,
                         sourceLocation: SourceLocation = #_sourceLocation,
                         _ condition: @Sendable () -> Bool) async {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(timeout))
-        while ContinuousClock.now < deadline {
+        var polls = 0
+        let deadline = TurnDeadline(seconds: timeout, turns: waitPollFloor)
+        while polls < waitPollFloor || !deadline.hasPassed {
+            polls += 1
             if condition() { return }
             try? await Task.sleep(nanoseconds: 2_000_000)
         }
-        #expect(condition(), what, sourceLocation: sourceLocation)
+        #expect(condition(), "\(what.rawValue) — still false after \(polls) polls; \(deadline.spent)",
+                sourceLocation: sourceLocation)
     }
 
     /// Seventy folders that never answer: every one is asked, on a thread of its own, and every one
@@ -81,13 +93,12 @@ import Testing
     /// Past `maxReadsOut` a read waits for a thread, and its deadline still calls it unanswered,
     /// saying it was never asked rather than blaming the provider. Its listing runs as soon as one
     /// out comes back.
-    @MainActor
     @Test func pastItsCapAReadWaitsForAThreadAndSaysItWasNotAsked() async {
         let root = "/dataless-threads/cap"
         let reads = FileSyncManager.DatalessFolderReads(deadline: .milliseconds(250), maxReadsOut: 2)
         let counts = Counts()
         let hold = DispatchSemaphore(value: 0)
-        let log = LogCapture()
+        let log = await LogCapture()
 
         let first = Task { await reads.read("\(root)/0", Self.listing(counts, hold)) }
         let second = Task { await reads.read("\(root)/1", Self.listing(counts, hold)) }

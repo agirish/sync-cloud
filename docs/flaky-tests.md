@@ -6259,3 +6259,62 @@ must come after a render that is known to have happened.
 
 **See.** `PaneColumnsScrollTests.mountThreeColumns()` in
 `Modules/FileExplorer/Tests/FileExplorer/PaneColumnsScrollTests.swift`.
+
+### 69. A read started from a main-actor test waited for its first turn past the test's wait for it — FIXED
+
+**Seen.** `DatalessFolderReadThreadsTests.pastItsCapAReadWaitsForAThreadAndSaysItWasNotAsked` red
+at `:94`, "the first two listings were never asked", in local single-process
+`swift test --package-path Modules/Sync` runs during landing gates, failing after 61.3–76.6 s, and
+green on a narrowed rerun each time. Of the 72 full single-process runs from 2026-12-11 to 12-15
+whose logs survived in sessions' scratchpads, 8 were red here: 7 that way, and one (12-12) at `:98`,
+"a third listing was asked past the cap of 2", with both log checks after it, after 303.7 s. The 64
+green runs took it 32.5–184.4 s (median 56.6 s); under `--filter`, or in a run of a few hundred to
+2,154 tests, it took 2.0–5.4 s. On 12-15 the Sync tree was byte-identical to one that had just
+passed all 6,125 tests.
+
+**Mechanism.** The test was `@MainActor`, because `LogCapture` is. A `Task { … }` created there
+inherits the main actor, so each of the two reads began with a main-actor turn, and only then did
+`DatalessFolderReads.read` move to the pool and hand the listing a thread. `waitFor` polls off the
+main actor and counted 10 s of wall clock. A single-process Sync run keeps the main actor busy for
+about its first minute ("A park budget's give-up counted seconds while its queue waited for the
+main actor"), so the 10 s ran while the reads waited for their first turn. The 12-12 red is the
+test's own turn coming late the same way: it resumed after the listings' 30 s hold had run out,
+both listings had come back, and the third read took a free thread.
+
+`waitFor`'s comment said what it waits for "is a dispatch thread, not a main-actor turn". That was
+true of the listing, which has had a serial queue of its own since "A file presenter whose answer
+waited for a GCD thread past the writer's deadline", and not of the `Task` that starts it.
+
+**Measured** in a green single-process run (6,126 tests, 249 s, load ~24 at its start), by a
+probe test that in 40 rounds made a `Task { … }` on the main actor and a `Task.detached`, and timed
+each one's first turn. For the probe's first ~80 s the main-actor task waited 0.25–5.5 s and the detached one
+10–60 µs, except in the first round, when both waited 5.5–5.6 s. The probe's own resumption on the
+main actor took up to 18.3 s. From ~82 s on, both started within microseconds.
+
+**Reproduced** with a block queued on the main queue, the shape a full run gives it. The test
+unchanged:
+
+- `DispatchQueue.main.async { Thread.sleep(forTimeInterval: 12) }` just before the two `Task`s:
+  red at `:94`, "the first two listings were never asked", after 12.8 s.
+- A 35 s block just after them: red at `:98`, "a third listing was asked past the cap of 2", and
+  both log checks. These are the 12-12 red's three issues.
+
+`yes` spinners were not tried: they contend for cores, not for the main thread (`flaky-triage.md`,
+step 3).
+
+**Fix, 2026-12-15.** The test is no longer `@MainActor`. It builds its `LogCapture` with
+`await LogCapture()` before anything starts, so the reads start on the pool and the test resumes
+there. Only the log checks, unbounded awaits, still wait for the main actor. With both blocks
+queued, 47 s of main thread, it passed in 47.7 s; in the probe's full run it passed in 45.2 s.
+With `launch`'s cap mutated to `maxReadsOut + 1`, it still fails at the cap check and both log
+checks, in 1.7 s. The suite's other two tests were never on the main actor.
+
+`waitFor` is now bounded as `waitUntil` is, by 50 polls and a `TurnDeadline` (10 s and 50
+scheduler turns) rather than 10 s alone, since a pool turn came 5.6 s late in the probe's first
+round.
+With `launch` mutated never to run a listing, every wait in the suite still fails after 10.0 s,
+"still false after 3292 polls; gave up after 10.0 s and 895 scheduler turns".
+
+**Tell.** In a `@MainActor` test, a seconds-only wait for work started by `Task { … }`, red only in
+a single-process full run, with the test's green time there far over its time alone. `Task { … }`
+inherits the main actor; a nonisolated test, or `Task.detached`, does not.
