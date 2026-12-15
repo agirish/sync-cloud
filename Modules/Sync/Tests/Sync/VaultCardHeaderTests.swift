@@ -8,10 +8,10 @@ import Testing
     static func values(_ lines: [String]) -> [VaultCardValue] { VaultReading.cardValues(on: [lines]) }
 
     @Test func eachLabelOfAHeaderRowNamesTheValueInItsColumn() {
-        let groupFirst = Self.values(["Delta Dental", "Group No    Member ID", "0012345    W123456789"])
+        let groupFirst = Self.values(["Larkfield Dental", "Group No    Member ID", "0012345    W123456789"])
         #expect(groupFirst == [VaultCardValue(label: "Member ID", value: "W123456789")],
                 "the group's number named the member's, or the member's ID was lost")
-        let memberFirst = Self.values(["Delta Dental", "Member ID    Group No", "W123456789    0012345"])
+        let memberFirst = Self.values(["Larkfield Dental", "Member ID    Group No", "W123456789    0012345"])
         #expect(memberFirst == [VaultCardValue(label: "Member ID", value: "W123456789")],
                 "the group's label kept the member's ID out")
         // One label over one value reads as before.

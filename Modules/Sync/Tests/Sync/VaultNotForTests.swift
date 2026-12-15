@@ -10,7 +10,7 @@ import Testing
     static let card = VaultMergeTests.card
     static let claim = VaultMergeTests.root + "/Dental/Claims/Claim 2024-118.pdf"
     static let filed = VaultMergeTests.root + "/Dental/Claims/2024/Claim 2024-118.pdf"
-    static let claimPage = ["Delta Dental", "Claim for ANNA ERIKSSON", "Member ID: 1102462401", "Policy Number: P77881234"]
+    static let claimPage = ["Larkfield Dental", "Claim for ANNA ERIKSSON", "Member ID: 1102462401", "Policy Number: P77881234"]
 
     static func documents(_ pages: [String: [String]]) -> VaultFakeDocuments { VaultReadAsTests.documents(pages) }
 
@@ -101,7 +101,7 @@ import Testing
         // Anna's card misread as Erik's real ID, which his claim prints: one waiting ID, two files.
         let erik = VaultMergeTests.root + "/Dental/Claims/Claim Erik 2024.pdf"
         let pages = [Self.card: VaultMergeTests.page("1102462409"),
-                     erik: ["Delta Dental", "Claim", "Member ID: 1102462409", "Policy Number: P77881234"]]
+                     erik: ["Larkfield Dental", "Claim", "Member ID: 1102462409", "Policy Number: P77881234"]]
         let documents = Self.documents(pages)
         model.fileContents = { [documents] in await documents.contentKey(of: $0) }
         await model.readDocuments(with: documents)

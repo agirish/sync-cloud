@@ -18,7 +18,7 @@ import Testing
     /// Rename Issuer… (TB) says before it acts whether it renames every ID from the issuer or the
     /// one row, whose "issuer" is only its kind's folder.
     @Test func renameIssuerSaysWhatItRenames() {
-        #expect(VaultCard.renameIssuerMessage(old: "Spinnaker Insurance Company").hasPrefix("Every ID from “Spinnaker Insurance Company”"))
+        #expect(VaultCard.renameIssuerMessage(old: "Crowsnest Insurance Company").hasPrefix("Every ID from “Crowsnest Insurance Company”"))
         #expect(VaultCard.renameIssuerMessage(old: "Insurance").hasPrefix("“Insurance” is its folder"))
         #expect(VaultCard.renameIssuerMessage(old: "dental").hasPrefix("“dental” is its folder"))
     }

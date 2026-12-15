@@ -187,12 +187,12 @@ import Testing
         let year = Calendar.current.component(.year, from: Date())
         await model.readDocuments(with: PlannedDocuments(pages: [
             // The dental card older than the vision plan's newest: weighed together, it would go.
-            Self.root + "/Health/Dental/\(year - 1)/Cigna Card.pdf": ["Cigna", "Member Name: ANNA ERIKSSON", "Member ID: XZB123456789"],
-            Self.root + "/Health/Vision/\(year - 1)/Cigna Card.pdf": ["Cigna", "Member Name: ANNA ERIKSSON", "Member ID: VSP99887766"],
-            Self.root + "/Health/Vision/\(year)/Cigna Card.pdf": ["Cigna", "Member Name: ANNA ERIKSSON", "Member ID: VSP11223344"],
+            Self.root + "/Health/Dental/\(year - 1)/Veyra Card.pdf": ["Veyra", "Member Name: ANNA ERIKSSON", "Member ID: XZB123456789"],
+            Self.root + "/Health/Vision/\(year - 1)/Veyra Card.pdf": ["Veyra", "Member Name: ANNA ERIKSSON", "Member ID: VSP99887766"],
+            Self.root + "/Health/Vision/\(year)/Veyra Card.pdf": ["Veyra", "Member Name: ANNA ERIKSSON", "Member ID: VSP11223344"],
         ]))
         let rows = model.rows.filter { ["XZB123456789", "VSP99887766", "VSP11223344"].contains($0.value) }
-        #expect(Set(rows.map { VaultModel.issuer(of: $0.facts) }) == ["Cigna"], "one company issued all three")
+        #expect(Set(rows.map { VaultModel.issuer(of: $0.facts) }) == ["Veyra"], "one company issued all three")
         let current = Set(rows.filter { $0.standing.tab == .current }.map(\.value))
         #expect(current == ["XZB123456789", "VSP11223344"])
         #expect(rows.first { $0.value == "VSP99887766" }?.standing.reason == "Replaced by a newer one")

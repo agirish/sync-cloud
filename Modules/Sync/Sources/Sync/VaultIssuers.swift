@@ -1,7 +1,7 @@
 import Foundation
 
 /// The issuers the user has named (TB, 2026-12-13): each a name and the names it also goes by
-/// ("GEICO-Homesite", "Homesite", "Geico General Insurance Company"). The reader gives an account
+/// ("NORVO-Roofline", "Roofline", "Norvo General Insurance Company"). The reader gives an account
 /// the saved name of any of them it reads (``VaultReading/accountIssuer(_:page:under:people:issuers:)``),
 /// and looks for them on a paper whose folder and name say nothing, so a correction made once holds
 /// on every row and at every later read.
@@ -52,7 +52,7 @@ public struct VaultIssuers: Codable, Equatable, Sendable {
         }
     }
 
-    /// Two spellings of one name: "GEICO-Homesite" and "Geico Homesite" are one.
+    /// Two spellings of one name: "NORVO-Roofline" and "Norvo Roofline" are one.
     static func matchKey(_ name: String) -> String {
         String(name.lowercased().filter { $0.isLetter || $0.isNumber })
     }

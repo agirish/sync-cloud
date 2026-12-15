@@ -157,7 +157,7 @@ struct VaultRowSource {
     }
 
     /// `row`'s issuer as `issuers` name it: its "Issued by", and its title when that leads with
-    /// the name read ("Spinnaker Insurance Company · Policy number" becomes "Hippo · Policy
+    /// the name read ("Crowsnest Insurance Company · Policy number" becomes "Marten · Policy
     /// number"); a title the user wrote otherwise is left as it is.
     static func name(_ row: inout VaultModel.Row, issuers: VaultIssuers) {
         guard var facts = row.facts, let read = VaultModel.issuer(of: facts),

@@ -32,7 +32,7 @@ private func laidOutHeight<V: View>(_ view: V, width: CGFloat) -> CGFloat {
 
     /// A message far longer than a narrow window can hold on one line.
     private static let longMessage =
-        "Loading Right Tree for path: /Users/abhishek/Library/CloudStorage/Dropbox/Documents/Immigration/Archive"
+        "Loading Right Tree for path: /Users/anna/Library/CloudStorage/Dropbox/Documents/Recipes/Archive"
 
     private static func row(_ density: ListDensity) -> some View {
         LogEntryRow(

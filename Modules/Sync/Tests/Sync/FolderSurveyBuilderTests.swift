@@ -450,13 +450,13 @@ private func build(_ tree: [FileNode], jurisdictions: Set<String> = ["US", "IN"]
     @Test func aDuplicatedIdResolvesOnlyTheRecordTheRegistryKept() {
         let duplicated = PersonRegistry(people: [
             Person(id: "m", displayName: "Granny", fullNames: [], aliases: []),
-            Person(id: "m", displayName: "Mukti", fullNames: [], aliases: ["Mom"]),
+            Person(id: "m", displayName: "Greta", fullNames: [], aliases: ["Mom"]),
         ])
         // The premise: the collapse really happened, so the assertions below are about one person.
-        #expect(duplicated.people.map(\.displayName) == ["Mukti"])
+        #expect(duplicated.people.map(\.displayName) == ["Greta"])
         #expect(duplicated.repeatedIds == ["m"], "the registry did not report the repeat it repaired")
 
-        let profile = build([dir("Granny", [file("a.pdf")]), dir("Mukti", [file("b.pdf")]),
+        let profile = build([dir("Granny", [file("a.pdf")]), dir("Greta", [file("b.pdf")]),
                              dir("Receipts", [file("c.pdf")])], registry: duplicated)
 
         let dropped = profile.folders["Granny"]
@@ -465,8 +465,8 @@ private func build(_ tree: [FileNode], jurisdictions: Set<String> = ["US", "IN"]
         #expect(dropped?.axes["person"] == nil)
 
         // The surviving record still resolves on both, which keeps the line above meaningful.
-        #expect(profile.folders["Mukti"]?.role == .personBucket)
-        #expect(profile.folders["Mukti"]?.axes["person"] == "Mukti")
+        #expect(profile.folders["Greta"]?.role == .personBucket)
+        #expect(profile.folders["Greta"]?.axes["person"] == "Greta")
         // And a folder naming nobody is untouched by any of it.
         #expect(profile.folders["Receipts"]?.role == .destination)
         #expect(profile.folders["Receipts"]?.axes["person"] == nil)

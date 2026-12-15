@@ -97,7 +97,7 @@ import Testing
 
     @Test func aMembershipNumberElsewhereIsNoKnownTravelerNumber() {
         // A club's, or a page with nine digits beside "membership" that names no program.
-        let club = ["Costco Wholesale", "Your membership number is 123456782"]
+        let club = ["Pinecrest Wholesale", "Your membership number is 123456782"]
         #expect(!Self.read(club, at: "Global Entry/Anna/Notes.pdf").contains { $0.category == .knownTraveler })
         #expect(VaultReading.knownTravelerNumbers(on: PrintedPage(club), from: Self.root + "x.pdf").isEmpty)
         // Ten digits is not one.

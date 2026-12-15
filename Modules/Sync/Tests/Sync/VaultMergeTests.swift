@@ -8,10 +8,10 @@ import Testing
     typealias Rig = VaultModelTests.Rig
 
     static let root = "/Users/anna/Documents/Health"
-    static let card = root + "/Dental/ID Cards/Delta Dental card.pdf"
+    static let card = root + "/Dental/ID Cards/Larkfield Dental card.pdf"
     static let eob = root + "/Dental/EOB/EOB Mar 2026.pdf"
     static func page(_ id: String, name: String = "ANNA ERIKSSON") -> [String] {
-        ["Delta Dental", "Member Name: \(name)", "Member ID: \(id)", "Group Number: 0012345"]
+        ["Larkfield Dental", "Member Name: \(name)", "Member ID: \(id)", "Group Number: 0012345"]
     }
 
     /// Anna's card saved as 1102462401, and an EOB read as `reading`, waiting.

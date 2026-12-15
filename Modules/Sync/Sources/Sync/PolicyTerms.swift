@@ -36,7 +36,7 @@ enum PolicyTerms {
         var label: String { "\(start.label)-\(end.label)" }
     }
 
-    /// A file named for a term: who and what, then the term (`Heron Declarations - Feb 2024-Feb 2025.pdf`).
+    /// A file named for a term: who and what, then the term (`Heron Declarations - Apr 2024-Apr 2025.pdf`).
     struct NamedPaper: Equatable {
         let insurer: String
         let term: Term

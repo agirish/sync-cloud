@@ -15,7 +15,7 @@ import Testing
     static let passport = root + "/Immigration/Passport/Anna/scan.pdf"
     static let letter = root + "/Immigration/Letters/cover.pdf"
     static func card(group: String) -> [String] {
-        ["Delta Dental", "Member Name: ANNA ERIKSSON", "Member ID: XZB123456789", "Group Number: \(group)"]
+        ["Larkfield Dental", "Member Name: ANNA ERIKSSON", "Member ID: XZB123456789", "Group Number: \(group)"]
     }
 
     /// A Vault that has read a dental card and a passport, and a letter that gives nothing.
@@ -424,7 +424,7 @@ import Testing
         let plans = (10..<40).map { Self.root + "/Health/Plan \($0)/ID Cards/card.pdf" }
         var pages = [Self.dental: Self.card(group: "0012345")]
         for (n, path) in zip(10..<40, plans) {
-            pages[path] = ["Delta Dental", "Member Name: ANNA ERIKSSON", "Member ID: XZB1000000\(n)"]
+            pages[path] = ["Larkfield Dental", "Member Name: ANNA ERIKSSON", "Member ID: XZB1000000\(n)"]
         }
         let shelf = Shelf(pages)
         let model = rig.model()

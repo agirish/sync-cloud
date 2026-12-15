@@ -8,42 +8,42 @@ import Testing
 
     @Test func aRenameKeepsTheOldNameAndOneOntoASavedNameMergesTheTwo() {
         var issuers = VaultIssuers()
-        issuers.rename("Geico General Insurance Company", to: "GEICO")
-        #expect(issuers.canonical("GEICO GENERAL INSURANCE COMPANY") == "GEICO", "case and spaces aside")
-        issuers.rename("GEICO-Homesite", to: "Homesite")
+        issuers.rename("Norvo General Insurance Company", to: "NORVO")
+        #expect(issuers.canonical("NORVO GENERAL INSURANCE COMPANY") == "NORVO", "case and spaces aside")
+        issuers.rename("NORVO-Roofline", to: "Roofline")
         #expect(issuers.list.count == 2)
         // Renamed onto a saved name: one issuer, every name kept.
-        issuers.rename("Homesite", to: "GEICO")
+        issuers.rename("Roofline", to: "NORVO")
         #expect(issuers.list.count == 1)
-        #expect(issuers.canonical("Geico Homesite") == "GEICO")
-        #expect(issuers.canonical("Homesite") == "GEICO")
-        #expect(issuers.canonical("Allstate") == "Allstate", "an issuer nobody named keeps its name")
+        #expect(issuers.canonical("Norvo Roofline") == "NORVO")
+        #expect(issuers.canonical("Roofline") == "NORVO")
+        #expect(issuers.canonical("Fairpoint") == "Fairpoint", "an issuer nobody named keeps its name")
         // Renaming the saved name keeps the one before as another name.
-        issuers.rename("GEICO", to: "Geico")
-        #expect(issuers.list.map(\.name) == ["Geico"])
-        #expect(issuers.canonical("Geico General Insurance Company") == "Geico")
+        issuers.rename("NORVO", to: "Norvo")
+        #expect(issuers.list.map(\.name) == ["Norvo"])
+        #expect(issuers.canonical("Norvo General Insurance Company") == "Norvo")
     }
 
     @Test func mergeAddSetAndRemoveAreSettingsList() throws {
         var issuers = VaultIssuers()
-        issuers.add("Hippo")
-        issuers.add("hippo")
+        issuers.add("Marten")
+        issuers.add("marten")
         #expect(issuers.list.count == 1, "a name saved already is not added again")
-        issuers.add("Spinnaker Insurance Company")
-        let hippo = try #require(issuers.issuer(named: "Hippo")), spinnaker = try #require(issuers.issuer(named: "Spinnaker Insurance Company"))
-        issuers.merge(spinnaker.id, into: hippo.id)
+        issuers.add("Crowsnest Insurance Company")
+        let marten = try #require(issuers.issuer(named: "Marten")), crowsnest = try #require(issuers.issuer(named: "Crowsnest Insurance Company"))
+        issuers.merge(crowsnest.id, into: marten.id)
         #expect(issuers.list.count == 1)
-        #expect(issuers.canonical("Spinnaker Insurance Company") == "Hippo")
-        issuers.set(hippo.id, name: "Hippo Insurance", alsoKnownAs: ["Hippo", " ", "Hippo Insurance", "Spinnaker"])
-        #expect(issuers.list[0].alsoKnownAs == ["Hippo", "Spinnaker"], "no blank, and not its own name")
-        issuers.remove(hippo.id)
+        #expect(issuers.canonical("Crowsnest Insurance Company") == "Marten")
+        issuers.set(marten.id, name: "Marten Insurance", alsoKnownAs: ["Marten", " ", "Marten Insurance", "Crowsnest"])
+        #expect(issuers.list[0].alsoKnownAs == ["Marten", "Crowsnest"], "no blank, and not its own name")
+        issuers.remove(marten.id)
         #expect(issuers.list.isEmpty)
     }
 
     @Test func theyAreKeptInThePreferences() throws {
         let defaults = try #require(UserDefaults(suiteName: "VaultIssuersTests-\(UUID().uuidString)"))
         var issuers = VaultIssuers()
-        issuers.rename("Union Home Mortgage Corp", to: "Union Home")
+        issuers.rename("Wrenfield Home Mortgage Corp", to: "Wrenfield Home")
         issuers.save(to: defaults)
         #expect(VaultIssuers.load(from: defaults) == issuers)
         VaultIssuers().save(to: defaults)
@@ -53,17 +53,17 @@ import Testing
     @Test func theReaderGivesEachIssuerItsSavedNameAndLooksForSavedNamesOnThePaper() {
         let root = "/Users/anna/Documents/"
         var issuers = VaultIssuers()
-        issuers.rename("Spinnaker Insurance Company", to: "Hippo")
-        issuers.rename("GEICO Documents", to: "GEICO")
-        issuers.add("Delta Dental")
+        issuers.rename("Crowsnest Insurance Company", to: "Marten")
+        issuers.rename("NORVO Documents", to: "NORVO")
+        issuers.add("Larkfield Dental")
         // A company line, a folder and a file's name, each given the saved name.
-        let declarations = PrintedPage(["SPINNAKER INSURANCE COMPANY", "Policy number: H12345678"])
-        #expect(VaultReading.accountIssuer(root + "Home/Insurance/2024/a.pdf", page: declarations, issuers: issuers) == "Hippo")
-        #expect(VaultReading.accountIssuer(root + "Home/Insurance/2024/a.pdf", page: declarations) == "Spinnaker Insurance Company")
-        #expect(VaultReading.accountIssuer(root + "Vehicles/GEICO Documents/Rate Class.pdf", issuers: issuers) == "GEICO")
+        let declarations = PrintedPage(["CROWSNEST INSURANCE COMPANY", "Policy number: H12345678"])
+        #expect(VaultReading.accountIssuer(root + "Home/Insurance/2024/a.pdf", page: declarations, issuers: issuers) == "Marten")
+        #expect(VaultReading.accountIssuer(root + "Home/Insurance/2024/a.pdf", page: declarations) == "Crowsnest Insurance Company")
+        #expect(VaultReading.accountIssuer(root + "Vehicles/NORVO Documents/Rate Class.pdf", issuers: issuers) == "NORVO")
         // A saved name the paper prints, under a folder of the kind, where nothing else names it.
-        let eob = PrintedPage(["P.O. Box 997330", "ANNA LINDQVIST", "Your Delta Dental plan paid $120"])
-        #expect(VaultReading.accountIssuer(root + "Health/Dental/2024/EOB.pdf", page: eob, issuers: issuers) == "Delta Dental")
+        let eob = PrintedPage(["P.O. Box 551200", "ANNA LINDQVIST", "Your Larkfield Dental plan paid $120"])
+        #expect(VaultReading.accountIssuer(root + "Health/Dental/2024/EOB.pdf", page: eob, issuers: issuers) == "Larkfield Dental")
         #expect(VaultReading.accountIssuer(root + "Health/Dental/2024/EOB.pdf", page: eob) == "Dental")
     }
 
@@ -73,28 +73,28 @@ import Testing
         issuers.add("Cars")
         issuers.add("Vehicle")
         issuers.add("---")
-        issuers.rename("Spinnaker Insurance Company", to: "Dental")
+        issuers.rename("Crowsnest Insurance Company", to: "Dental")
         #expect(issuers.list.isEmpty)
-        issuers.rename("Car", to: "GEICO")
-        #expect(issuers.canonical("Car") == "GEICO", "a folder renamed keeps its old name")
+        issuers.rename("Car", to: "NORVO")
+        #expect(issuers.canonical("Car") == "NORVO", "a folder renamed keeps its old name")
         // But a word for a kind of paper is never looked for on one, nor a saved name below the top.
-        let page = PrintedPage(["Corvane Mortgage Servicing", "Escrow: your car and home insurers", "GEICO"])
-        #expect(issuers.printed(on: page) == nil || issuers.printed(on: page) == "GEICO")
+        let page = PrintedPage(["Corvane Mortgage Servicing", "Escrow: your car and home insurers", "NORVO"])
+        #expect(issuers.printed(on: page) == nil || issuers.printed(on: page) == "NORVO")
         #expect(issuers.printed(on: PrintedPage(["Your car is insured"])) == nil)
-        let deep = PrintedPage(Array(repeating: "Statement line", count: 15) + ["GEICO"])
+        let deep = PrintedPage(Array(repeating: "Statement line", count: 15) + ["NORVO"])
         #expect(issuers.printed(on: deep) == nil)
         // Settings' edit keeps a name another issuer goes by with that issuer.
-        issuers.add("Homesite")
-        let homesite = issuers.issuer(named: "Homesite")!
-        issuers.set(homesite.id, name: "Car", alsoKnownAs: [])
-        #expect(issuers.issuer(named: "Homesite") != nil)
+        issuers.add("Roofline")
+        let roofline = issuers.issuer(named: "Roofline")!
+        issuers.set(roofline.id, name: "Car", alsoKnownAs: [])
+        #expect(issuers.issuer(named: "Roofline") != nil)
     }
 
     @Test func aSavedNameOnAPaperComesAfterTheCompanyOnTop() {
         var issuers = VaultIssuers()
-        issuers.rename("Spinnaker Insurance Company", to: "Hippo")
+        issuers.rename("Crowsnest Insurance Company", to: "Marten")
         // A mortgage statement that names the home insurer in its escrow section is the lender's.
-        let statement = PrintedPage(["Corvane Home Loans, Inc.", "Escrow: Spinnaker Insurance Company"])
+        let statement = PrintedPage(["Corvane Home Loans, Inc.", "Escrow: Crowsnest Insurance Company"])
         #expect(VaultReading.accountIssuer("/Users/anna/Documents/Home/Mortgage/2024/a.pdf", page: statement,
                                            issuers: issuers) == "Corvane Home Loans")
     }
@@ -116,25 +116,25 @@ import Testing
 
     @Test func renameIssuerNamesEveryRowItIssuedAsItIsDrawnAndAtTheNextOpen() async throws {
         let (rig, _, model) = try VaultActivityTests.rig(); defer { rig.cleanUp() }
-        let a = Self.entry("Spinnaker Insurance Company", "H12345678"), b = Self.entry("Spinnaker Insurance Company", "H12345679")
-        let own = Self.entry("Spinnaker Insurance Company", "H12345670", title: "Home policy")
-        let other = Self.entry("Allstate", "A99887766")
+        let a = Self.entry("Crowsnest Insurance Company", "H12345678"), b = Self.entry("Crowsnest Insurance Company", "H12345679")
+        let own = Self.entry("Crowsnest Insurance Company", "H12345670", title: "Home policy")
+        let other = Self.entry("Fairpoint", "A99887766")
         try rig.seed([a, b, own, other])
         await model.opened()
         let before = try rig.store.savedOnDisk()
-        model.renameIssuer(of: a.id, to: "Hippo")
-        #expect(Self.row(model, a.id)?.title == "Hippo · Policy number")
-        #expect(Self.row(model, b.id)?.title == "Hippo · Policy number")
-        #expect(VaultModel.issuer(of: Self.row(model, b.id)?.facts) == "Hippo")
+        model.renameIssuer(of: a.id, to: "Marten")
+        #expect(Self.row(model, a.id)?.title == "Marten · Policy number")
+        #expect(Self.row(model, b.id)?.title == "Marten · Policy number")
+        #expect(VaultModel.issuer(of: Self.row(model, b.id)?.facts) == "Marten")
         #expect(Self.row(model, own.id)?.title == "Home policy", "a title the user wrote stays")
-        #expect(VaultModel.issuer(of: Self.row(model, own.id)?.facts) == "Hippo")
-        #expect(Self.row(model, other.id)?.title == "Allstate · Policy number")
-        #expect(VaultIssuers.load(from: rig.defaults).canonical("Spinnaker Insurance Company") == "Hippo")
+        #expect(VaultModel.issuer(of: Self.row(model, own.id)?.facts) == "Marten")
+        #expect(Self.row(model, other.id)?.title == "Fairpoint · Policy number")
+        #expect(VaultIssuers.load(from: rig.defaults).canonical("Crowsnest Insurance Company") == "Marten")
         // Drawn, not written: the sealed file is as it was, and the next open draws it the same.
         #expect(try rig.store.savedOnDisk() == before)
         model.closed()
         await model.opened()
-        #expect(Self.row(model, b.id)?.title == "Hippo · Policy number")
+        #expect(Self.row(model, b.id)?.title == "Marten · Policy number")
     }
 
     @Test func anIssuerReadOnlyFromItsKindsFolderNamesThatRowsPapers() async throws {
@@ -144,15 +144,15 @@ import Testing
         let same = Self.entry("Insurance", "H12345600")
         try rig.seed([a, b, same])
         await model.opened()
-        model.renameIssuer(of: a.id, to: "Hippo")
-        #expect(Self.row(model, a.id)?.title == "Hippo · Policy number")
-        #expect(Self.row(model, same.id)?.title == "Hippo · Policy number", "another number from the same paper")
+        model.renameIssuer(of: a.id, to: "Marten")
+        #expect(Self.row(model, a.id)?.title == "Marten · Policy number")
+        #expect(Self.row(model, same.id)?.title == "Marten · Policy number", "another number from the same paper")
         #expect(Self.row(model, b.id)?.title == "Insurance · Policy number", "\"Insurance\" names no one: another paper's stays")
         let saved = VaultIssuers.load(from: rig.defaults)
-        #expect(saved.issuer(ofPaper: Self.paper)?.name == "Hippo")
+        #expect(saved.issuer(ofPaper: Self.paper)?.name == "Marten")
         #expect(saved.canonical("Insurance") == "Insurance")
         // A later read of that paper names it so too.
-        #expect(VaultReading.accountIssuer(Self.paper, page: PrintedPage(["Evidence of Insurance"]), issuers: saved) == "Hippo")
+        #expect(VaultReading.accountIssuer(Self.paper, page: PrintedPage(["Evidence of Insurance"]), issuers: saved) == "Marten")
     }
 
     @Test func renameIssuerIsOfferedOnlyForAnAccount() async throws {
@@ -167,15 +167,15 @@ import Testing
 
     @Test func issuersRenamedInSettingsWhileTheVaultWasClosedShowWhenItOpens() async throws {
         let (rig, _, model) = try VaultActivityTests.rig(); defer { rig.cleanUp() }
-        let a = Self.entry("Union Home Mortgage Corp", "0123456789")
+        let a = Self.entry("Wrenfield Home Mortgage Corp", "0123456789")
         try rig.seed([a])
         var issuers = VaultIssuers()
-        issuers.rename("Union Home Mortgage Corp", to: "Union Home")
+        issuers.rename("Wrenfield Home Mortgage Corp", to: "Wrenfield Home")
         // Settings with no Vault: straight to the preferences, which the model follows.
         issuers.save(to: rig.defaults)
         #expect(model.issuers == issuers)
         await model.opened()
-        #expect(Self.row(model, a.id)?.title == "Union Home · Policy number")
+        #expect(Self.row(model, a.id)?.title == "Wrenfield Home · Policy number")
     }
 
     @Test func aReadNamesThePaperAsSavedAndAWaitingRowKeepsItsNameThroughARebuild() async throws {
@@ -185,23 +185,23 @@ import Testing
         await model.opened()
         let named = root + "/Home/Insurance/2024/a.pdf", plain = root + "/Home/Insurance/2024/b.pdf"
         var issuers = VaultIssuers()
-        issuers.name("Hippo", issued: [named])
+        issuers.name("Marten", issued: [named])
         model.setIssuers(issuers)
         await model.readDocuments(with: VaultAccountModelTests.PlannedDocuments(pages: [
-            named: ["Evidence of Insurance", "Policy Number: HP12345678"],
-            plain: ["SPINNAKER INSURANCE COMPANY", "Policy Number: SP87654321"],
+            named: ["Evidence of Insurance", "Policy Number: MT12345678"],
+            plain: ["CROWSNEST INSURANCE COMPANY", "Policy Number: SP87654321"],
         ]))
         // The reader was given the issuers: what it stored names the paper so.
-        let hippo = try #require(model.finds.first { $0.value == "HP12345678" })
-        #expect(VaultModel.issuer(of: hippo.facts) == "Hippo")
+        let marten = try #require(model.finds.first { $0.value == "MT12345678" })
+        #expect(VaultModel.issuer(of: marten.facts) == "Marten")
         // A waiting row renamed stays renamed when it is rebuilt from its papers.
-        let spinnaker = try #require(model.finds.first { $0.value == "SP87654321" })
-        model.renameIssuer(of: spinnaker.id, to: "Hippo")
+        let crowsnest = try #require(model.finds.first { $0.value == "SP87654321" })
+        model.renameIssuer(of: crowsnest.id, to: "Marten")
         model.people = [Person(id: "anna", displayName: "Anna")]
-        #expect(VaultModel.issuer(of: Self.row(model, spinnaker.id)?.facts) == "Hippo")
-        #expect(Self.row(model, spinnaker.id)?.title.hasPrefix("Hippo · ") == true)
+        #expect(VaultModel.issuer(of: Self.row(model, crowsnest.id)?.facts) == "Marten")
+        #expect(Self.row(model, crowsnest.id)?.title.hasPrefix("Marten · ") == true)
         model.closed()
         await model.opened()
-        #expect(VaultModel.issuer(of: Self.row(model, spinnaker.id)?.facts) == "Hippo")
+        #expect(VaultModel.issuer(of: Self.row(model, crowsnest.id)?.facts) == "Marten")
     }
 }

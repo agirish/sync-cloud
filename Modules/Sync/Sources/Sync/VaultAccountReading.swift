@@ -25,7 +25,7 @@ extension VaultReading {
     }
 
     static let accountKinds: [AccountKind] = [
-        // A plan's number for its member: Delta Dental's enrollee, Corvane's health record number.
+        // A plan's number for its member: Larkfield Dental's enrollee, Corvane's health record number.
         AccountKind(name: "Member ID", labels: ["member id", "member number", "member no", "member #",
                                                 "subscriber id", "subscriber number", "subscriber no", "enrollee id",
                                                 "patient id", "health record number", "health record no",
@@ -346,7 +346,7 @@ extension VaultReading {
         return nil
     }
 
-    /// When a policy's term ends, as its file's name says it ("GEICO ID Cards - Jul 2026-Jan
+    /// When a policy's term ends, as its file's name says it ("NORVO ID Cards - Jul 2026-Jan
     /// 2027.pdf") or else its page prints it ("Policy Period 07/20/2026 to 01/20/2027"): the last
     /// day of its last month, so a policy in force is never taken for one that has ended.
     static func termEnd(_ path: String, page: PrintedPage) -> Date? {
@@ -394,18 +394,18 @@ extension VaultReading {
             || kindFolders.contains(name.lowercased())
     }
 
-    /// Trailing words a folder named for its issuer adds about its papers: "Documents" in "GEICO
+    /// Trailing words a folder named for its issuer adds about its papers: "Documents" in "NORVO
     /// Documents".
     private static let folderTails: Set<String> = [
         "documents", "docs", "papers", "statements", "records", "files", "bills", "policies", "cards",
     ]
 
     /// Who issued the account (VD1, TA): the household's folder for it, when that folder names an
-    /// issuer ("LVMUD" in `Home/Utilities/LVMUD/2024`, "GEICO" in `GEICO Documents - Jan 2024-Jul
+    /// issuer ("LVMUD" in `Home/Utilities/LVMUD/2024`, "NORVO" in `NORVO Documents - Jan 2024-Jul
     /// 2024`); under a folder of the account's kind ("Insurance", "Dental"), the issuer the file's
-    /// name leads with when the paper prints it too ("Hippo" in "Hippo Declarations - Feb 2024-Feb
-    /// 2025", "Chase" in "Form 1098 - Chase - 2024"); else the company a line at the top of the paper
-    /// names ("Union Home Mortgage Corp."); else the kind's folder. A folder named for its issuer
+    /// name leads with when the paper prints it too ("Marten" in "Marten Declarations - Feb 2024-Feb
+    /// 2025", "Ironleaf" in "Form 1098 - Ironleaf - 2024"); else the company a line at the top of the paper
+    /// names ("Wrenfield Home Mortgage Corp."); else the kind's folder. A folder named for its issuer
     /// holds papers named for what they are ("Rate Class", "Auto Pay"), which the paper prints too,
     /// so its name goes first; a name the paper does not print is passed over ("Billing").
     ///
@@ -419,7 +419,7 @@ extension VaultReading {
         let household = householdWords(people)
         let folder = folderIssuer(path, under: roots, registry: registry)
         // A kind's folder names no issuer ("Insurance", "Medical Insurance"): the paper does. An
-        // insurer's does ("Tesla Insurance").
+        // insurer's does ("Voltara Insurance").
         if let folder, !kindFolders.contains(folder.lowercased()), !isInsuranceKindFolder(folder) {
             return issuers.canonical(folder)
         }
@@ -450,13 +450,13 @@ extension VaultReading {
             !paperFolders.contains(folder.lowercased())
                 && folder.range(of: VaultReadPlan.yearFolderPattern, options: .regularExpression) == nil
         }
-        // A folder named for its issuer and its papers' dates: "GEICO Documents - Jan 2024-Jul 2024".
+        // A folder named for its issuer and its papers' dates: "NORVO Documents - Mar 2024-Sep 2024".
         return named.last.map(folderName)
             ?? notAPerson.first { $0.range(of: VaultReadPlan.yearFolderPattern, options: .regularExpression) == nil }
     }
 
-    /// A folder named for its issuer, without what it adds about its papers: "GEICO" for "GEICO
-    /// Documents - Jan 2024-Jul 2024"; "Bank of America", "Tesla Model 3" and "Student Loans -
+    /// A folder named for its issuer, without what it adds about its papers: "NORVO" for "NORVO
+    /// Documents - Mar 2024-Sep 2024"; "Bank of Marlow", "Voltara Model V" and "Student Loans -
     /// Nelnet" whole.
     static func folderName(_ folder: String) -> String {
         var name = folder
@@ -523,8 +523,8 @@ extension VaultReading {
         return out
     }
 
-    /// Whether the paper prints `name` as words of its own, case aside: "GEICO-Homesite" when it
-    /// prints either half ("GEICO Insurance Agency"), never "TB" inside "ATBX".
+    /// Whether the paper prints `name` as words of its own, case aside: "NORVO-Roofline" when it
+    /// prints either half ("NORVO Insurance Agency"), never "TB" inside "ATBX".
     static func prints(_ name: String, on page: PrintedPage) -> Bool {
         let halves = name.contains("-") ? name.split(separator: "-").map(String.init).filter { $0.count >= 3 } : []
         return ([name] + halves).contains { each in
@@ -547,19 +547,19 @@ extension VaultReading {
         "your", "our", "name", "member", "payable", "pay", "remit", "make", "please", "mail", "send", "to", "dear",
     ]
 
-    /// The company a line near the top of the paper names: "Discovery Benefits" for "Discovery
+    /// The company a line near the top of the paper names: "Meridian Benefits" for "Discovery
     /// Benefits, Inc.", "Maple-Glen Neighborhood Association" as printed; nil when none of
     /// its first fifteen lines is one. Every word of it is capitalized, bar a few small ones; of
-    /// several sentences, the last speaks ("Member FDIC. Equal Housing Lender. Wells Fargo Bank").
-    /// A line printed in capitals is set in title case, its names with "&" kept ("PG&E").
+    /// several sentences, the last speaks ("Member FDIC. Equal Housing Lender. Ridgeway Bank").
+    /// A line printed in capitals is set in title case, its names with "&" kept ("PB&L").
     static func companyLine(on page: PrintedPage) -> String? {
         for raw in page.lines.prefix(15) {
             var line = raw.trimmingCharacters(in: .whitespaces)
-            // A sentence's end, not an initial's: "U.S. Bank" stays whole.
+            // A sentence's end, not an initial's: "N.W. Bank" stays whole.
             if let end = line.range(of: #"^.*(?<=[A-Za-z]{2})\. "#, options: .regularExpression) {
                 line = String(line[end.upperBound...])
             }
-            // "Administered by Delta Dental Insurance Company", "Welcome to Kaiser Permanente":
+            // "Administered by Larkfield Dental Insurance Company", "Welcome to Alderwood Health":
             // the company is what follows.
             line = line.replacingOccurrences(
                 of: #"^(?:(?:administered|underwritten|issued|provided|serviced) by:?|welcome to|thanks? you for choosing|thanks for choosing)\s+"#,
@@ -618,7 +618,7 @@ extension VaultReading {
     }
 
     /// Whether a folder is named for a kind of insurance, not an insurer: "Medical Insurance",
-    /// "Pet Insurance", never "Tesla Insurance".
+    /// "Pet Insurance", never "Voltara Insurance".
     static func isInsuranceKindFolder(_ folder: String) -> Bool {
         let words = VaultReading.letterWords(folder)
         guard words.last == "insurance" else { return false }

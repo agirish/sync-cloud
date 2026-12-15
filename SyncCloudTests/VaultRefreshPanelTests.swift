@@ -96,11 +96,11 @@ import Testing
     static func drawn(refreshed: Bool, name: String) async throws -> (model: VaultModel, picture: NSBitmapImageRep, cleanUp: () -> Void) {
         let rig = try await VaultPanelRenderTests.rig()
         VaultReadFolders.add(root, in: rig.defaults)
-        let shelf = Shelf([dental: card("Delta Dental", id: "XZB123456789", group: "0012345"),
+        let shelf = Shelf([dental: card("Larkfield Dental", id: "XZB123456789", group: "0012345"),
                            vision: card("Clear Vision", id: "VSP99887766", group: "0044")])
         await rig.model.readDocuments(with: shelf)
         if refreshed {
-            shelf.write(dental, card("Delta Dental", id: "XZB123456789", group: "0099999"))
+            shelf.write(dental, card("Larkfield Dental", id: "XZB123456789", group: "0099999"))
             shelf.remove(vision)
             await rig.model.readDocuments(with: shelf, scope: .refresh())
         }
@@ -117,10 +117,10 @@ import Testing
     @Test func aRefreshMarksWhatChangedAndWhatWentInTheModelThePanelDraws() async throws {
         let rig = try await VaultPanelRenderTests.rig(); defer { rig.cleanUp() }
         VaultReadFolders.add(Self.root, in: rig.defaults)
-        let shelf = Shelf([Self.dental: Self.card("Delta Dental", id: "XZB123456789", group: "0012345"),
+        let shelf = Shelf([Self.dental: Self.card("Larkfield Dental", id: "XZB123456789", group: "0012345"),
                            Self.vision: Self.card("Clear Vision", id: "VSP99887766", group: "0044")])
         await rig.model.readDocuments(with: shelf)
-        shelf.write(Self.dental, Self.card("Delta Dental", id: "XZB123456789", group: "0099999"))
+        shelf.write(Self.dental, Self.card("Larkfield Dental", id: "XZB123456789", group: "0099999"))
         shelf.remove(Self.vision)
         await rig.model.readDocuments(with: shelf, scope: .refresh())
         let dental = try #require(rig.model.rows.first { $0.value == "XZB123456789" })

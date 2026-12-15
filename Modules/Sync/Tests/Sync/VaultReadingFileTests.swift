@@ -14,7 +14,7 @@ import Testing
     /// One waiting number read from two copies, a document naming it, a choice made about another
     /// number under older rules, and the user's own corrections, roles and lessons.
     static func sealed(version: Int = VaultReading.version, generation: Int = 3) -> VaultReadingState {
-        let lines = ["Delta Dental", "Member Name: ANNA ERIKSSON", "Member ID: XZB123456789"]
+        let lines = ["Larkfield Dental", "Member Name: ANNA ERIKSSON", "Member ID: XZB123456789"]
         let first = VaultReading.finds(in: lines, from: card)[0]
         let second = VaultReading.finds(in: lines, from: copy)[0]
         var waiting = first
@@ -128,8 +128,8 @@ import Testing
         // Anna's card, and a copy printing the number for someone read as "Bo Lind": corrected
         // everywhere to Erik, it is Erik's paper, which names Anna's number and never speaks for it.
         let erik = Person(id: "erik", displayName: "Erik", fullNames: ["Erik Johan Eriksson"])
-        let anna = VaultReading.finds(in: ["Delta Dental", "Member Name: ANNA ERIKSSON", "Member ID: XZB123456789"], from: Self.card)[0]
-        let other = VaultReading.finds(in: ["Delta Dental", "Member Name: BO LIND", "Member ID: XZB123456789"], from: Self.copy)[0]
+        let anna = VaultReading.finds(in: ["Larkfield Dental", "Member Name: ANNA ERIKSSON", "Member ID: XZB123456789"], from: Self.card)[0]
+        let other = VaultReading.finds(in: ["Larkfield Dental", "Member Name: BO LIND", "Member ID: XZB123456789"], from: Self.copy)[0]
         var waiting = anna
         waiting.assignment = .person("anna")
         let value = VaultReading.normalized(anna.value)

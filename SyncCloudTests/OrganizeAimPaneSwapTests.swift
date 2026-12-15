@@ -8,8 +8,8 @@ import Sync
 /// (`CommandPaletteRouteCallSiteTests` pins the call site). Fixtures use real-looking paths: toy
 /// strings couldn't tell `OrganizeScope`'s component boundaries and tilde expansion from a `hasPrefix`.
 @Suite struct OrganizeAimPaneSwapTests {
-    static let leftRoot = "/Users/abhishek/Library/CloudStorage/iCloud"
-    static let rightRoot = "/Users/abhishek/Library/CloudStorage/Dropbox"
+    static let leftRoot = "/Users/anna/Library/CloudStorage/iCloud"
+    static let rightRoot = "/Users/anna/Library/CloudStorage/Dropbox"
 
     private static func needsSwap(scope: String?,
                                   aimedAtRight: Bool = true,

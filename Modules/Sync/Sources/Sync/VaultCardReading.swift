@@ -150,7 +150,7 @@ extension VaultReading {
     }
 
     /// Whether a line of words alone is a label for the next line's value: it ends with a colon
-    /// or `#`, or in one of ``labelVocabulary``'s words. "Delta Dental" over a number is not one.
+    /// or `#`, or in one of ``labelVocabulary``'s words. "Larkfield Dental" over a number is not one.
     private static func isLabelLine(_ tokens: [String]) -> Bool {
         guard let last = tokens.last else { return false }
         return last.hasSuffix(":") || last.hasSuffix("#") || labelVocabulary.contains(trimmedWord(last).lowercased())

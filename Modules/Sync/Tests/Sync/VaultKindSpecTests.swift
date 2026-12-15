@@ -167,9 +167,9 @@ import Testing
                                                   "/D/Vehicles/Insurance/2025/Acme Cancellation - Dec 2025.pdf"], issuer: "Gamma")
         let reinstated = item(.insurance, "1004", ["/D/Vehicles/Insurance/2025/Acme Cancellation - Jun 2025.pdf",
                                                    "/D/Vehicles/Insurance/2025/Acme ID Card - Dec 2025.pdf"], issuer: "Delta")
-        let sold = item(.vehicles, "1005", ["/D/Vehicles/Honda/Pilot/Registration 2025.pdf", "/D/Vehicles/Honda/Pilot/Sold/Bill.pdf"],
-                        issuer: "Pilot")
-        let bought = item(.vehicles, "1006", ["/D/Vehicles/Tesla/Bill of Sale - Jan 2026.pdf"], issuer: "Tesla")
+        let sold = item(.vehicles, "1005", ["/D/Vehicles/Kestrel/Ridge/Registration 2025.pdf", "/D/Vehicles/Kestrel/Ridge/Sold/Bill.pdf"],
+                        issuer: "Ridge")
+        let bought = item(.vehicles, "1006", ["/D/Vehicles/Voltara/Bill of Sale - Jan 2026.pdf"], issuer: "Voltara")
         let ended = item(.insurance, "1007", ["/D/Home/Insurance/2025/Hearth Policy - Jan 2025-Jan 2026.pdf"],
                          issuer: "Hearth", until: VaultReading.calendarDate(year: 2026, month: 1, day: 31))
         let inForce = item(.insurance, "1008", ["/D/Home/Insurance/2026/Home Policy - Jan 2026-Jan 2027.pdf"],
@@ -195,7 +195,7 @@ import Testing
 
         #expect(VaultStandings.endWord("/D/Home/Mortgage/Payoff Letter.pdf") == "Paid off")
         #expect(VaultStandings.endWord("/D/Home/Utilities/Acme/Account Closed.pdf") == "Closed")
-        #expect(VaultStandings.endWord("/D/Vehicles/Tesla/Transfer of Title.pdf") == nil)
+        #expect(VaultStandings.endWord("/D/Vehicles/Voltara/Transfer of Title.pdf") == nil)
         #expect(VaultStandings.endWord("/D/Home/Insurance/How to cancel.pdf") == nil)
     }
 
@@ -212,11 +212,11 @@ import Testing
             for path in paths { facts.add(VaultSource(path: path, role: "Account paper", rank: 1)) }
             return VaultStandingInput(id: UUID(), value: value, category: category, facts: facts, pin: nil)
         }
-        #expect(VaultStandings.paperDate("/D/Vehicles/Tesla/Charging/Invoice - Jul 18 2025.pdf")
+        #expect(VaultStandings.paperDate("/D/Vehicles/Voltara/Charging/Invoice - Jul 18 2025.pdf")
                 == VaultReading.calendarDate(year: 2025, month: 7, day: 18))
-        #expect(VaultStandings.paperDate("/D/Vehicles/Honda/Registration/Registration 2025.pdf")
+        #expect(VaultStandings.paperDate("/D/Vehicles/Kestrel/Registration/Registration 2025.pdf")
                 == VaultReading.calendarDate(year: 2025, month: 12, day: 31))
-        #expect(VaultStandings.paperDate("/D/Vehicles/Honda/Registration/Registration 2025.pdf", latest: false)
+        #expect(VaultStandings.paperDate("/D/Vehicles/Kestrel/Registration/Registration 2025.pdf", latest: false)
                 == VaultReading.calendarDate(year: 2025, month: 1, day: 1))
         #expect(VaultStandings.paperDate("/D/Home/Utilities/Acme/2025/Bill.pdf", latest: false)
                 == VaultReading.calendarDate(year: 2025, month: 1, day: 1))
@@ -224,15 +224,15 @@ import Testing
         #expect(VaultReading.fileDate("/D/Invoice - Jul 18 2025.pdf") == VaultReading.calendarDate(year: 2025, month: 1, day: 1))
 
         // Seventeen months since a paper named for its day: current. Taken for January, it was not.
-        let heard = item(.vehicles, "2001", ["/D/Vehicles/Tesla/Charging/Invoice - Jul 18 2025.pdf"], issuer: "Volt")
+        let heard = item(.vehicles, "2001", ["/D/Vehicles/Voltara/Charging/Invoice - Jul 18 2025.pdf"], issuer: "Volt")
         // A year alone in the name runs to its end: 2025's papers are not yet silent.
-        let registered = item(.vehicles, "2002", ["/D/Vehicles/Honda/Registration/Registration 2025.pdf"], issuer: "DMV")
+        let registered = item(.vehicles, "2002", ["/D/Vehicles/Kestrel/Registration/Registration 2025.pdf"], issuer: "DMV")
         // Eighteen months and two weeks since the last day of its last paper's month.
         let silent = item(.utilities, "2003", ["/D/Home/Utilities/Wave/Bill - May 2025.pdf"], issuer: "Wave")
         let justHeard = item(.utilities, "2004", ["/D/Home/Utilities/Tide/Bill - Jul 2025.pdf"], issuer: "Tide")
         // Sold, its papers filed inside the Sale folder; the month its name gives.
-        let sold = item(.vehicles, "2005", ["/D/Vehicles/Honda/Accord/Registration/Registration 2024.pdf",
-                                            "/D/Vehicles/Honda/Accord/Sale/Carvana/Pickup - Jul 18 2025.pdf"], issuer: "Accord")
+        let sold = item(.vehicles, "2005", ["/D/Vehicles/Kestrel/Glide/Registration/Registration 2024.pdf",
+                                            "/D/Vehicles/Kestrel/Glide/Sale/Drivewell/Pickup - Jul 18 2025.pdf"], issuer: "Glide")
         // Canceled with only its folder's year: the reason gives no month it cannot know.
         let canceled = item(.insurance, "2006", ["/D/Vehicles/Insurance/2026/Gamma ID Card - Jun 2026.pdf",
                                                  "/D/Vehicles/Insurance/2026/Gamma Cancellation.pdf"], issuer: "Gamma")
@@ -251,11 +251,11 @@ import Testing
         #expect(out[canceled.id]?.tab == .archive && out[canceled.id]?.reason == "Canceled · 2026")
         #expect(out[first.id]?.tab == .current && out[second.id]?.tab == .current)
 
-        #expect(VaultStandings.endWord("/D/Vehicles/Honda/Pilot/Sale/Carvana/Purchase Agreement.pdf") == "Sold")
-        #expect(VaultStandings.endWord("/D/Vehicles/Honda/Pilot/For Sale Ads/Listing.pdf") == nil)
+        #expect(VaultStandings.endWord("/D/Vehicles/Kestrel/Ridge/Sale/Drivewell/Purchase Agreement.pdf") == "Sold")
+        #expect(VaultStandings.endWord("/D/Vehicles/Kestrel/Ridge/For Sale Ads/Listing.pdf") == nil)
         #expect(VaultStandings.endWord("/D/Health/FSA/2019/1. Jan 2019 (Closed Account).pdf") == "Closed")
         #expect(VaultStandings.endWord("/D/Home/Lease/Lease Termination - Jun 2020.pdf") == "Ended")
-        #expect(VaultStandings.endWord("/D/Home/Mortgage/Loan Transferred to Chase.pdf") == "Transferred")
+        #expect(VaultStandings.endWord("/D/Home/Mortgage/Loan Transferred to Ironleaf.pdf") == "Transferred")
         #expect(VaultStandings.endWord("/D/Home/Mortgage/Account Paid Off.pdf") == "Paid off")
         #expect(VaultStandings.endWord("/D/Home/Insurance/Policy Cancelled.pdf") == "Canceled")
         #expect(VaultStandings.endWord("/D/Home/Insurance/Cancels.pdf") == nil)
@@ -292,8 +292,8 @@ import Testing
         let silent = item("3002", ["/D/Home/Utilities/Tide/Statement - Feb 2025.pdf"], issuer: "Tide")
         // The newest paper is still told by the 1st: a sale named for a later day that month,
         // beside a bill named for the month, ends the car.
-        let sold = item("3003", ["/D/Vehicles/Honda/Civic/Bill - Jul 2026.pdf",
-                                 "/D/Vehicles/Honda/Civic/Sale/Pickup - Jul 18 2026.pdf"], issuer: "Civic", category: .vehicles)
+        let sold = item("3003", ["/D/Vehicles/Kestrel/Civic/Bill - Jul 2026.pdf",
+                                 "/D/Vehicles/Kestrel/Civic/Sale/Pickup - Jul 18 2026.pdf"], issuer: "Civic", category: .vehicles)
         let out = VaultStandings.compute([heard, silent, sold], now: now)
         #expect(out[heard.id]?.tab == .current, "\(String(describing: out[heard.id]?.reason))")
         #expect(out[silent.id]?.tab == .archive && out[silent.id]?.reason == "No paper since Feb 2025")
@@ -316,8 +316,8 @@ import Testing
         let now = VaultReading.calendarDate(year: 2026, month: 8, day: 1)!
         // A car's old insurer's cancellation, filed under its Insurance, is the newest paper
         // printing its VIN.
-        let vin = item(.vehicles, "1HGCM82633A004352", ["/D/Vehicles/Accord/Insurance/Zephyr Declarations - Jun 2026-Dec 2026.pdf",
-                                                        "/D/Vehicles/Accord/Insurance/Corvane Cancellation - Jul 2026.pdf"],
+        let vin = item(.vehicles, "1HGCM82633A004352", ["/D/Vehicles/Glide/Insurance/Zephyr Declarations - Jun 2026-Dec 2026.pdf",
+                                                        "/D/Vehicles/Glide/Insurance/Corvane Cancellation - Jul 2026.pdf"],
                        form: "VIN")
         // The new insurer's declarations and the old one's cancellation, the same month, filed
         // beside the car's own papers, not under Insurance: the tie keeps it.

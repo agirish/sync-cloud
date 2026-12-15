@@ -14,7 +14,7 @@ import Testing
         let rig = try await VaultPanelRenderTests.rig()
         VaultReadFolders.add(VaultRefreshPanelTests.root, in: rig.defaults)
         await rig.model.readDocuments(with: Shelf([
-            VaultRefreshPanelTests.dental: VaultRefreshPanelTests.card("Delta Dental", id: "XZB123456789", group: "0012345"),
+            VaultRefreshPanelTests.dental: VaultRefreshPanelTests.card("Larkfield Dental", id: "XZB123456789", group: "0012345"),
             VaultRefreshPanelTests.vision: VaultRefreshPanelTests.card("Clear Vision", id: "VSP99887766", group: "0044"),
         ]))
         let dental = try #require(rig.model.rows.first { $0.value == "XZB123456789" }?.id)
@@ -59,8 +59,8 @@ import Testing
         let saved = try #require(rig.model.confirm(dental, as: VaultModel.Draft(find)))
         let eob = VaultRefreshPanelTests.root + "/Health/Dental/EOB/EOB.pdf"
         await rig.model.readDocuments(with: Shelf([
-            VaultRefreshPanelTests.dental: VaultRefreshPanelTests.card("Delta Dental", id: "XZB123456789", group: "0012345"),
-            eob: VaultRefreshPanelTests.card("Delta Dental", id: "XZB123450789", group: "0012345"),
+            VaultRefreshPanelTests.dental: VaultRefreshPanelTests.card("Larkfield Dental", id: "XZB123456789", group: "0012345"),
+            eob: VaultRefreshPanelTests.card("Larkfield Dental", id: "XZB123450789", group: "0012345"),
         ]))
         let waiting = try #require(rig.model.finds.first { $0.value == "XZB123450789" })
         rig.model.selection = waiting.id

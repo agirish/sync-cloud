@@ -91,11 +91,11 @@ import FileExplorer
     /// their window without them. The wording is a `static func` because the alert ends in
     /// `runModal()`, which a test can't dismiss.
     @Test func theSwapPromptNamesTheFolderAndBothSources() {
-        let folder = "/Users/abhishek/Library/CloudStorage/Dropbox/Legal/Immigration"
+        let folder = "/Users/anna/Library/CloudStorage/Dropbox/Projects/Garden"
         let prompt = ContentView.organizePaneSwapPrompt(folder: folder,
                                                         aimedProvider: "Dropbox",
                                                         shownProvider: "iCloud Drive")
-        #expect(prompt.informativeText.contains("Immigration"),
+        #expect(prompt.informativeText.contains("Garden"),
                 "the prompt does not name the folder the route was about")
         #expect(prompt.informativeText.contains("Dropbox"),
                 "the prompt does not name the source the folder is in")
@@ -121,7 +121,7 @@ import FileExplorer
     /// already showing. The test above can't see that.
     @Test func theSwapPromptDoesNotConfuseTheTwoSources() throws {
         let prompt = ContentView.organizePaneSwapPrompt(
-            folder: "/Users/abhishek/Library/CloudStorage/Dropbox/Legal",
+            folder: "/Users/anna/Library/CloudStorage/Dropbox/Projects",
             aimedProvider: "Dropbox", shownProvider: "iCloud Drive")
         // "…puts <aimed> on the left" is the clause that has to name the source being moved there.
         let promise = try #require(prompt.informativeText.range(of: "on the left"),

@@ -813,9 +813,9 @@ public enum VaultStandings {
         return String(VaultReading.monthYear(date).split(separator: " ").last ?? "")
     }
 
-    /// What a paper's name or folder says ended its account: "Tesla Insurance Cancellation - Dec
+    /// What a paper's name or folder says ended its account: "Voltara Insurance Cancellation - Dec
     /// 2026.pdf", "Payoff Letter.pdf", a Sold or Sale folder, or one inside it
-    /// ("Pilot/Sale/Carvana/Purchase Agreement.pdf"). Not a bill of sale or a transfer in a name,
+    /// ("Ridge/Sale/Drivewell/Purchase Agreement.pdf"). Not a bill of sale or a transfer in a name,
     /// which as often begin one.
     static func endWord(_ path: String) -> String? {
         let name = VaultReading.letterWords(((path as NSString).lastPathComponent as NSString).deletingPathExtension)
@@ -953,7 +953,7 @@ public enum VaultCopies {
         // An account number read as Other ("Account Number" on a cover sheet) and as one account
         // kind elsewhere ("Loan Number" on the next page) is that kind, as that kind's paper names
         // it: Other is no kind, only its absence (VT53). The speaker keeps who issued it, so the
-        // title is its issuer and the kind's name ("Union Home Mortgage · Loan number"), but never
+        // title is its issuer and the kind's name ("Wrenfield Home Mortgage · Loan number"), but never
         // an insurer's for a loan printed on its paper (VD7). Two kinds that
         // disagree, or an identity kind, leave it as the best reading says.
         let kinds = Set(ordered.map(\.facts.category)).subtracting([.other])

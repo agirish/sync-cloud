@@ -57,7 +57,7 @@ import Testing
         FileNode(id: root + "/" + rel, name: (rel as NSString).lastPathComponent, isDirectory: true, children: children)
     }
     private static let taxonomy = [dir("Home", [dir("Home/Insurance", [
-        dir("Home/Insurance/2024", [file("Home/Insurance/2024/Hearth Declarations - Feb 2024-Feb 2025.pdf")]),
+        dir("Home/Insurance/2024", [file("Home/Insurance/2024/Hearth Declarations - Apr 2024-Apr 2025.pdf")]),
         dir("Home/Insurance/2025", [file("Home/Insurance/2025/Acme-Homesafe Policy - Jan 2025-Jan 2026.pdf"),
                                     file("Home/Insurance/2025/Acme-Homesafe Evidence of Insurance - Jan 2025-Jan 2026.pdf")]),
     ])])]

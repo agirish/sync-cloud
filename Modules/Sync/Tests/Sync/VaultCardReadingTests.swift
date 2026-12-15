@@ -44,7 +44,7 @@ import Testing
         #expect(Self.values(["Subscriber ID", "W135724681"]) == [Self.pair("Subscriber ID", "W135724681")])
         #expect(Self.values(["Member #:", "XZB123456789"]) == [Self.pair("Member", "XZB123456789")])
         // A plan's name over a number is no label.
-        #expect(Self.values(["Delta Dental", "12345678 PPO"]).isEmpty)
+        #expect(Self.values(["Larkfield Dental", "12345678 PPO"]).isEmpty)
     }
 
     @Test func aNameAfterItsColonIsNotPartOfTheNextLabel() {

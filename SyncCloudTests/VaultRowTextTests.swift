@@ -19,7 +19,7 @@ import Testing
         await model.opened()
         let shelf = VaultShelf([
             root + "/Immigration/Passport/Anna/scan.pdf": VaultFolderReaderTests.passport,
-            root + "/Health/Dental/ID Cards/card.pdf": ["Delta Dental", "Member Name: ANNA ERIKSSON", "Member ID: XZB123456789", "Group Number: 0012345"],
+            root + "/Health/Dental/ID Cards/card.pdf": ["Larkfield Dental", "Member Name: ANNA ERIKSSON", "Member ID: XZB123456789", "Group Number: 0012345"],
             root + "/Immigration/Notices/receipt.pdf": ["Receipt Number WAC2412345678", "I-94 Number 123456789A1"],
         ])
         await model.readDocuments(with: shelf)
