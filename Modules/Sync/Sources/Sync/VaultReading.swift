@@ -117,7 +117,7 @@ public enum VaultReading {
 
     /// Raised whenever a rule changes what is read, so the next Read Documents reads every file
     /// again rather than trusting what an older build made of it.
-    public static let version = 40
+    public static let version = 41
 
     /// Every number on a document, once each, and the numbers it only names.
     /// `roots` are the read folders and `people` the household's, for account numbers: which area
@@ -648,7 +648,7 @@ public enum VaultReading {
                     if let r = rangeStartInName.firstMatch(in: before, range: NSRange(location: 0, length: bns.length)),
                        let startMonth = monthNumber(bns.substring(with: r.range(at: 1))),
                        let startDay = Int(bns.substring(with: r.range(at: 2))) {
-                        let startYear = (startMonth, startDay) > (month, day) ? year - 1 : year
+                        let startYear = (startMonth, startDay) >= (month, day) ? year - 1 : year
                         if let start = calendarDate(year: startYear, month: startMonth, day: startDay) { return (start, true, true) }
                     }
                     return (date, true, true)
@@ -664,6 +664,21 @@ public enum VaultReading {
         if let m = yearInName.firstMatch(in: name, range: whole), let year = Int(ns.substring(with: m.range(at: 1))),
            year <= Calendar(identifier: .gregorian).component(.year, from: Date()) + yearsAheadInName {
             return calendarDate(year: year, month: 1, day: 1).map { ($0, false, false) }
+        }
+        return nil
+    }
+
+    /// The last day of a range a file's name gives ("Dec 15" in "Bill Nov 16-Dec 15 2026"), which
+    /// ``nameDate(_:readsDay:)`` dates by its first: nil when the name gives no range.
+    static func nameRangeEnd(_ path: String) -> Date? {
+        let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+        let ns = name as NSString
+        for m in monthDayYearInName.matches(in: name, range: NSRange(location: 0, length: ns.length)) {
+            let before = ns.substring(to: m.range.location)
+            guard rangeStartInName.firstMatch(in: before, range: NSRange(location: 0, length: (before as NSString).length)) != nil,
+                  let month = monthNumber(ns.substring(with: m.range(at: 1))), let day = Int(ns.substring(with: m.range(at: 2))),
+                  let year = Int(ns.substring(with: m.range(at: 3))) else { continue }
+            return calendarDate(year: year, month: month, day: day)
         }
         return nil
     }

@@ -291,8 +291,9 @@ extension VaultReading {
     /// "Lienholder Name and Address".
     private static let lienParties = #"(?:lien\s*holder|loss\s*payee|mortgagee|additional\s*interest)s?"#
     private static let lienLabel = try! NSRegularExpression(
-        pattern: #"(?<![A-Za-z])"# + lienParties + #"(?:\s*(?:/|&|and|or)\s*"# + lienParties + #")*(?![A-Za-z])"#
-            + #"(?:\s*#?\s*\d{1,2}(?!\d))?(?:\s+(?:name|clause|information|info|details|type)(?![A-Za-z]))*"#
+        // A label begins its line or its column: "Please list us as mortgagee" is a sentence.
+        pattern: #"(?:^\s*|(?<=\s\s))"# + lienParties + #"(?:\s*(?:/|&|and|or)\s*"# + lienParties + #")*(?![A-Za-z])"#
+            + #"(?:\s*#?\s*\d{1,2}(?![\dA-Za-z]))?(?:\s+(?:name|clause|information|info|details|type)(?![A-Za-z]))*"#
             + #"(?:\s*(?:and|&|/)\s*address(?![A-Za-z]))?\s*[:#\-–—]?\s*"#,
         options: [.caseInsensitive])
     /// The first words of what a heading or an empty field prints where a lienholder's name would
@@ -337,7 +338,9 @@ extension VaultReading {
             let nsName = name as NSString
             let blank = lienBlanks.contains(first)
                 || lienLabel.firstMatch(in: name, options: .anchored, range: NSRange(location: 0, length: nsName.length)) != nil
-            let isName = !blank && letters >= 3 && name.first?.isLetter == true && name.filter(\.isNumber).count < letters
+            let isName = !blank && letters >= 3
+                && (name.first?.isLetter == true || name.range(of: #"^\d+(?:st|nd|rd|th)\s"#, options: [.regularExpression, .caseInsensitive]) != nil)
+                && name.filter(\.isNumber).count < letters
             return .some(isName ? name : nil)
         }
         return nil
@@ -415,8 +418,9 @@ extension VaultReading {
         let registry = people.isEmpty ? nil : PersonRegistry(people: people)
         let household = householdWords(people)
         let folder = folderIssuer(path, under: roots, registry: registry)
-        // A kind's folder names no issuer ("Insurance", "Medical Insurance"): the paper does.
-        if let folder, !kindFolders.contains(folder.lowercased()), !isInsuranceFolder(folder) {
+        // A kind's folder names no issuer ("Insurance", "Medical Insurance"): the paper does. An
+        // insurer's does ("Tesla Insurance").
+        if let folder, !kindFolders.contains(folder.lowercased()), !isInsuranceKindFolder(folder) {
             return issuers.canonical(folder)
         }
         if let page {
@@ -612,6 +616,19 @@ extension VaultReading {
     static func isInsurancePaper(_ path: String, under roots: [String] = []) -> Bool {
         VaultReadPlan.place(of: path, under: roots).contains(where: isInsuranceFolder)
     }
+
+    /// Whether a folder is named for a kind of insurance, not an insurer: "Medical Insurance",
+    /// "Pet Insurance", never "Tesla Insurance".
+    static func isInsuranceKindFolder(_ folder: String) -> Bool {
+        let words = VaultReading.letterWords(folder)
+        guard words.last == "insurance" else { return false }
+        return Set(words.dropLast()).isSubset(of: insuranceKinds)
+    }
+    private static let insuranceKinds: Set<String> = [
+        "medical", "health", "dental", "vision", "auto", "car", "vehicle", "home", "homeowners", "renters", "condo",
+        "landlord", "life", "umbrella", "travel", "visitor", "pet", "flood", "earthquake", "motorcycle", "boat",
+        "disability", "long", "term", "care", "supplemental", "accident", "hospital",
+    ]
 
     /// Whether a folder's name says it holds insurance ("Insurance", "Visitor Insurance").
     static func isInsuranceFolder(_ folder: String) -> Bool {

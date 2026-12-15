@@ -544,11 +544,20 @@ public enum VaultStandings {
         }
         var clusters = VaultPeopleClusters(keys)
         let person = read.indices.map { keys[$0].isEmpty ? nil : "person:\(clusters.root($0))" }
+        var policyPeople: [String: Set<String>] = [:]
+        for index in read.indices {
+            guard let base = policy(read[index].0, read[index].1), let who = person[index] else { continue }
+            policyPeople[base, default: []].insert(who)
+        }
         let groups = Dictionary(grouping: read.indices) { index -> String in
             let (item, facts) = read[index]
+            // A policy's terms are one policy, whoever each was read with; but a number two people
+            // were read with, under one base, is each member's own ("VI2026884-01", "-02").
+            if let policy = policy(item, facts) {
+                guard (policyPeople[policy]?.count ?? 0) > 1 else { return "policy:" + policy }
+                return "policy:" + policy + "|" + (person[index] ?? "")
+            }
             // Whose the user said it is wins over the name it was read with.
-            // A policy's terms are one policy, whoever each was read with.
-            if let policy = policy(item, facts) { return "policy:" + policy }
             guard let person = person[index] else { return "alone:" + VaultReading.normalized(item.value) }
             // Each kind weighs by what its row says (``VaultKindSpec/weighing``); an account is
             // weighed against the same issuer's for the same person, filed under the same kinds of
@@ -649,7 +658,7 @@ public enum VaultStandings {
             guard facts.category.spec.isAccount, item.pin == nil, out[item.id]?.tab == .current else { continue }
             if let ended = Self.ended(facts, now: now, readFolders: readFolders) {
                 out[item.id] = VaultStanding(tab: .archive, reason: ended)
-            } else if holder(index) == nil, !Self.inForce(facts, now: now) {
+            } else if holder(index) == nil {
                 // Weighed as the groups above are: one company's dental and vision plans, or
                 // home and auto policies, are two accounts (``plan(of:under:)``).
                 let issuer = facts.details.first { $0.label == "Issued by" }.map { VaultReading.normalized($0.drawn(shown: true)) }
@@ -663,7 +672,8 @@ public enum VaultStandings {
         for indices in households.values where indices.count > 1 {
             for index in indices {
                 let (item, facts) = read[index]
-                guard let last = Self.papers(facts).last else { continue }
+                // A policy in force is never replaced, though it may replace another.
+                guard !Self.inForce(facts, now: now), let last = Self.papers(facts).last else { continue }
                 // Its papers stop before another's start: that one took its place. A paper dated
                 // only by its year folder starts that one on the year's first day, and ends this
                 // one on its last, the earliest and the latest it can be.
@@ -676,10 +686,11 @@ public enum VaultStandings {
         return out
     }
 
-    /// Whether an account's term runs past `now`, as a policy's in force does: no other
-    /// account replaces it while it does.
+    /// Whether an account's term runs past `now`, as a policy's in force does, through the whole
+    /// of its last day (``VaultReading/hasRunOut(_:now:timeZone:)``): no other account replaces
+    /// it while it does.
     static func inForce(_ facts: VaultReadFacts, now: Date) -> Bool {
-        facts.category.spec.isAccount && facts.validUntil.map { $0 > now } == true
+        facts.category.spec.isAccount && facts.validUntil != nil && !VaultReading.hasRunOut(facts.validUntil, now: now)
     }
 
     /// Which plan an account's paper is filed as: the kind folders it is filed under ("health/
@@ -699,7 +710,7 @@ public enum VaultStandings {
     /// sold, paid off, transferred or closed (SS), a policy's newest term has run out (SQ), or no
     /// paper has come for ``silentMonths`` (SR).
     ///
-    /// Only the number's own papers end it (``endsIt(_:of:under:)``), and only when every paper of
+    /// Only the number's own papers end it (``endsIt(_:of:form:under:)``), and only when every paper of
     /// that newest date says so: a car's new insurer's declarations, dated the month the old
     /// insurer's cancellation is, keep the car's VIN. A number still good by its own date
     /// (a policy's term, read from its papers) is never silent.
@@ -707,7 +718,7 @@ public enum VaultStandings {
         let dated = facts.sources.compactMap { source in paperDate(source.path).map { (source, $0) } }
         if let newest = dated.map(\.1).max() {
             let words = dated.filter { $0.1 == newest }.map { paper in
-                endsIt(paper.0, of: facts.category, under: readFolders).map { (paper.0.path, $0) }
+                endsIt(paper.0, of: facts.category, form: facts.form, under: readFolders).map { (paper.0.path, $0) }
             }
             if let (path, word) = words.first ?? nil, words.allSatisfy({ $0 != nil }) {
                 return word + " · " + shown(newest, of: path)
@@ -715,7 +726,7 @@ public enum VaultStandings {
         }
         // Filed in a Sold folder with no date: sold, though when is not known.
         if facts.sources.contains(where: {
-            paperDate($0.path) == nil && endsIt($0, of: facts.category, under: readFolders) == "Sold"
+            paperDate($0.path) == nil && endsIt($0, of: facts.category, form: facts.form, under: readFolders) == "Sold"
         }) { return "Sold" }
         if facts.category == .insurance, VaultReading.hasRunOut(facts.validUntil, now: now) {
             return facts.category.spec.endedWord + VaultReading.monthYear(facts.validUntil)
@@ -743,21 +754,26 @@ public enum VaultStandings {
     ///
     /// A loan is ended only by a payoff, a closing, or a sale of what it bought (a Sold or Sale
     /// folder): a termination or a cancellation (PMI, an escrow waiver, autopay), a transfer, or
-    /// a notice that the loan was sold to another servicer keeps it going. A car only by its sale
-    /// or a lease's end: its insurer's cancellation, filed beside it, cancels a policy, a payoff
-    /// a loan, and a title transferred as often brings it to the household.
-    static func endsIt(_ source: VaultSource, of category: VaultCategory, under readFolders: [String] = []) -> String? {
+    /// a notice that the loan was sold to another servicer keeps it going; a car's loan, filed on
+    /// Vehicles (`form` "Loan number"), too. A car only by its sale or its lease's end: its
+    /// insurer's cancellation, filed beside it, cancels a policy, a payoff a loan, a warranty's
+    /// termination a warranty, and a title transferred as often brings it to the household.
+    static func endsIt(_ source: VaultSource, of category: VaultCategory, form: String? = nil,
+                       under readFolders: [String] = []) -> String? {
         guard source.rank != VaultReading.Rank.mention, let word = endWord(source.path) else { return nil }
         if category == .vehicles || category == .loans, VaultReading.isInsurancePaper(source.path, under: readFolders) {
             return nil
         }
-        let soldFolder = word == "Sold" && !VaultReading.letterWords(
-            ((source.path as NSString).lastPathComponent as NSString).deletingPathExtension).contains("sold")
-        switch category {
-        case .loans: return word == "Paid off" || word == "Closed" || soldFolder ? word : nil
-        case .vehicles: return word == "Sold" || word == "Ended" ? word : nil
-        default: return word
+        let name = VaultReading.letterWords(((source.path as NSString).lastPathComponent as NSString).deletingPathExtension)
+        let soldFolder = word == "Sold" && !name.contains("sold")
+        if category == .loans || category == .vehicles && form == "Loan number" {
+            // An escrow account's, autopay's or PMI's end is not the loan's.
+            guard name.allSatisfy({ !["escrow", "impound", "autopay", "pmi"].contains($0) }),
+                  !zip(name, name.dropFirst()).contains(where: { $0 == "auto" && $1 == "pay" }) else { return nil }
+            return word == "Paid off" || word == "Closed" || soldFolder ? word : nil
         }
+        if category == .vehicles { return word == "Sold" || word == "Ended" && name.contains("lease") ? word : nil }
+        return word
     }
 
     /// An account's papers' dates, oldest first: one filed only in a year folder on that year's
@@ -782,6 +798,8 @@ public enum VaultStandings {
     /// its month ("Statement - Mar 2025") runs to that month's last day, as a year runs to Dec 31
     /// (GC4). What silence is counted from, and nothing else.
     static func latestDate(_ path: String) -> Date? {
+        // A bill named for its period came after the period's end.
+        if let end = VaultReading.nameRangeEnd(path) { return end }
         guard let date = paperDate(path) else { return nil }
         guard let named = VaultReading.nameDate(path), named.monthKnown, !named.dayKnown,
               let next = VaultReading.utc.date(byAdding: .month, value: 1, to: date) else { return date }

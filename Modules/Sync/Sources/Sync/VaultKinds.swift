@@ -88,14 +88,19 @@ public struct VaultKinds: Equatable, Sendable {
 
     public func kind(_ id: VaultCustomKind.ID) -> VaultCustomKind? { custom.first { $0.id == id } }
 
-    /// The household's kinds named as an app kind is (``appKind(named:)``: its title or its
-    /// singular, case and spaces aside), each with that kind. A kind can no longer be made or
-    /// renamed so (``VaultModel/addKind(named:group:)``, ``VaultModel/setKinds(_:)``), so each was
-    /// made before the app had its own: Insurance and Vehicles came in VD4, Work Permits and Known Traveler Numbers in VD8.
-    /// They are folded into the app's (GC3).
+    /// The household's kinds named as an app kind new since v7.2 is (``appKind(named:)``: its
+    /// title or its singular, case and spaces aside), each with that kind. A kind can no longer be
+    /// made or renamed so (``VaultModel/addKind(named:group:)``, ``VaultModel/setKinds(_:)``), so
+    /// each was made before the app had its own: Insurance and Vehicles came in VD4, Work Permits
+    /// and Known Traveler Numbers in VD8. They are folded into the app's (GC3).
     public var namedAsAppKinds: [(kind: VaultCustomKind, into: VaultCategory)] {
-        custom.compactMap { kind in Self.appKind(named: kind.name).map { (kind, $0) } }
+        custom.compactMap { kind in
+            Self.appKind(named: kind.name).flatMap { Self.newSinceV72.contains($0) ? (kind, $0) : nil }
+        }
     }
+    /// The app's kinds a household's kind may be named for because it came first: v7.2 let a
+    /// kind be renamed to any name, so one named "Visa" for a card is the household's own.
+    static let newSinceV72: Set<VaultCategory> = [.insurance, .vehicles, .ead, .knownTraveler]
 
     /// Where a number on a household kind folded into `target` goes: the move the editor's Kind
     /// makes. A read account onto an account kind goes on that card, keeping what it was read as,
