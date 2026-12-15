@@ -67,7 +67,15 @@ public struct OpenWithApps {
     /// worktree builds of this one) are one line, the copy in /Applications when there is one.
     public func list(for paths: [String]) -> [OpenWithApp] {
         guard !paths.isEmpty else { return [] }
-        let answers = paths.map { appsForType(Self.contentType(ofPath: $0)) }
+        // One Launch Services question per type, not per file (FR61-P3): 400 PDFs selected asked it
+        // 400 times at the right-click, on the main thread. The intersection below is the same
+        // over each distinct type once as over every file.
+        var types: [UTType] = []
+        for path in paths {
+            let type = Self.contentType(ofPath: path)
+            if !types.contains(type) { types.append(type) }
+        }
+        let answers = types.map { appsForType($0) }
         let firstDefault = answers[0].default
         // Apps that open every file, by bundle id where there is one, so copies of an app count
         // once and a copy listed for one type matches another listed for the next. A default

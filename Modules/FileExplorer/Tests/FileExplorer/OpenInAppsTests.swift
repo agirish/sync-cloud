@@ -184,6 +184,23 @@ import UniformTypeIdentifiers
         return apps
     }
 
+    /// FR61-P3: Launch Services is asked once per type, not once per file, and the list is the
+    /// one the per-file reading drew.
+    @Test func severalFilesOfOneTypeAskLaunchServicesOnce() {
+        var apps = Self.apps(["pdf": (Self.acrobat, [Self.safari, Self.acrobat, Self.preview]),
+                              "txt": (Self.textEdit, [Self.textEdit, Self.safari])])
+        var asked: [String] = []
+        let table = apps.appsForType
+        apps.appsForType = { type in
+            asked.append(type.preferredFilenameExtension ?? "")
+            return table(type)
+        }
+        let paths = (1...300).map { "/a/s\($0).pdf" } + ["/a/n.txt", "/a/m.txt"]
+        let list = apps.list(for: paths)
+        #expect(asked == ["pdf", "txt"], "asked \(asked.count) times")
+        #expect(list.map(\.title) == ["Safari"], "the apps that open both types, the PDF default not among them")
+    }
+
     @Test func theDefaultComesFirstThenTheOthersByName() {
         let list = Self.apps(["pdf": (Self.acrobat, [Self.safari, Self.acrobat, Self.preview])])
             .list(for: ["/a/x.pdf"])

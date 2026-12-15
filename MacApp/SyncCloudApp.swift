@@ -1492,7 +1492,7 @@ private struct ActivityWindowHost: View {
     var body: some View {
         ActivityWindow(center: .shared, activeProgress: syncManager.activeProgress,
                        activeProgressStartedAt: syncManager.activeProgressStartedAt,
-                       runWriteLock: syncManager.activeProgress.map { $0.runLockReason ?? Progress.genericRunLockReason },
+                       runWriteLock: syncManager.undoButtonLockReason,
                        scans: ActivityScanRows.rows(syncManager) { ActivityCenter.shared.doors.showScan($0) }) {
             ActivityEventsView(
                 store: .shared,
@@ -1507,7 +1507,7 @@ private struct ActivityWindowHost: View {
                     hiddenNames: { AskClaudePrivacy.hiddenFolders(in: .standard).map { ($0 as NSString).lastPathComponent } },
                     lists: { SettingsLists(settings: settings, sync: syncManager, defaults: .standard) },
                     people: { SettingsPeople(store: syncManager.filingPeopleStore) }),
-                runWriteLock: syncManager.activeProgress.map { $0.runLockReason ?? Progress.genericRunLockReason },
+                runWriteLock: syncManager.undoButtonLockReason,
                 // The one run Undo… can reverse: the last recorded, while it still tops the stack.
                 undoableRun: { syncManager.lastSyncRunUndoPreview?.records.first?.runId },
                 onUndoRun: {

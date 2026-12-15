@@ -17,6 +17,9 @@ import Testing
         // Keep Separate's ⌘Z and ⇧⌘Z: the Duplicates lens's cards and kept-separate keys, which
         // no landing reads, in a step of their own.
         "FileSyncManager+Duplicates.swift": 2,
+        // `dropRedo`'s throwaway: registered only to empty the redo stack, and taken out at once,
+        // so its handler never runs.
+        "FileSyncManager+RestructureApply.swift": 1,
     ]
 
     /// The line numbers in `text` of a registration whose handler doesn't check the flag first.

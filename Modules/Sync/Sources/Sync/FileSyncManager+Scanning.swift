@@ -632,10 +632,8 @@ extension FileSyncManager {
             Logger.shared.debug("Skipping the orphaned-temp sweep: \(activeFileOperationsCount) file operation(s) in flight")
             return false
         }
-        let scan = OrphanSweeper.findArtifacts(
-            inTrees: [rawLeftTree, rawRightTree],
-            olderThan: Date().addingTimeInterval(-OrphanSweeper.minimumAge)
-        )
+        let cutoff = Date().addingTimeInterval(-OrphanSweeper.minimumAge)
+        let scan = OrphanSweeper.findArtifacts(inTrees: [rawLeftTree, rawRightTree], olderThan: cutoff)
         if scan.rollbackCount > 0 {
             Logger.shared.debug("Leaving \(scan.rollbackCount) .rollback_ replacement backup(s) in place (restorable copies of replaced files)")
         }
@@ -644,7 +642,7 @@ extension FileSyncManager {
         let fm = fileManager
         let paths = scan.tempPaths
         Task.detached(priority: .utility) { [weak self] in
-            let removed = OrphanSweeper.removeTempArtifacts(atPaths: paths, fileManager: fm)
+            let removed = OrphanSweeper.removeTempArtifacts(atPaths: paths, fileManager: fm, olderThan: cutoff)
             guard !removed.isEmpty, let self else { return }
             await MainActor.run {
                 // Info: files moved to the Trash with nobody asking, so the only record of where
@@ -1194,7 +1192,7 @@ extension FileSyncManager {
                     let includeTags = sortOption == .tags
                     self.includeTags = includeTags
                     // `.isHiddenKey` stays on the item, never the target: a flagged link (`/etc`) is hidden.
-                    var keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .isHiddenKey, .contentModificationDateKey, .fileSizeKey, .typeIdentifierKey]
+                    var keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isHiddenKey, .contentModificationDateKey, .fileSizeKey, .typeIdentifierKey]
                     var targetKeys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey, .typeIdentifierKey]
                     if includeTags {
                         keys.append(.tagNamesKey)
@@ -1414,6 +1412,10 @@ extension FileSyncManager {
                             }
                         } else {
                             s.isDirectory = rv.isDirectory ?? false
+                            // A named pipe, socket or device is neither: the disk walk
+                            // (`FileDiffEngine.getFilesInDirectory`) keeps only files and folders,
+                            // and a warm scan must list what a cold one does (FR61-B24).
+                            if !s.isDirectory, rv.isRegularFile == false { return nil }
                         }
                     } else {
                         // Injected mock: resourceValues hits the real disk, so use the mock for

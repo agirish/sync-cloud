@@ -242,14 +242,26 @@ public class FileSyncManager: ObservableObject {
         return SyncRunUndoPreview(actionName: expected, records: lastRecordedRunRecords, runToken: token)
     }
 
+    /// The sentence an Undo button gives while a reorganization lands.
+    public static let landingUndoRefusal = "A reorganization is landing right now — Undo once it finishes."
+
+    /// Why an Undo button must wait right now, or nil: a long run going, or a reorganization
+    /// landing. Checked before `undo()`, because the handlers' own refusal during a landing
+    /// (`undoReplayBlockedByLanding`) comes after the step is consumed and gone (FR61-B3).
+    public var undoButtonLockReason: String? {
+        if let run = activeProgress { return run.runLockReason ?? Progress.genericRunLockReason }
+        if restructureLandingInProgress { return Self.landingUndoRefusal }
+        return nil
+    }
+
     /// Why Undo Last Run would refuse right now, in the user's words, or nil when it would act.
     /// Shown in Activity's Events' own alert (`undoLastSyncRunAskingFirst`), where the click
     /// happened. The advice names the main window because ⌘Z in Sync History acts on that window's
     /// own, empty undo stack.
     public var lastSyncRunUndoRefusal: String? {
-        // A long run going is the first reason: undo waits for it, as every other write does,
-        // whatever the stack holds.
-        if let run = activeProgress { return run.runLockReason ?? Progress.genericRunLockReason }
+        // A long run going, or a landing, is the first reason: undo waits for it, as every other
+        // write does, whatever the stack holds.
+        if let lock = undoButtonLockReason { return lock }
         guard lastSyncRunUndoPreview == nil else { return nil }
         guard let undoManager, undoManager.canUndo else {
             return "There’s no recent sync run to undo — the undo history resets when SyncCloud restarts."
@@ -275,11 +287,11 @@ public class FileSyncManager: ObservableObject {
     /// - Returns: The refusal, or nil when it asked (whatever the answer was).
     @discardableResult
     public func undoLastSyncRunAskingFirst(confirm: (SyncRunUndoPreview) -> Bool) -> String? {
-        guard activeProgress == nil, let preview = lastSyncRunUndoPreview else { return loggedRunUndoRefusal() }
+        guard undoButtonLockReason == nil, let preview = lastSyncRunUndoPreview else { return loggedRunUndoRefusal() }
         guard confirm(preview) else { return nil }
         // Re-read, not `preview`: the confirm is a modal, and the stack is only trusted as of now —
-        // a run may have started behind it, too.
-        guard activeProgress == nil, let current = lastSyncRunUndoPreview else { return loggedRunUndoRefusal() }
+        // a run or a landing may have started behind it, too.
+        guard undoButtonLockReason == nil, let current = lastSyncRunUndoPreview else { return loggedRunUndoRefusal() }
         // …and it must still be the run the alert listed: a second "Sync run" finishing behind the
         // modal re-arms the pairing under the same name.
         guard current.runToken == preview.runToken else {
@@ -3537,7 +3549,9 @@ public class FileSyncManager: ObservableObject {
     nonisolated static func statExists(at url: URL, fileManager activeFM: FileManaging) async -> (exists: Bool, isDirectory: Bool) {
         await Task.detached(priority: .userInitiated) {
             var isDir: ObjCBool = false
+            // A dangling link holds the name (FR61-B21): `fileExists` alone follows it.
             let exists = activeFM.fileExists(atPath: url.path, isDirectory: &isDir)
+                || entryExists(atPath: url.path, fileManager: activeFM)
             return (exists, isDir.boolValue)
         }.value
     }

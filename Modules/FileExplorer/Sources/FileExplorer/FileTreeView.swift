@@ -1498,6 +1498,8 @@ struct FileContextMenu: View {
                         // No ellipsis: it renames at once, undoably, and asks nothing more.
                         Label("Fix Name", systemImage: RiskyNameGlyph.lens)
                     }
+                    // A rename, so not on a synced copy either (FR61-B12).
+                    .disabled(syncedCopy != nil)
                     .lockedDuringRun()
                     .help("\(risky.reason) Renames it to “\(risky.sanitizedName)”, undoably.")
                     // Keep, and its only way back: keeping is durable and a kept name draws no
@@ -1712,7 +1714,8 @@ struct FileContextMenu: View {
             }
             Divider()
         }
-        SharedFileMenuItems.newFolder(at: folder.id, delegate: delegate)
+        // Beside a package, never inside it (FR61-B13).
+        SharedFileMenuItems.newFolder(at: folder.receivingFolderPath, delegate: delegate)
         Divider()
         Button(action: { delegate.handleFocus(folder) }) {
             // On the comparison panes this isolates one folder mapping; on the rail, with nothing to

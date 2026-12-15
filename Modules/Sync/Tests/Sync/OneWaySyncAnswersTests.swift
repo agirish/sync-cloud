@@ -89,6 +89,32 @@ import Testing
         #expect(sync.look().plan.steps.isEmpty)
     }
 
+    /// FR61-B8: deleted in iCloud and moved in Dropbox, *Match iCloud* did nothing and the row came
+    /// back on every pass. Matching a deletion moves Dropbox's copy to SyncCloud Removed, kept, as a
+    /// deletion in iCloud does, and the row goes.
+    @Test func matchICloudForAFileDeletedInICloudRemovesDropboxsCopy() async throws {
+        let world = try OneWayDiskWorld()
+        defer { world.remove() }
+        try run.write(world, .iCloud, "Legal/Will.pdf", "will")
+        let sync = try Sync(world: world, folders: ["Legal"])
+        sync.state.settings.whenDeletedRenamedOrMoved = .askMe
+        try await sync.run()
+        try FileManager.default.removeItem(at: world.iCloud.appendingPathComponent("Legal/Will.pdf"))
+        try run.move(world, .dropbox, "Legal/Will.pdf", "Legal/Renamed.pdf")
+        let wait = try #require(sync.look().plan.waits.first)
+        let versions = try #require(OneWaySyncAnswers.versions(for: wait.subject, in: sync.look()))
+        try #require(versions.iCloud == nil && versions.dropbox != nil, "the premise: gone in iCloud, moved in Dropbox")
+
+        try OneWaySyncAnswers.matchICloud(versions, writer: world.writer())
+        #expect(world.read(.dropbox, "Legal/Renamed.pdf") == nil)
+        #expect(world.read(.dropbox, "Legal/Will.pdf") == nil)
+        let kept = try world.writer().removed.items()
+        #expect(kept.map { world.read(account: $0.path) } == ["will"], "kept in SyncCloud Removed")
+        try await sync.run()
+        #expect(sync.look().plan.waits.isEmpty, "the row goes")
+        #expect(sync.look().plan.steps.isEmpty)
+    }
+
     @Test func renameDropboxsTooFollowsASyncedFolderRenamedInICloud() async throws {
         let world = try OneWayDiskWorld()
         defer { world.remove() }

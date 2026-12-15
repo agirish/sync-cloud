@@ -34,7 +34,11 @@ extension FileSyncManager {
                 }
                 let folder = URL(fileURLWithPath: copy.path)
                 var renumbered: [MoveItemState] = []
+                // The folders this copy makes, taken away again if it fails (FR61-B17).
+                let made = Self.foldersToMake(for: folder, fileManager: fm)
                 do {
+                    // Never into a document, as the filing it follows refuses.
+                    try Self.refuseDocumentDestination(folder, fileManager: fm)
                     try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: nil)
                     // The account's own name for it, placed by date where the folder is governed.
                     let landing = Self.filingLanding(
@@ -47,7 +51,8 @@ extension FileSyncManager {
                     var target = folder.appendingPathComponent(name)
                     var n = 2
                     let stem = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
-                    while fm.fileExists(atPath: target.path) {
+                    // A dangling link holds its name too (`entryExists`).
+                    while Self.entryExists(atPath: target.path, fileManager: fm) {
                         target = folder.appendingPathComponent(stem + " \(n)" + (ext.isEmpty ? "" : "." + ext))
                         n += 1
                     }
@@ -61,6 +66,7 @@ extension FileSyncManager {
                     }
                 } catch {
                     Self.putBack(renumbered, in: folder, fileManager: fm)
+                    Self.removeIfEmpty(made, fileManager: fm)
                     Logger.shared.warning("Filing: couldn’t copy “\(landed.lastPathComponent)” to \(copy.path): \(error.localizedDescription)")
                 }
             }

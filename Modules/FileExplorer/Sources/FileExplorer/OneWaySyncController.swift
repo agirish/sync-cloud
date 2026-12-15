@@ -309,9 +309,22 @@ public final class OneWaySyncController: ObservableObject {
 
     /// Why `button`'s answer can't be given now, or nil: the help on the disabled button.
     public func answerRefusal(for button: OneWaySyncNoticeButton) -> String? {
+        // FR61-B7: one answer at a time. An answer saves the record it read before writing, so a
+        // second one given meanwhile (Stop Syncing This File during a long move) would be undone
+        // by the first one's save.
+        if isAnswering, Self.answersAPassRecords.contains(button) || Self.answersThatWrite.contains(button) {
+            return Self.answeringRefusal
+        }
         guard Self.answersAPassRecords.contains(button), !answersAllowed else { return nil }
         return Self.pausedRefusal
     }
+
+    /// The row answers that write and record their own change, beside ``answersAPassRecords``.
+    nonisolated static let answersThatWrite: Set<OneWaySyncNoticeButton> = [
+        .stopSyncing, .moveToSyncCloudRemoved, .renameDropboxsToo, .createInDropboxAndSync,
+    ]
+
+    nonisolated static let answeringRefusal = "Wait for the change you asked for to finish"
 
     nonisolated static let pausedRefusal = "Paused — resume to sync"
 
@@ -394,6 +407,10 @@ public final class OneWaySyncController: ObservableObject {
 
     private var statusWatch: AnyCancellable?
 
+    /// The Dropbox folders the watch was last armed for: the record's synced folders when it was
+    /// armed. Set in a test process too, where no watch starts, so a test can see it re-armed.
+    private(set) var dropboxFoldersWatched: [String] = []
+
     /// A whole-sync stop whose cause has gone (Dropbox opened again, its uploads caught up,
     /// iCloud back) clears at once, and the pill with it.
     func clearStopsThatCleared() {
@@ -453,15 +470,18 @@ public final class OneWaySyncController: ObservableObject {
         watchChanges()
         watcher?.stop()
         watcher = nil
-        guard refusal == nil, let record else { return }
+        guard let record else { dropboxFoldersWatched = []; return }
         let parent = OneWaySyncDisk.canonicalPath(URL(fileURLWithPath: record.dropboxParent.path))
         let folders = record.syncedFolders.map { parent + "/" + $0.dropboxPath }
         // While the loose files sync, the parent itself, which holds the synced folders too.
         let loose = record.looseFiles != nil ? parent : nil
+        let roots = loose.map { [$0] } ?? folders
+        dropboxFoldersWatched = roots
+        guard refusal == nil else { return }
         let watcher = FolderWatcher(history: .userDefaults(.standard, key: "oneWaySyncWatchHistory"), latency: 0.5) { [weak self] batch in
             Task { @MainActor in self?.arrivals.note(batch, syncedFolders: folders, looseFilesIn: loose, at: Date()) }
         }
-        watcher.watch(Set((loose.map { [$0] } ?? folders).map(FolderWatchRoot.init)), replay: .none)
+        watcher.watch(Set(roots.map(FolderWatchRoot.init)), replay: .none)
         self.watcher = watcher
     }
 
@@ -1286,6 +1306,10 @@ public final class OneWaySyncController: ObservableObject {
             try marker(for: record).claim(OneWaySyncMacMarker(
                 hardwareID: hardwareID, macName: Self.macName, claimedAt: OneWaySyncHistoryStore.seconds(Date())))
         } catch {
+            // FR61-B20: the store may be half-written (the old record gone, or the new one saved
+            // and the marker not claimed). Read back what is on disk, so the window doesn't go on
+            // showing the sync as it was.
+            reload()
             return "SyncCloud couldn’t save the sync: \(error.localizedDescription)"
         }
         center.clearOneWaySync(center.oneWaySync.rows.map(\.id).filter { $0.hasPrefix(OneWaySyncRows.prefix) })
@@ -1495,8 +1519,11 @@ public final class OneWaySyncController: ObservableObject {
         for path in paths {
             let canonical = OneWaySyncDisk.canonicalPath(URL(fileURLWithPath: path))
             let name = (path as NSString).lastPathComponent
-            // The Dropbox parent itself holds every synced folder, and the loose files.
-            if canonical == places.dropboxParent.path, !record.syncedFolders.isEmpty || record.looseFiles != nil {
+            // The Dropbox parent itself holds every synced folder, and the loose files, and so does
+            // every folder above it, the Dropbox folder included (FR61-B6).
+            let parent = places.dropboxParent.path
+            let holdsParent = canonical == parent || canonical == "/" || parent.hasPrefix(canonical + "/")
+            if holdsParent, !record.syncedFolders.isEmpty || record.looseFiles != nil {
                 return "“\(name)” holds \(record.syncedFolders.isEmpty ? "files" : "folders") synced from iCloud — turn one-way sync off before moving or deleting it."
             }
             guard canonical.hasPrefix(base) else { continue }

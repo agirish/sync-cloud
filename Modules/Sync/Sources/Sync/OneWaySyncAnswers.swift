@@ -189,9 +189,15 @@ public enum OneWaySyncAnswers {
 
     /// *Match iCloud* for a file changed in Dropbox: Dropbox's copy goes back to iCloud's name,
     /// and takes iCloud's contents when they differ (Dropbox's version kept); a copy deleted in
-    /// Dropbox is copied again.
+    /// Dropbox is copied again. A file deleted in iCloud is matched by moving Dropbox's copy to
+    /// SyncCloud Removed, kept, as a deletion in iCloud is (FR61-B8).
     public static func matchICloud(_ versions: OneWaySyncVersions, writer: OneWaySyncWriter) throws {
-        guard let i = versions.iCloud else { return }
+        guard let i = versions.iCloud else {
+            guard let d = versions.dropbox else { return }
+            _ = try writer.moveToRemoved(dropboxPath: d.path, cause: .deletedInICloud, iCloudPath: nil,
+                                         expected: OneWaySyncExpectedState(d), recordedID: d.documentID)
+            return
+        }
         guard var d = versions.dropbox, !versions.isConflictedCopy else {
             try writer.copy(from: i.path, to: i.path, needsDownload: !i.isDownloaded)
             return

@@ -107,6 +107,13 @@ public struct FileNode: Identifiable, Hashable, Codable, Sendable {
         guard isDirectory, let kind, kind != "public.folder" else { return false }
         return UTType(kind)?.conforms(to: .package) == true
     }
+
+    /// The folder an item pasted or made "here" on this row goes into: the row itself for a plain
+    /// folder, its parent for a file or a package. A package is one document to its user, so
+    /// Paste Here or New Folder on `Notes.rtfd` lands beside it, never inside (FR61-B13).
+    public var receivingFolderPath: String {
+        isDirectory && !isPackage ? id : (id as NSString).deletingLastPathComponent
+    }
 }
 
 extension Array where Element == FileNode {

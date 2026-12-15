@@ -31,6 +31,51 @@ import Foundation
         #expect(unique.path == expected)
     }
 
+    /// FR61-B14: a folder's name is whole. Keep Both of "Photos 2024.05" numbers the end of the
+    /// name, as Finder does, rather than treating ".05" as an extension.
+    @Test func testGenerateUniqueURLNumbersAWholeFolderName() throws {
+        let mockFM = MockFileManager()
+        try mockFM.createDirectory(at: URL(fileURLWithPath: "/dst/Photos 2024.05"), withIntermediateDirectories: true)
+
+        let folder = FileSyncManager.generateUniqueURL(for: URL(fileURLWithPath: "/dst/Photos 2024.05"),
+                                                       fileManager: mockFM, keepsExtension: false)
+        #expect(folder.path == "/dst/Photos 2024.05 2")
+        // The default still keeps a file's extension.
+        mockFM.virtualDisk["/dst/a.pdf"] = MockFileManager.FileStub(isDirectory: false, attributes: nil, contents: nil)
+        #expect(FileSyncManager.generateUniqueURL(for: URL(fileURLWithPath: "/dst/a.pdf"), fileManager: mockFM).path
+                == "/dst/a 2.pdf")
+    }
+
+    /// Which incoming items keep their extension when numbered: a file and a package do, a plain
+    /// folder doesn't, and neither does a symlink (it is numbered as the file it is).
+    @Test func testNumberingKeepsAnExtensionForFilesAndPackagesOnly() throws {
+        let root = try makeCanonicalTempRoot(prefix: "keeps-ext")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fm = FileManager.default
+        let folder = root.appendingPathComponent("Photos 2024.05")
+        let package = root.appendingPathComponent("Notes.rtfd")
+        let file = root.appendingPathComponent("a.pdf")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        try fm.createDirectory(at: package, withIntermediateDirectories: true)
+        try Data().write(to: file)
+
+        #expect(!FileSyncManager.numberingKeepsExtension(of: folder, fileManager: fm))
+        #expect(FileSyncManager.numberingKeepsExtension(of: package, fileManager: fm))
+        #expect(FileSyncManager.numberingKeepsExtension(of: file, fileManager: fm))
+    }
+
+    /// FR61-B13: what "here" means on a row. A plain folder receives; a file or a package hands
+    /// over to its parent, so Paste Here and New Folder never write inside a document.
+    @Test func testReceivingFolderIsTheParentForAPackageOrAFile() {
+        let folder = FileNode(id: "/r/Taxes", name: "Taxes", isDirectory: true, kind: "public.folder")
+        let package = FileNode(id: "/r/Notes.rtfd", name: "Notes.rtfd", isDirectory: true, kind: "com.apple.rtfd")
+        let file = FileNode(id: "/r/a.pdf", name: "a.pdf", isDirectory: false)
+        #expect(package.isPackage, "premise: the fixture is a package")
+        #expect(folder.receivingFolderPath == "/r/Taxes")
+        #expect(package.receivingFolderPath == "/r")
+        #expect(file.receivingFolderPath == "/r")
+    }
+
     // MARK: ensureParentDirectoryExists
 
     @Test func testEnsureParentThrowsWhenParentIsAFile() throws {

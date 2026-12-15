@@ -521,10 +521,13 @@ import Testing
         let forms = world.root.appendingPathComponent("Tax/2013/Forms")
         #expect(fm.fileExists(atPath: forms.path))
 
+        // With no ledger offering the landing, ⌘Z leaves its redo: what this test drives.
+        world.manager.restructureStore = nil
         undo.undo()
         // The undo/redo handlers enqueue their moves as Tasks, so wait for the disk to show them.
         await waitUntil("the era rename is undone") {
             fm.fileExists(atPath: federal.path) && !fm.fileExists(atPath: forms.path)
+                && !world.manager.restructureLandingInProgress
         }
         #expect(undo.canRedo)
 
@@ -534,6 +537,48 @@ import Testing
         }
         #expect(fm.fileExists(atPath: forms.path), "⌘⇧Z replays the landing forward")
         #expect(undo.canUndo, "the redo re-arms its own undo")
+    }
+
+    /// FR61-B5: ⌘Z of a landing settles the ledger and the survey as the card's Undo does: the
+    /// record reads Undone, the survey points back at the folder it was applied under, and the
+    /// card's Undo has nothing left to do. The landing's redo goes; the step below it stays.
+    @Test @MainActor func commandZOfALandingSettlesTheLedgerAndTheSurvey() async throws {
+        let world = try await RestructureApplyTests.makeWorld()
+        defer { try? FileManager.default.removeItem(at: world.root.deletingLastPathComponent()) }
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        world.manager.undoManager = undo
+        final class Flag { var undone = false }
+        let older = Flag()
+        undo.beginUndoGrouping()
+        undo.registerUndo(withTarget: older) { $0.undone = true }
+        undo.endUndoGrouping()
+        let appliedUnder = try #require(world.manager.filingProfileDirectoryId)
+
+        undo.beginUndoGrouping()
+        let outcome = await world.manager.applyPlan(world.manifest)
+        undo.endUndoGrouping()
+        #expect(outcome.refusal == nil)
+        let id = world.manifest.manifestId
+        #expect(world.manager.filingProfileDirectoryId != appliedUnder,
+                "the premise: the landing re-pointed the survey")
+
+        undo.undo()
+        await waitUntil("⌘Z settles the ledger", timeout: 20) {
+            !world.manager.restructureLandingInProgress && world.manager.activeFileOperationsCount == 0
+        }
+        #expect(FileManager.default.fileExists(
+            atPath: world.root.appendingPathComponent("Tax/2013/Federal Tax").path), "the files are back")
+        let record = world.manager.restructureStore?.applied.first { $0.manifest.manifestId == id }
+        #expect(record?.undoneAt != nil, "the card reads Undone")
+        #expect(record?.undoSummary == FileSyncManager.undoneByCommandZSummary)
+        #expect(world.manager.filingProfileDirectoryId == appliedUnder, "the survey points back")
+        let card = await world.manager.undoReorganisation(manifestId: id)
+        #expect(card.refusal?.contains("already undone") == true, "\(card.refusal ?? "nil")")
+        #expect(!undo.canRedo, "the landing's redo would re-apply what the ledger calls undone")
+        #expect(undo.canUndo && !older.undone, "the step below the landing stays")
+        undo.undo()
+        #expect(older.undone)
     }
 
     /// The engine-level undo refusals: an unknown manifest, and a survey that moved on after the

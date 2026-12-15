@@ -134,6 +134,36 @@ import Sync
 
     /// A run the reader stopped ends grey, not as a problem: its sentence says so in the app's own
     /// words, or its run was cancelled, and it never lights the dot, seen or unseen.
+    /// FR61-B3: a row's Undo waits while the main window's writes do (a run, a reorganization
+    /// landing), and is checked at the click, not only when the row drew: undone then, the step
+    /// would be taken by handlers that refuse, and lost.
+    @Test func aRowsUndoWaitsWhileWritesWaitAndKeepsItsStep() {
+        let center = ActivityCenter()
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        center.watchUndo(undo)
+        let target = NSObject()
+        var undone = 0
+        undo.beginUndoGrouping()
+        undo.registerUndo(withTarget: target) { _ in undone += 1 }
+        undo.setActionName("Move")
+        undo.endUndoGrouping()
+        center.record(OperationBanner.success("Moved “a.pdf”", undoable: true), finishedRun: nil, seen: true)
+        let moved = center.recent[0]
+        #expect(center.undoRefusal(for: moved) == nil, "premise: the row's step is on top")
+        var lock: String? = "A reorganization is landing right now — Undo once it finishes."
+        center.undoLock = { lock }
+
+        #expect(center.undoRefusal(for: moved) == lock)
+        #expect(center.undo(moved) == lock)
+        #expect(undone == 0)
+        #expect(undo.canUndo, "the step was consumed")
+
+        lock = nil
+        #expect(center.undo(moved) == nil)
+        #expect(undone == 1)
+    }
+
     @Test func aStopIsGreyAndNeverAProblem() {
         #expect(ActivityMessage.saysStopped("Stopped. Saved 2 of 6 as PDF."))
         #expect(ActivityMessage.saysStopped("Canceled. Saved 1 rotated copy"))

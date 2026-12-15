@@ -247,6 +247,10 @@ import Testing
         try Data("j".utf8).write(to: root.appendingPathComponent("\u{0301}combining-first.txt"))
         try fm.createSymbolicLink(at: root.appendingPathComponent("link.txt"),
                                   withDestinationURL: root.appendingPathComponent("dir/a.txt"))
+        // A named pipe: neither a file nor a folder. The disk walk keeps only those two, so the
+        // tree walk must leave it out too, or a warm Compare shows it Missing and a cold one
+        // doesn't (FR61-B24).
+        try #require(mkfifo(root.appendingPathComponent("dir/pipe").path, 0o644) == 0)
         let container = placement.container.isEmpty ? root : root.appendingPathComponent(placement.container)
         let targets = placement.baseHoldsTheTargets ? root : outside
         let prefix = placement.container.isEmpty ? "" : placement.container + "/"

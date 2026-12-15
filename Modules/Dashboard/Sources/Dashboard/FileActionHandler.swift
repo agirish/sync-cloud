@@ -274,18 +274,14 @@ public class FileActionHandler {
     }
 
     public func pasteItems(_ nodes: [FileNode], to targetDir: FileNode, isCut: Bool) {
-        let validDestinationPath = targetDir.isDirectory ? targetDir.id : URL(fileURLWithPath: targetDir.id).deletingLastPathComponent().path
-        pasteItems(nodes, toPath: validDestinationPath, isCut: isCut)
+        pasteItems(nodes, toPath: targetDir.receivingFolderPath, isCut: isCut)
     }
     
     /// Resolves the directory, as `pasteItems(_:to:isCut:)` does, and hands over to
     /// `pasteClipboard(toPath:)`, which decides which clipboard to paste. One place answers where
     /// a paste goes, one what is pasted.
     public func pasteClipboard(to targetDir: FileNode) {
-        let destination = targetDir.isDirectory
-            ? targetDir.id
-            : URL(fileURLWithPath: targetDir.id).deletingLastPathComponent().path
-        pasteClipboard(toPath: destination)
+        pasteClipboard(toPath: targetDir.receivingFolderPath)
     }
 
     /// ⌘C / ⌘X: into the app's own clipboard and onto the system pasteboard, so ⌘C here and ⌘V in

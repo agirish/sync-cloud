@@ -102,10 +102,11 @@ import Foundation
         let attrs = try mockFM.attributesOfItem(atPath: "/dst/new.txt")
         #expect(attrs[.size] as? Int == 100)
 
-        // The replaced file must stay recoverable even without a Trash: the hidden in-place
-        // backup survives and is returned as the overwritten handle for undo.
+        // The replaced file must stay recoverable even without a Trash: it is kept beside the new
+        // one, visibly, and returned as the overwritten handle for undo (FR61-B16).
         let backup = try #require(overwritten)
-        #expect(backup.lastPathComponent.hasPrefix(".rollback_"))
+        #expect(backup.path == "/dst/new (replaced).txt")
+        #expect(!mockFM.virtualDisk.keys.contains { $0.contains(".rollback_") }, "no hidden copy is left")
         #expect(mockFM.virtualDisk[backup.path]?.attributes?[FileAttributeKey.size] as? Int == 5)
     }
 

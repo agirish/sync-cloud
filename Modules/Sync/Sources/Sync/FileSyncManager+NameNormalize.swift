@@ -56,6 +56,12 @@ extension FileSyncManager {
         // All may be hashing.
         if refusedDuringVerifyAll("Wait for Verify All to finish before normalizing names") { return }
         guard !selected.isEmpty, !isNormalizingNames else { return }
+        // A rename, so refused where Rename is: a copy one-way sync keeps is renamed in iCloud,
+        // and renamed here it would read as Dropbox's own change (FR61-B12).
+        if let refusal = oneWaySyncRefusal?(selected.map(\.id)) {
+            banner = .refusal(refusal, log: .info)
+            return
+        }
         isNormalizingNames = true
         defer { isNormalizingNames = false }
 
@@ -116,6 +122,12 @@ extension FileSyncManager {
         let undoItems = result.moves.sorted { pathDepth($0.from.path) < pathDepth($1.from.path) }
         let n = result.moves.count
         registerMoveUndo(items: undoItems, actionName: "Normalize \(CountedNoun.phrase(n, "Name"))", fileManager: fm)
+        // In History as the moves they are, as Rename's is, in the registration's own turn (FR61-B12).
+        let runId = UUID()
+        recordSyncHistory(result.moves.map {
+            SyncHistoryRecord(runId: runId, action: .move, sourcePath: $0.from.path, destPath: $0.to.path,
+                              backupPath: $0.overwritten?.path)
+        })
 
         // Drop the fixed rows; anything that failed stays listed for a retry.
         let doneSet = Set(result.doneIDs)

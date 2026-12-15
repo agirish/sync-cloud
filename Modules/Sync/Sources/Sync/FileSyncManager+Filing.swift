@@ -1984,6 +1984,31 @@ extension FileSyncManager {
         return found
     }
 
+    /// Refuses a filing into a document: a folder that is, or sits inside, a package, or one the
+    /// filing would create under a package's name. Every route that files into a folder asks it:
+    /// a card, an Automations rule, a statement copy to another account (FR61-B17).
+    nonisolated static func refuseDocumentDestination(_ folder: URL, fileManager fm: FileManaging) throws {
+        if let document = enclosingPackage(of: folder) {
+            throw FileOperationError.destinationIsADocument(name: document.lastPathComponent)
+        }
+        if let document = newPackageSegment(of: folder, fileManager: fm) {
+            throw FileOperationError.destinationIsADocument(name: document)
+        }
+    }
+
+    /// The folders a filing into `folder` will make, deepest first: what ``removeIfEmpty(_:fileManager:)``
+    /// takes away again if the filing fails, so no empty year or account folder stays behind with
+    /// no undo to remove it.
+    nonisolated static func foldersToMake(for folder: URL, fileManager fm: FileManaging) -> [String] {
+        var made: [String] = []
+        var missing = folder
+        while !fm.fileExists(atPath: missing.path), missing.pathComponents.count > 1 {
+            made.append(missing.path)
+            missing = missing.deletingLastPathComponent()
+        }
+        return made
+    }
+
     /// The move and list-drop. No undo registration: the caller registers, so a batch is one undo.
     /// `presents: false` is a batch's: it reports a failure in its outcome, logged, and says all
     /// of them once (``presentFilingFailures(_:)``), rather than each replacing the last.
@@ -2047,25 +2072,15 @@ extension FileSyncManager {
                 // `Budget 2025.numbers` and its `Data/` like any folder, so a suggestion can name
                 // one; a file moved in vanishes from Finder and can be dropped at the app's next
                 // save. Asked here, where every route ends: the engine, the router, a model's
-                // answer, a folder the user typed.
-                if let document = Self.enclosingPackage(of: destFolder) {
-                    throw FileOperationError.destinationIsADocument(name: document.lastPathComponent)
-                }
-                // And so is a folder the filing would create under a package's name: `Notes.rtfd`
+                // answer, a folder the user typed. So is a folder the filing would create under a
+                // package's name: `Notes.rtfd`
                 // made as a plain folder is one document to Finder once it exists, file and all.
                 // Nothing is on disk to ask yet, so the extension is asked.
-                if let document = Self.newPackageSegment(of: destFolder, fileManager: fm) {
-                    throw FileOperationError.destinationIsADocument(name: document)
-                }
+                try Self.refuseDocumentDestination(destFolder, fileManager: fm)
                 // The folders this filing makes, deepest first. A filing that fails takes them away
                 // again, or a new account's or year's folder would stay behind, empty, with no undo
                 // to remove it. The anchor exists (above), so the walk ends at it or below.
-                var made: [String] = []
-                var missing = destFolder
-                while !fm.fileExists(atPath: missing.path), missing.pathComponents.count > 1 {
-                    made.append(missing.path)
-                    missing = missing.deletingLastPathComponent()
-                }
+                let made = Self.foldersToMake(for: destFolder, fileManager: fm)
                 do {
                     try fm.createDirectory(at: destFolder, withIntermediateDirectories: true)
                     // Renamed only if the card offered a rename. The scan's proposal is what the

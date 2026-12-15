@@ -211,8 +211,8 @@ import EventsTestSupport
 
     /// Cross-volume replace where the source volume has no Trash but the permanent remove SUCCEEDS —
     /// the middle outcome between "trash the source" and "both cleanups fail → revert". The source is
-    /// permanently deleted, the replace stands, and the overwritten content comes back as the
-    /// in-place `.rollback_` backup (Trash is unavailable on this volume, so finalizeBackup keeps it).
+    /// permanently deleted, the replace stands, and the overwritten content is kept beside it as
+    /// "data (replaced).bin" (Trash is unavailable on this volume, so finalizeBackup keeps it).
     /// Uniquely exercises finalizeBackup's trash-fallback within the cross-volume replace.
     @Test func testSafeMoveCrossVolumeReplaceRemovesSourcePermanentlyWhenTrashUnsupported() async throws {
         let inner = MockFileManager()
@@ -232,9 +232,9 @@ import EventsTestSupport
         // Source permanently removed, destination holds the new content, op completes (no throw).
         #expect(inner.virtualDisk["/src/data.bin"] == nil)
         #expect(inner.virtualDisk["/dst/data.bin"]?.attributes?[FileAttributeKey.size] as? Int == 100)
-        // The overwritten old content survives as the in-place `.rollback_` backup.
+        // The overwritten old content survives beside it, under a name that says what it is.
         let backup = try #require(overwritten)
-        #expect(backup.lastPathComponent.hasPrefix(".rollback_"))
+        #expect(backup.path == "/dst/data (replaced).bin")
         #expect(inner.virtualDisk[backup.path]?.attributes?[FileAttributeKey.size] as? Int == 5)
         #expect(inner.virtualDisk.keys.contains { $0.contains(".tmp_") } == false)
     }

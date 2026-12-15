@@ -592,6 +592,11 @@ extension ContentView {
             // Only while this card's own Apply is the step on top: cards share names, and an Undo
             // under something done since would take back that instead.
             let applied = plan.rows.filter { $0.applied == true }.map { (id: $0.id, change: $0.change) }
+            // A run or a landing: the card keeps its Undo for later (FR61-B3).
+            if let lock = syncManager.undoButtonLockReason {
+                askClaudeChat.addNote(lock)
+                return
+            }
             guard let token = plan.undoToken, let undoing = syncManager.undoPlan(token, named: name, applied: applied) else {
                 askClaudeChat.addNote("This card can’t be undone from here: something else was done or undone since. Edit ▸ Undo takes back the latest step first.")
                 return

@@ -174,6 +174,28 @@ import Testing
         #expect(next.plan.steps.isEmpty)
     }
 
+    /// FR61-B10: the record saved before the upload wait lists the writes Dropbox hasn't reported
+    /// as pending uploads, so a quit during the wait still hears a refusal reported later.
+    @Test func aQuitDuringTheUploadWaitKeepsThePendingUploads() async throws {
+        let world = try OneWayDiskWorld()
+        defer { world.remove() }
+        try run.write(world, .iCloud, "Finance/a.pdf", "a", modified: OneWaySyncRunTests.earlier)
+        let sync = try Sync(world: world, folders: ["Finance"])
+        try await sync.run()
+        try run.write(world, .iCloud, "Finance/b.pdf", "b", modified: OneWaySyncRunTests.earlier)
+
+        let store = sync.store
+        let seen = LockedBox<OneWaySyncRecord?>(nil)
+        sync.duringUploadWait = {
+            if case .ready(let record, _, _) = store.loadRecord(on: OneWayWorld.binding) { seen.withLock { $0 = record } }
+        }
+        try await sync.run()
+        let saved = try #require(seen.withLock { $0 })
+        #expect(saved.files.map(\.dropboxPath).contains("Finance/b.pdf"), "the premise: the write is recorded")
+        #expect(saved.pendingUploads.map(\.dropboxPath) == ["Finance/b.pdf"],
+                "a quit now would never hear whether Dropbox took it")
+    }
+
     /// A removed file whose copy in SyncCloud Removed was emptied since syncs as a new file when
     /// its ID comes back to a synced folder; it isn't moved back from a place it isn't.
     @Test func aRemovedFileEmptiedFromSyncCloudRemovedIsCopiedWhenItComesBack() async throws {

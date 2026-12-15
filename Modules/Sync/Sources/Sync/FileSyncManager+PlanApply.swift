@@ -399,7 +399,10 @@ extension FileSyncManager {
     /// on disk, with the rows of `applied` it didn't put back.
     public func undoPlan(_ token: UUID, named name: String,
                          applied: [(id: Int, change: AskClaudePlan.Change)]) -> Task<[Int], Never>? {
-        guard let undoManager, undoManager.canUndo, planUndoToken == token, undoManager.undoActionName == name else { return nil }
+        // Not while writes wait (FR61-B3): during a landing the handlers would refuse after the
+        // step was taken, and the card would lose its Undo with nothing put back.
+        guard undoButtonLockReason == nil,
+              let undoManager, undoManager.canUndo, planUndoToken == token, undoManager.undoActionName == name else { return nil }
         // Not its name, as Apply's line leaves out the title: Claude writes it, and it can name a
         // file in a folder the Vault reads.
         Logger.shared.info("Ask Claude card: Undo of \(CountedNoun.phrase(applied.count, "change"))")

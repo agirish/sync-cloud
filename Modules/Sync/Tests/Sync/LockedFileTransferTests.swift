@@ -201,4 +201,32 @@ import Testing
         #expect(trash.names.isEmpty)
         #expect(m.banner?.message.contains("it’s locked") == true, "banner: \(m.banner?.message ?? "nil")")
     }
+
+    /// FR61-B2: the banner says "unlock it, then undo again", so the next ⌘Z retries the copy left
+    /// in place: it is a step of its own, not gone from the stack.
+    @MainActor
+    @Test func theNextUndoRetriesACopyLeftInPlace() async throws {
+        let base = try scratch()
+        defer { removeUnlocking(base) }
+        let trash = ScratchTrash(in: base)
+        let source = base.appendingPathComponent("src/plain.txt")
+        let destination = base.appendingPathComponent("dst/plain.txt")
+        try Data("plain".utf8).write(to: source)
+        try FileSyncManager.safeCopyItem(at: source, to: destination, fileManager: trash)
+
+        let m = undoManagerHost()
+        let undo = try #require(m.undoManager)
+        await m.registerCopyUndo(items: [(source: source, destination: destination, overwritten: nil)],
+                                 actionName: "Copy 1 Item", fileManager: trash).value
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: destination.path)
+        undo.undo()
+        await waitUntil("the copy undo drains") { m.activeFileOperationsCount == 0 && undo.canUndo }
+        #expect(FileManager.default.fileExists(atPath: destination.path), "the premise: the locked copy stayed")
+
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: destination.path)
+        undo.undo()
+        await waitUntil("the retry trashes the copy") { m.activeFileOperationsCount == 0 && !trash.names.isEmpty }
+        #expect(trash.names == ["plain.txt"])
+        #expect(undo.redoActionName == "Copy 1 Item", "the retry redoes as the copy it undid")
+    }
 }

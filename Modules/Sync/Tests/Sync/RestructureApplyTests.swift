@@ -1112,6 +1112,67 @@ import Testing
         }
     }
 
+    /// Puts a stranger at `destination` the moment the landing's "is it free?" probe has looked,
+    /// as Finder or a cloud app writing there between the probe and the move would. The probe's
+    /// second half (`attributesOfItem`) answers "nothing there" and then the file appears.
+    final class RacingWriteDisk: ForwardingFileManaging<FileManager>, @unchecked Sendable {
+        let destinationSuffix: String
+        private let lock = NSLock()
+        private var wrote = false
+        init(over inner: FileManager, destinationSuffix: String) {
+            self.destinationSuffix = destinationSuffix
+            super.init(inner: inner)
+        }
+        override func attributesOfItem(atPath path: String) throws -> [FileAttributeKey: Any] {
+            if path.hasSuffix(destinationSuffix) {
+                lock.lock()
+                let first = !wrote
+                wrote = true
+                lock.unlock()
+                if first {
+                    try Data("stranger".utf8).write(to: URL(fileURLWithPath: path))
+                    throw CocoaError(.fileReadNoSuchFile, userInfo: [NSFilePathErrorKey: path])
+                }
+            }
+            return try inner.attributesOfItem(atPath: path)
+        }
+    }
+
+    /// FR61-B23: a file written at a destination between the landing's probe and its move is
+    /// replaced, its old copy trashed. ⌘Z must put that copy back, not leave it in the Trash.
+    @Test func undoPutsBackWhatARacingWriteHadPutAtADestination() async throws {
+        let world = try await Self.makeWorld { trash in
+            RacingWriteDisk(over: trash, destinationSuffix: "/Documents/Tax/2013/Forms/ca-540.pdf")
+        }
+        defer { try? FileManager.default.removeItem(at: world.root.deletingLastPathComponent()) }
+        let destination = world.root.appendingPathComponent("Tax/2013/Forms/ca-540.pdf").path
+        let undo = UndoManager()
+        world.manager.undoManager = undo
+        world.manager.permanentDeleteConfirmer = { _ in true }
+
+        let outcome = await world.manager.applyPlan(world.manifest)
+        #expect(outcome.refusal == nil)
+        #expect(outcome.collisions == 2, "premise: the two known collisions (the 1040s, the 2016 receipts), not the racing write")
+        #expect(try String(contentsOfFile: destination, encoding: .utf8) == "ca-540",
+                "premise: the landing replaced the stranger")
+        #expect(world.trash.names.count == 1, "premise: the stranger went to the Trash")
+
+        undo.undo()
+        let original = world.root.appendingPathComponent("Tax/2013/State Tax/ca-540.pdf")
+        // The stranger was written into Forms, which is Federal Tax renamed: the same ⌘Z renames it
+        // back, so the stranger comes back in Federal Tax.
+        let strangerBack = world.root.appendingPathComponent("Tax/2013/Federal Tax/ca-540.pdf").path
+        await waitUntil("⌘Z restores the landing", timeout: 20) {
+            world.manager.activeFileOperationsCount == 0
+                && FileManager.default.fileExists(atPath: original.path)
+                && (try? String(contentsOfFile: strangerBack, encoding: .utf8)) == "stranger"
+        }
+        #expect(try String(contentsOf: original, encoding: .utf8) == "ca-540")
+        #expect((try? String(contentsOfFile: strangerBack, encoding: .utf8)) == "stranger",
+                "the replaced file stayed in the Trash — now: \(Self.treeList(world.root))")
+        #expect(world.trash.names.isEmpty)
+    }
+
     /// An undo that could do NOTHING — the tree fully reshaped since — must not mark the record
     /// undone or re-point the survey: the kept profile would describe a tree that does not
     /// exist, and the record could never be retried.
@@ -1372,7 +1433,9 @@ import Testing
             .contains { $0.manifest.manifestId == id }, "premise: the landing is in t's ledger")
 
         undo.undo()     // the landing's moves
-        await waitUntil("the landing's moves are undone", timeout: 20) { world.manager.activeFileOperationsCount == 0 }
+        await waitUntil("the landing's moves are undone", timeout: 20) {
+            world.manager.activeFileOperationsCount == 0 && !world.manager.restructureLandingInProgress
+        }
         undo.undo()     // the hide
         let old = RestructureStore(directory: world.profiles, profileId: "t")
         #expect(old.applied.contains { $0.manifest.manifestId == id },

@@ -597,7 +597,9 @@ extension FileSyncManager {
                     case .replace:
                         guard await land(child, at: target, itemName: name) else { return }
                     case .keepBoth:
-                        guard await land(child, at: Self.generateUniqueURL(for: target, fileManager: fm), itemName: name) else { return }
+                        let free = Self.generateUniqueURL(for: target, fileManager: fm,
+                                                          keepsExtension: Self.numberingKeepsExtension(of: child, fileManager: fm))
+                        guard await land(child, at: free, itemName: name) else { return }
                     }
                 }
                 if isMove, !abandonedAtCancel, progress?.isCancelled != true {
@@ -677,12 +679,16 @@ extension FileSyncManager {
                         }
                         continue
                     }
-                    targetURL = Self.generateUniqueURL(for: targetURL, fileManager: fm)
+                    targetURL = Self.generateUniqueURL(for: targetURL, fileManager: fm,
+                                                       keepsExtension: Self.numberingKeepsExtension(of: sourceURL, fileManager: fm))
                 } else {
                     // Stat with isDirectory so the prompt can warn that replacing a folder replaces
                     // its whole contents, as Finder does.
                     var targetIsDir: ObjCBool = false
-                    if fm.fileExists(atPath: targetURL.path, isDirectory: &targetIsDir) {
+                    // A dangling link takes the name too: `fileExists` follows it and says free,
+                    // and the copy then fails on it with no prompt (FR61-B21).
+                    if fm.fileExists(atPath: targetURL.path, isDirectory: &targetIsDir)
+                        || Self.entryExists(atPath: targetURL.path, fileManager: fm) {
                         // Merge needs two real folders: `fileExists` follows a symlink, and merging
                         // through one would write into the tree it points at. A package is a
                         // document (`isMergeableFolder`).
@@ -724,7 +730,9 @@ extension FileSyncManager {
                         }
                         switch resolution {
                         case .replace: break
-                        case .keepBoth: targetURL = Self.generateUniqueURL(for: targetURL, fileManager: fm)
+                        case .keepBoth:
+                            targetURL = Self.generateUniqueURL(for: targetURL, fileManager: fm,
+                                                               keepsExtension: Self.numberingKeepsExtension(of: sourceURL, fileManager: fm))
                         case .merge where offersMerge:
                             do {
                                 // The nesting guard a Replace gets from `land`: merging a folder into
@@ -904,6 +912,18 @@ extension FileSyncManager {
                 present(failure, logged: false)
             }
         } else if !nodes.isEmpty {
+            // A replaced item the Trash refused is kept beside the item that replaced it, under a
+            // name that says so (FR61-B16): said here too, or it is a full-size copy nobody knew of.
+            let keptBeside = transferred.compactMap { item -> (kept: URL, by: URL)? in
+                guard let kept = item.overwritten, Self.isKeptBeside(kept, destination: item.to) else { return nil }
+                return (kept, item.to)
+            }
+            if let first = keptBeside.first {
+                banner = .warning(keptBeside.count == 1
+                    ? "The “\(first.by.lastPathComponent)” it replaced couldn’t go to the Trash, so it’s kept beside the new one as “\(first.kept.lastPathComponent)”, for you to keep or delete."
+                    : "\(keptBeside.count) replaced items couldn’t go to the Trash, so each is kept beside the item that replaced it, named “… (replaced)”, for you to keep or delete.",
+                    log: .loggedAtSite)
+            }
             // Every item was skipped for already being at its target (both panes on one provider
             // at the same path, say). Say so, or it looks like a dropped click. Only for this
             // cause: a collision Skip or a Cancel was the user's own choice a moment ago.
@@ -1432,6 +1452,14 @@ extension FileSyncManager {
                 throw error
             }
         }
+    }
+
+    /// ``trashRetryingRefusal(_:fileManager:midTransfer:)`` on the real disk, for the app's own
+    /// callers outside this package (Ask Claude's card Undo): the user's item takes the same ladder
+    /// every Undo in here takes (FR61-B15).
+    @discardableResult
+    public nonisolated static func trashUserItem(_ url: URL) throws -> URL? {
+        try trashRetryingRefusal(url, fileManager: FileManager.default)
     }
 
     /// The domain and code of an error and everything under it (``LogError/codeChain(_:)``), then

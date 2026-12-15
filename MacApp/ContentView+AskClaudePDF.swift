@@ -354,7 +354,8 @@ struct AskClaudePDFCards {
     let reveal: (_ path: String, _ with: [String], _ door: EditorRevealInBrowse.Door) -> Void
     let download: (String) -> Void
     /// Undo's move to the Trash; a test moves to a folder of its own instead.
-    var trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+    /// The ladder Undo takes everywhere else: a permission refusal is retried once (FR61-B15).
+    var trash: (URL) throws -> Void = { try FileSyncManager.trashUserItem($0) }
 
     var appFontScale: CGFloat { fontScale() }
     var glassHue: LiquidGlassHue { hue() }

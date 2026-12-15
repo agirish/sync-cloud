@@ -55,9 +55,9 @@ extension FileSyncManager {
         /// Where a Replace kept the item it replaced.
         enum ReplacedItemPlace: Equatable, Sendable {
             case trash
-            /// A volume with no Trash: the hidden backup beside the destination, by its name.
-            /// Nothing sweeps it: `OrphanSweeper` takes only staging names, never `.rollback_`.
-            case hiddenBesideDestination(name: String)
+            /// The Trash refused it (a volume with no Trash, say): kept beside the destination, by
+            /// its name, "Report (replaced).pdf" (FR61-B16). Nothing sweeps it.
+            case besideDestination(name: String)
         }
 
         var errorDescription: String? {
@@ -99,8 +99,8 @@ extension FileSyncManager {
                 switch replaced {
                 case nil: return text
                 case .trash: return text + " The item it replaced is in the Trash."
-                case .hiddenBesideDestination(let backup):
-                    return text + " The item it replaced is kept beside it as the hidden “\(backup)”, which nothing removes."
+                case .besideDestination(let kept):
+                    return text + " The item it replaced couldn’t go to the Trash, so it is kept beside it as “\(kept)”, for you to keep or delete."
                 }
             }
         }
@@ -244,13 +244,23 @@ extension FileSyncManager {
     }
     
     
+    /// Whether the item at `url`, numbered for Keep Both, keeps its extension: a file, a package
+    /// and a symlink do; a plain folder doesn't, since its name has none. Duplicate's rule
+    /// (`keepsExtension: !isDirectory || isPackage`), read from disk.
+    public nonisolated static func numberingKeepsExtension(of url: URL, fileManager fm: FileManaging) -> Bool {
+        !isMergeableFolder(url, fileManager: fm)
+    }
+
     /// Finds a free name near `url` by appending " 2", " 3", … A name is taken when it exists on
     /// disk or is in `reserved`, which lets a bulk run that resolves every destination before its
     /// parallel copies avoid giving two items the same path.
-    public nonisolated static func generateUniqueURL(for url: URL, fileManager: FileManaging = FileManager.default, reserved: Set<String> = [], caseSensitiveVolume: Bool = true) -> URL {
+    ///
+    /// `keepsExtension` false numbers the whole name, for a folder: "Photos 2024.05 2", where a
+    /// file's rule would give "Photos 2024 2.05" (FR61-B14). See ``numberingKeepsExtension(of:fileManager:)``.
+    public nonisolated static func generateUniqueURL(for url: URL, fileManager: FileManaging = FileManager.default, reserved: Set<String> = [], caseSensitiveVolume: Bool = true, keepsExtension: Bool = true) -> URL {
         let directory = url.deletingLastPathComponent()
-        let filename = url.deletingPathExtension().lastPathComponent
-        let extensionStr = url.pathExtension
+        let filename = keepsExtension ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent
+        let extensionStr = keepsExtension ? url.pathExtension : ""
 
         // On a case-insensitive destination, match the reserved set case-insensitively, as
         // `fileExists` already does on disk, or two case-variant items get one path and the second
@@ -297,20 +307,23 @@ extension FileSyncManager {
         caseSensitiveVolume: Bool,
         fileManager: FileManaging
     ) -> Bool {
+        // `entryExists`, not `fileExists`: a dangling link holds the name too, and the plain rename
+        // would fail on it (FR61-B21). The stat first and `fileExists` last, so the check ends where
+        // it always did.
         !isCaseOnlyRenaming(source: source, destination: destination, caseSensitiveVolume: caseSensitiveVolume)
-            && fileManager.fileExists(atPath: destination.path)
+            && entryExists(at: destination, fileManager: fileManager)
     }
 
     /// Finalizes the `.rollback_<UUID>` backup the atomic replace left beside the destination and
     /// returns a restorable URL for the overwritten item, or nil when nothing was replaced. Prefers
     /// the Trash. **When the Trash doesn't take it, for any reason (no Trash on a network share, a
-    /// busy item, a refusal), the backup stays where it is**: deleting it would make Replace
-    /// destroy the old file outright. The dot name hides it from the panes; undo
-    /// restores it, and an unused one is left behind, recoverable by hand.
+    /// busy item, a refusal), the backup stays beside the destination**: deleting it would make
+    /// Replace destroy the old file outright. Undo restores it either way.
     ///
-    /// In the Trash it takes its real name with " (replaced)" ("Report (replaced).pdf", " 2" when
-    /// taken), since Finder hides a dot name there and the old version could not be found (FR61
-    /// U3). A rename that fails leaves the dot name, and the log says where it is.
+    /// Wherever it is, it takes its real name with " (replaced)" ("Report (replaced).pdf", " 2"
+    /// when taken): Finder hides a dot name in the Trash, so the old version could not be found
+    /// (FR61 U3), and beside the destination a hidden one was a full-size copy nobody knew of and
+    /// nothing swept (FR61-B16). A rename that fails leaves the dot name, and the log says where.
     private nonisolated static func finalizeBackup(
         _ backupURL: URL?,
         replacing destinationURL: URL,
@@ -331,21 +344,29 @@ extension FileSyncManager {
         let trashed = refusal == nil
         if trashed {
             recovered = (trashedURL as URL?).map {
-                nameReplacedItemInTrash($0, after: destinationURL.lastPathComponent, fileManager: fileManager)
+                nameReplacedItem($0, after: destinationURL.lastPathComponent, in: "the Trash", fileManager: fileManager)
             }
         } else {
-            recovered = backupURL
+            recovered = nameReplacedItem(backupURL, after: destinationURL.lastPathComponent,
+                                         in: "its folder", fileManager: fileManager)
         }
         // The record of where the replaced version went (the per-file collision line a Replace also
         // writes is Debug): INFO, or WARN when the Trash refused it and it stays hidden beside it.
-        if let refusal {
-            Logger.shared.warning("Replaced \(destinationURL.path) — couldn’t move the previous version to the Trash (\(refusal)); it is kept hidden beside it at \(backupURL.path)")
+        if let refusal, let recovered {
+            Logger.shared.warning("Replaced \(destinationURL.path) — couldn’t move the previous version to the Trash (\(refusal)); it is kept beside it at \(recovered.path)")
         } else if let recovered {
             Logger.shared.info("Replaced \(destinationURL.path) — previous version recoverable at \(recovered.path)")
         } else {
             Logger.shared.info("Replaced \(destinationURL.path) — previous version moved to the Trash")
         }
         return recovered
+    }
+
+    /// Whether a Replace's `overwritten` item was kept beside `destination` because the Trash
+    /// refused it, rather than put in the Trash (FR61-B16).
+    nonisolated static func isKeptBeside(_ overwritten: URL, destination: URL) -> Bool {
+        overwritten.deletingLastPathComponent().standardizedFileURL.path
+            == destination.deletingLastPathComponent().standardizedFileURL.path
     }
 
     /// "Report (replaced).pdf" for a replaced "Report.pdf": the name a replaced item takes in
@@ -357,19 +378,20 @@ extension FileSyncManager {
         return "\(stem) (replaced).\(ext)"
     }
 
-    /// Renames a backup the Trash took to ``replacedItemName(for:)`` beside it, or leaves it as it
-    /// is when that fails. Returns where it is.
-    private nonisolated static func nameReplacedItemInTrash(_ trashed: URL, after name: String,
-                                                            fileManager: FileManaging) -> URL {
+    /// Renames a backup to ``replacedItemName(for:)`` in the folder it is in (`place`, for the
+    /// log: the Trash, or the destination's), or leaves it as it is when that fails. Returns where
+    /// it is.
+    private nonisolated static func nameReplacedItem(_ backup: URL, after name: String, in place: String,
+                                                     fileManager: FileManaging) -> URL {
         let wanted = generateUniqueURL(
-            for: trashed.deletingLastPathComponent().appendingPathComponent(replacedItemName(for: name)),
+            for: backup.deletingLastPathComponent().appendingPathComponent(replacedItemName(for: name)),
             fileManager: fileManager)
         do {
-            try fileManager.moveItem(at: trashed, to: wanted)
+            try fileManager.moveItem(at: backup, to: wanted)
             return wanted
         } catch {
-            Logger.shared.warning("Couldn’t name the replaced copy of “\(name)” in the Trash; it stays there as \(trashed.lastPathComponent): \(LogError.describe(error))")
-            return trashed
+            Logger.shared.warning("Couldn’t name the replaced copy of “\(name)” in \(place); it stays there as \(backup.lastPathComponent): \(LogError.describe(error))")
+            return backup
         }
     }
 
@@ -741,9 +763,10 @@ extension FileSyncManager {
                             let previous = finalizeBackup(backupURL, replacing: destinationURL, fileManager: fileManager)
                             Logger.shared.warning("Cross-volume replace of \(destinationURL.path) failed at source cleanup, and the original at \(sourceURL.path) may have been partly removed — the complete copy stays at the destination\(previous.map { "; the item it replaced is at \($0.path)" } ?? ""): \(LogError.describe(cleanupError))")
                             // The alert says where the replaced item went: the Trash, or with no
-                            // Trash, the hidden backup `finalizeBackup` left in place.
+                            // Trash, beside the destination, where `finalizeBackup` kept it.
                             let kept: FileOperationError.ReplacedItemPlace? = previous.map {
-                                $0 == backupURL ? .hiddenBesideDestination(name: $0.lastPathComponent) : .trash
+                                isKeptBeside($0, destination: destinationURL)
+                                    ? .besideDestination(name: $0.lastPathComponent) : .trash
                             }
                             throw FileOperationError.originalPartlyRemoved(name: sourceURL.lastPathComponent,
                                                                            replacedItemKeptAt: kept)

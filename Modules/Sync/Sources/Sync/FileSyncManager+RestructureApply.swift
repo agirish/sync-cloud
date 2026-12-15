@@ -269,10 +269,12 @@ extension FileSyncManager {
             // renames, then content moves, so ⌘Z moves every file out of `Forms/` before `Forms/`
             // becomes `Federal Tax/` again.
             undo.beginUndoGrouping()
+            let actionName = "Reorganize \(RestructurePaths.familyLabel(manifest.family))"
+            // First, so it runs last: the ledger and survey settle once the files are back.
+            registerLandingSettleUndo(manifestId: manifest.manifestId, actionName: actionName)
             for url in execution.createdURLs {
                 registerCreateFolderUndo(url: url, fileManager: fm)
             }
-            let actionName = "Reorganize \(RestructurePaths.familyLabel(manifest.family))"
             if !execution.renameItems.isEmpty {
                 // Renames get their own pair, not `registerMoveUndo`: its shallow identity (child
                 // count and mtime) is changed by this group's own merges into the renamed folder,
@@ -638,6 +640,15 @@ extension FileSyncManager {
         }
     }
 
+    /// The list of the steps a landing ran, when it is on disk: kept for a landing that never
+    /// finished recording (the app quit mid-apply), whose card and Undo name it.
+    public func landingJournalPath(of record: RestructureStore.AppliedRecord) -> String? {
+        guard let directory = filingProfilesDirectory else { return nil }
+        let path = RestructureLandingJournal.url(manifestId: record.manifest.manifestId,
+                                                 profileId: record.appliedUnderProfileId ?? "", in: directory).path
+        return fileManager.fileExists(atPath: path) ? path : nil
+    }
+
     /// *Undo this reorganisation*: the ledger's inverse, run through the same guards and
     /// re-probes, then `profiles.json` re-pointed back to `appliedUnderProfileId`, kept for this.
     /// Unlike ⌘Z it survives a quit. A file that moved on since is skipped and reported.
@@ -686,13 +697,8 @@ extension FileSyncManager {
         // inverse is the plan's, without collision names, so replaying it could move the wrong
         // file. Refuse, and point at the landing's journal, one line per action as each ran.
         guard record.summary != nil else {
-            let journalPath = filingProfilesDirectory.map {
-                RestructureLandingJournal.url(manifestId: manifestId,
-                                              profileId: record.appliedUnderProfileId ?? "", in: $0).path
-            }
-            let named = journalPath.flatMap {
-                fileManager.fileExists(atPath: $0) ? "Each step that ran is listed, in order, in \($0)." : nil
-            } ?? "No list of the steps that ran was found."
+            let named = landingJournalPath(of: record).map { "Each step that ran is listed, in order, in \($0)." }
+                ?? "No list of the steps that ran was found."
             outcome.refusal = "This landing never finished recording what it did — the app "
                 + "quit mid-apply — so its stored inverse may not match the disk and will not "
                 + "be replayed. " + named
@@ -786,6 +792,35 @@ extension FileSyncManager {
             return outcome
         }
 
+        var undoLanded = record.inverse
+        undoLanded.actions = execution.performed
+        if let failure = await settleUndoneReorganisation(record, previousId: previousId,
+                                                          undoLanded: undoLanded,
+                                                          undoSummary: outcome.summary,
+                                                          store: store,
+                                                          profilesDirectory: profilesDirectory,
+                                                          now: now) {
+            outcome.surveyRefreshFailure = failure
+            return outcome
+        }
+        outcome.producedProfileId = previousId
+        Logger.shared.info("Restructure undo \(manifestId): \(outcome.summary); verifier "
+            + (outcome.verifierMismatches.isEmpty ? "OK"
+               : "MISMATCH (\(outcome.verifierMismatches.count))")
+            + "; profile re-pointed to \(previousId)")
+        return outcome
+    }
+
+    /// The ledger and survey half of undoing a landing, once its files are back: the record marked
+    /// undone, `profiles.json` re-pointed to the folder it was applied under, and every store
+    /// reloaded from there. Shared by *Undo this reorganisation* and the landing's ⌘Z (FR61-B5),
+    /// so the two leave the same state. `undoLanded` is the inverse as it ran. Returns the
+    /// sentence saying why the survey wasn't re-pointed, or nil.
+    private func settleUndoneReorganisation(
+        _ record: RestructureStore.AppliedRecord, previousId: String,
+        undoLanded: RestructureManifest, undoSummary: String, store: RestructureStore,
+        profilesDirectory: URL, now: Date) async -> String? {
+        let manifestId = record.manifest.manifestId
         // The folder the landing left the survey in, read before the re-point moves it.
         let leavingId = filingProfileDirectoryId ?? previousId
         // Re-point back and reload from the kept directory, whose profile describes the restored
@@ -794,13 +829,12 @@ extension FileSyncManager {
             try FilingProfileStore.repointActiveProfile(to: previousId, in: profilesDirectory,
                                                         now: now)
         } catch {
-            outcome.surveyRefreshFailure = "The inverse ran, but profiles.json could not be "
+            let failure = "The inverse ran, but profiles.json could not be "
                 + "re-pointed to \(previousId): \(String(describing: error))"
-            Logger.shared.warning("Restructure undo \(manifestId): \(outcome.surveyRefreshFailure!)")
-            return outcome
+            Logger.shared.warning("Restructure undo \(manifestId): \(failure)")
+            return failure
         }
         let undoneStamp = FilingProfileStore.stamp(now)
-        let undoSummary = outcome.summary
         // Marked in the current store first (which carried the record here), then in the restored
         // directory's own copy once it is re-opened below.
         store.updateApplied(manifestId: manifestId) {
@@ -808,8 +842,6 @@ extension FileSyncManager {
             $0.undoSummary = undoSummary
         }
         // What the user made since the landing comes back with the survey.
-        var undoLanded = record.inverse
-        undoLanded.actions = execution.performed
         let ledgerCarried = leavingId != previousId
             && carryCuratedEditsBack(from: leavingId, to: previousId, in: profilesDirectory)
 
@@ -849,12 +881,7 @@ extension FileSyncManager {
             // A folder its own re-derive left without a survey gets it back, off this actor.
             await finishInterruptedSurveyReplay()
         }
-        outcome.producedProfileId = previousId
-        Logger.shared.info("Restructure undo \(manifestId): \(outcome.summary); verifier "
-            + (outcome.verifierMismatches.isEmpty ? "OK"
-               : "MISMATCH (\(outcome.verifierMismatches.count))")
-            + "; profile re-pointed to \(previousId)")
-        return outcome
+        return nil
     }
 
     /// Carries the user's edits made since a landing back onto the folder its Undo re-points to,
@@ -892,6 +919,74 @@ extension FileSyncManager {
         FileSyncManager.carryProfileArtifacts(from: producedId, to: previousId, in: directory,
                                               fm: fileManager, names: [])
         return ledgerCarried
+    }
+
+    // MARK: - The landing's ⌘Z settles the ledger
+
+    /// What an Undone card says a ⌘Z did, where the card's Undo gives its own counts.
+    static let undoneByCommandZSummary = "by ⌘Z"
+
+    /// Registered first in a landing's ⌘Z group, so it runs last: queued behind the group's moves,
+    /// it settles the ledger and the survey as *Undo this reorganisation* does (FR61-B5). Without
+    /// it ⌘Z put the files back while the ledger still said Applied and the survey described the
+    /// reorganized tree, and the card's Undo then failed with "Nothing could be moved back".
+    func registerLandingSettleUndo(manifestId: String, actionName: String) {
+        undoManager?.registerUndo(withTarget: self) { target in
+            guard !target.undoReplayBlockedByLanding(actionName) else { return }
+            // Held from here, as a landing holds it, until the ledger is settled: a ⌘⇧Z in between
+            // would replay the moves under a ledger about to say Undone, so it gives way.
+            target.restructureLandingInProgress = true
+            let slot = target.claimFileOperationSlot()
+            Task {
+                defer { target.restructureLandingInProgress = false }
+                // An empty operation on the serial queue: past it, the group's moves have run.
+                await target.enqueueFileOperation(slot: slot) {}
+                await target.settleLandingUndoneByCommandZ(manifestId: manifestId)
+            }
+        }
+    }
+
+    /// The ledger and survey half of a landing's ⌘Z, run once its files are back, while the caller
+    /// holds `restructureLandingInProgress`. Settles only the landing the ledger offers to undo, as
+    /// the card's Undo does. The landing's redo goes, since it would re-apply what the ledger now
+    /// records as undone; the steps below it stay, as they describe the tree ⌘Z restored.
+    func settleLandingUndoneByCommandZ(manifestId: String) async {
+        let lead = "⌘Z of reorganization \(manifestId)"
+        guard let store = restructureStore, let profilesDirectory = filingProfilesDirectory,
+              let record = store.undoableReorganisation(currentProfileId: filingProfileDirectoryId),
+              record.manifest.manifestId == manifestId,
+              let previousId = record.appliedUnderProfileId else {
+            Logger.shared.warning("\(lead): the files were moved back, but the ledger doesn’t "
+                + "offer this landing to undo now, so it and the survey were left as they are")
+            return
+        }
+        if let failure = await settleUndoneReorganisation(
+            record, previousId: previousId, undoLanded: record.inverse,
+            undoSummary: Self.undoneByCommandZSummary, store: store,
+            profilesDirectory: profilesDirectory, now: Date()) {
+            banner = .warning("The reorganization was undone, but the folder survey couldn’t be "
+                + "pointed back at the restored folders. " + failure, log: .loggedAtSite)
+            return
+        }
+        if let undo = undoManager { Self.dropRedo(of: undo) }
+        Logger.shared.info("\(lead): the ledger records it as undone and the survey is re-pointed "
+            + "to \(previousId), as Undo This Reorganization… leaves them; its redo is gone")
+    }
+
+    /// Empties `undo`'s redo stack and keeps every undo step. Registering anything outside an undo
+    /// or redo clears the redo stack, so a throwaway registration does it and is then taken out.
+    /// Event grouping is off for it at level 0, or the emptied group would stay as a blank step.
+    static func dropRedo(of undo: UndoManager) {
+        guard undo.canRedo, !undo.isUndoing, !undo.isRedoing else { return }
+        final class Throwaway {}
+        let throwaway = Throwaway()
+        let groupsByEvent = undo.groupsByEvent
+        if undo.groupingLevel == 0 { undo.groupsByEvent = false }
+        undo.beginUndoGrouping()
+        undo.registerUndo(withTarget: throwaway) { _ in }
+        undo.endUndoGrouping()
+        undo.groupsByEvent = groupsByEvent
+        undo.removeAllActions(withTarget: throwaway)
     }
 
     // MARK: - The renames' own ⌘Z pair
@@ -1236,9 +1331,15 @@ extension FileSyncManager {
                 var performed = action
                 FileSyncManager.recordIdentity(of: srcPath, into: &performed, fm: fm)
                 do {
-                    try FileSyncManager.safeMoveItem(at: URL(fileURLWithPath: srcPath),
-                                                    to: URL(fileURLWithPath: dstPath),
-                                                    fileManager: fm)
+                    let replaced = try FileSyncManager.safeMoveItem(at: URL(fileURLWithPath: srcPath),
+                                                                    to: URL(fileURLWithPath: dstPath),
+                                                                    fileManager: fm)
+                    if let replaced {
+                        // A folder that appeared at `dst` after the probe was replaced whole. The
+                        // rename's ⌘Z can't hold a backup, so say where it went (FR61-B23).
+                        Logger.shared.warning("Restructure: \(dst)/ appeared during the landing and "
+                            + "was replaced; the folder that was there is in the Trash at \(replaced.path)")
+                    }
                     out.renamed += 1
                     if identity == .changed { out.changedSince.append("\(src)/") }
                     out.renameItems.append((from: URL(fileURLWithPath: srcPath),
@@ -1291,7 +1392,7 @@ extension FileSyncManager {
                     // The size is read from disk now, before the move, while the source path is
                     // still the manifest's. The window since the probe is bounded: a file that
                     // appears at the destination meanwhile is replaced by `safeMoveItem`, which
-                    // trashes the old copy and logs, so it is recoverable.
+                    // trashes the old copy; ⌘Z puts it back (`overwritten`, FR61-B23).
                     //
                     // No digest: a same-volume move is a rename, and hashing would read every
                     // file while the landing blocks all else. `md5` stays on
@@ -1300,12 +1401,12 @@ extension FileSyncManager {
                     let attributes = try? fm.attributesOfItem(atPath: srcPath)
                     performed.bytes = attributes?[.size] as? Int
                     FileSyncManager.recordIdentity(from: attributes, into: &performed)
-                    try FileSyncManager.safeMoveItem(at: URL(fileURLWithPath: srcPath),
-                                                    to: destination, fileManager: fm)
+                    let replaced = try FileSyncManager.safeMoveItem(at: URL(fileURLWithPath: srcPath),
+                                                                    to: destination, fileManager: fm)
                     out.filesMoved += 1
                     if identity == .changed { out.changedSince.append(src) }
                     out.moveItems.append((from: URL(fileURLWithPath: srcPath),
-                                          to: destination, overwritten: nil))
+                                          to: destination, overwritten: replaced))
                     out.performed.append(performed)
                 } catch {
                     out.skipped.append("\(src) could not be moved: \(error.localizedDescription)")
@@ -1354,13 +1455,13 @@ extension FileSyncManager {
                 var performed = action
                 FileSyncManager.recordIdentity(of: srcPath, into: &performed, fm: fm)
                 do {
-                    try FileSyncManager.safeMoveItem(at: URL(fileURLWithPath: srcPath),
-                                                    to: URL(fileURLWithPath: dstPath),
-                                                    fileManager: fm)
+                    let replaced = try FileSyncManager.safeMoveItem(at: URL(fileURLWithPath: srcPath),
+                                                                    to: URL(fileURLWithPath: dstPath),
+                                                                    fileManager: fm)
                     out.foldersMovedWhole += 1
                     if identity == .changed { out.changedSince.append("\(src)/") }
                     out.moveItems.append((from: URL(fileURLWithPath: srcPath),
-                                          to: URL(fileURLWithPath: dstPath), overwritten: nil))
+                                          to: URL(fileURLWithPath: dstPath), overwritten: replaced))
                     out.performed.append(performed)
                 } catch {
                     out.skipped.append("\(src)/ could not be moved: \(error.localizedDescription)")

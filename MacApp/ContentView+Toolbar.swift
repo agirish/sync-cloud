@@ -361,7 +361,7 @@ extension ContentView {
             ToolbarItem(placement: .principal) {
                 RunCapsuleHost(activeProgress: syncManager.activeProgress,
                                activeProgressStartedAt: syncManager.activeProgressStartedAt,
-                               center: .shared, runWriteLock: runWriteLockReason,
+                               center: .shared, runWriteLock: syncManager.undoButtonLockReason,
                                scans: ActivityScanRows.rows(syncManager) { ActivityCenter.shared.doors.showScan($0) },
                                message: capsuleMessage,
                                style: toolbarStyles.run ?? .ring)

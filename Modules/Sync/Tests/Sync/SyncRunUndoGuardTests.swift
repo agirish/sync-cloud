@@ -292,6 +292,43 @@ func registerGroup(_ manager: FileSyncManager, name: String, marker: UndoMarker)
         #expect(marker.undone == true, "the run's end did not let the undo through")
     }
 
+    /// FR61-B3: a reorganization landing holds Undo Last Run as a run does. Undone then, the
+    /// step would be consumed by handlers that refuse, and nothing moved back.
+    @Test func historyClickDuringALandingWaitsAndSaysWhy() {
+        let manager = isolatedManager()
+        defer { removeHistoryStoreFiles(manager.syncHistoryStore) }
+        let marker = UndoMarker()
+        registerGroup(manager, name: "Sync run", marker: marker)
+        manager.recordSyncHistory([record(run: UUID())])
+        manager.restructureLandingInProgress = true
+
+        var asked = 0
+        #expect(manager.undoLastSyncRunAskingFirst(confirm: { _ in asked += 1; return true })
+                == FileSyncManager.landingUndoRefusal)
+        #expect(asked == 0)
+        #expect(marker.undone == false)
+        #expect(manager.undoManager?.canUndo == true, "the step was consumed")
+
+        manager.restructureLandingInProgress = false
+        #expect(manager.undoLastSyncRunAskingFirst(confirm: { _ in true }) == nil)
+        #expect(marker.undone == true)
+    }
+
+    /// …and a landing that starts behind the confirmation stops it too.
+    @Test func aLandingStartedBehindTheConfirmationStopsTheReversal() {
+        let manager = isolatedManager()
+        defer { removeHistoryStoreFiles(manager.syncHistoryStore) }
+        let marker = UndoMarker()
+        registerGroup(manager, name: "Sync run", marker: marker)
+        manager.recordSyncHistory([record(run: UUID())])
+        let refusal = manager.undoLastSyncRunAskingFirst(confirm: { _ in
+            manager.restructureLandingInProgress = true
+            return true
+        })
+        #expect(refusal == FileSyncManager.landingUndoRefusal)
+        #expect(marker.undone == false)
+    }
+
     /// A run that starts behind the confirmation stops the reversal the alert agreed to.
     @Test func aRunStartedBehindTheConfirmationStopsTheReversal() {
         let manager = isolatedManager()

@@ -136,4 +136,99 @@ import Foundation
         #expect(FileManager.default.fileExists(atPath: landed.path),
                 "what landed after the listing must survive")
     }
+
+    // MARK: - FR61-B17: Automations and a filing's copies, as a card's filing
+
+    private func automationRow(_ src: URL, into folder: URL, anchor: URL) -> AutomationDryRunRow {
+        AutomationDryRunRow(id: src.path, fileName: src.lastPathComponent, ruleID: UUID(), ruleName: "r",
+                            verdict: .wouldFile(destination: folder.lastPathComponent),
+                            destinationDir: folder, destinationAnchor: anchor)
+    }
+
+    /// A rule's move that fails takes away the folders it made, as a card's filing does.
+    @MainActor
+    @Test func aFailedAutomationMoveTakesAwayTheFoldersItMade() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "AutomationFailedCleanup")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let src = root.appendingPathComponent("Inbox/bill.pdf")
+        try writeBytes(src, bytes: 64)
+        let anchor = root.appendingPathComponent("Provider")
+        try FileManager.default.createDirectory(at: anchor, withIntermediateDirectories: true)
+        let bills = anchor.appendingPathComponent("Bills")
+        let manager = FileSyncManager(fileManager: RefusingDisk(failingUnder: bills.path))
+
+        let outcome = await manager.applyAutomationFiling(rows: [
+            automationRow(src, into: bills.appendingPathComponent("2024"), anchor: anchor)])
+
+        #expect(outcome.filed == 0 && outcome.failed == 1)
+        #expect(FileManager.default.fileExists(atPath: src.path))
+        #expect(!FileManager.default.fileExists(atPath: bills.path), "the rule's folders stayed behind, empty")
+    }
+
+    /// A rule whose folder is a document (a package) files nothing into it.
+    @MainActor
+    @Test func anAutomationNeverFilesIntoADocument() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "AutomationIntoPackage")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let src = root.appendingPathComponent("Inbox/bill.pdf")
+        try writeBytes(src, bytes: 64)
+        let anchor = root.appendingPathComponent("Provider")
+        let package = anchor.appendingPathComponent("Notes.rtfd")
+        try writeBytes(package.appendingPathComponent("TXT.rtf"), bytes: 1)
+        try #require(try package.resourceValues(forKeys: [.isPackageKey]).isPackage == true, "premise: a package")
+        let manager = FileSyncManager(fileManager: FileManager.default)
+
+        for folder in [package, package.appendingPathComponent("2024"), anchor.appendingPathComponent("New.rtfd")] {
+            let outcome = await manager.applyAutomationFiling(rows: [automationRow(src, into: folder, anchor: anchor)])
+            #expect(outcome.filed == 0, "filed into \(folder.lastPathComponent)")
+            #expect(FileManager.default.fileExists(atPath: src.path))
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: package.path) == ["TXT.rtf"])
+        #expect(!FileManager.default.fileExists(atPath: anchor.appendingPathComponent("New.rtfd").path))
+    }
+
+    private func statementCopy(to folder: String, account: String) -> FilingCopy {
+        FilingCopy(path: folder, proposedName: nil,
+                   account: FilingAccount(root: account, ending: "0012", institution: "fairmont",
+                                          archived: false, kind: .statement))
+    }
+
+    /// A statement's copy to another account that fails takes away the year folder it made.
+    @MainActor
+    @Test func aFailedFilingCopyTakesAwayTheFolderItMade() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "FilingCopyFailedCleanup")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let landed = root.appendingPathComponent("Docs/Brokerage 1746/03. Mar 2026.pdf")
+        try writeBytes(landed, bytes: 40)
+        let hsa = root.appendingPathComponent("Docs/HSA 0012")
+        try FileManager.default.createDirectory(at: hsa, withIntermediateDirectories: true)
+        let year = hsa.appendingPathComponent("2026")
+        let manager = FileSyncManager(fileManager: RefusingDisk(failingUnder: year.path))
+
+        let done = await manager.performFilingCopies(of: landed, copies: [statementCopy(to: year.path, account: hsa.path)],
+                                                     providerRoot: nil)
+
+        #expect(done.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: year.path), "the copy's folder stayed behind, empty")
+        #expect(FileManager.default.fileExists(atPath: hsa.path), "the account was there before, and stays")
+    }
+
+    /// …and a copy whose folder is a document goes nowhere.
+    @MainActor
+    @Test func aFilingCopyNeverGoesIntoADocument() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "FilingCopyIntoPackage")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let landed = root.appendingPathComponent("Docs/Brokerage 1746/03. Mar 2026.pdf")
+        try writeBytes(landed, bytes: 40)
+        let hsa = root.appendingPathComponent("Docs/HSA 0012")
+        let package = hsa.appendingPathComponent("Notes.rtfd")
+        try writeBytes(package.appendingPathComponent("TXT.rtf"), bytes: 1)
+        let manager = FileSyncManager(fileManager: FileManager.default)
+
+        let done = await manager.performFilingCopies(of: landed, copies: [statementCopy(to: package.path, account: hsa.path)],
+                                                     providerRoot: nil)
+
+        #expect(done.isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: package.path) == ["TXT.rtf"])
+    }
 }

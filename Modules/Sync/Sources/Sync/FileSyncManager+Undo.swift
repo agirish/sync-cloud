@@ -826,6 +826,10 @@ extension FileSyncManager {
                         // Copies deleted outright, named after the loop: inside `run`'s cap they'd crowd out the
                         // failures, the only lines that carry a cause.
                         var permanentlyDeleted: [String] = []
+                        // Copies left in place for a reason that may pass (a lock, a busy file, a
+                        // backup that couldn't be read): their own undo step afterwards, so the
+                        // banner's "undo again" retries them (FR61-B2).
+                        var retryable: [CopyUndoItemState] = []
                         var undoneCopies: [(source: URL, destination: URL)] = []
                         /// Each undone copy with what this undo left at its destination, read after
                         /// every restore, since that is what the redo will find.
@@ -935,6 +939,7 @@ extension FileSyncManager {
                             // is the user's, and the undo refuses and says so.
                             if FileSyncManager.isLocked(item.destination, fileManager: fm), !item.copiedLock {
                                 leftInPlace += 1
+                                retryable.append(item)
                                 await FileSyncManager.reportUndoRefusedLockedItem(of: item.destination, actionName: actionName, run: run, on: target)
                                 continue
                             }
@@ -945,6 +950,7 @@ extension FileSyncManager {
                             let itemBackupVerdict = backupVerdict(item)
                             if let overwritten = item.overwritten, itemBackupVerdict == .indeterminate {
                                 leftInPlace += 1
+                                retryable.append(item)
                                 await FileSyncManager.reportUndoRefusedUnreadableBackup(
                                     at: overwritten, leaving: item.destination, actionName: actionName, run: run, on: target)
                                 continue
@@ -961,7 +967,7 @@ extension FileSyncManager {
                                 // permanent-delete prompt (as in deleteItems): a retry may trash
                                 // it recoverably.
                                 if !FileSyncManager.isNoTrashFailure(error) {
-                                    if error is ParkedByTrashRetry { parked += 1 } else { leftInPlace += 1 }
+                                    if error is ParkedByTrashRetry { parked += 1 } else { leftInPlace += 1; retryable.append(item) }
                                     await FileSyncManager.reportUndoTransientTrashFailure(of: item.destination, actionName: actionName, error: error, run: run, on: target)
                                 } else {
                                     trashFailures.append(item)
@@ -1050,6 +1056,14 @@ extension FileSyncManager {
                                     + (parked > 0 ? ", \(parked) \(FileSyncManager.undoParkedKind)" : "")
                                     + (declined > 0 ? ", \(declined) kept (permanent delete declined)" : "")
                                     + run.summaryNote)
+                        // Registered once this undo is done, so it is a new step, not this undo's
+                        // redo: ⌘Z tries them again. Redo of the copy goes, as after any new step.
+                        if !retryable.isEmpty {
+                            let retry = AsyncValueResolver<[CopyUndoItemState]>()
+                            await MainActor.run { target.registerCopyUndo(stateResolver: retry, actionName: actionName, fileManager: fm) }
+                            await retry.resolve(retryable)
+                            logger.info("Undo (\(actionName)): \(retryable.count) item(s) left in place are a new undo step — ⌘Z tries them again")
+                        }
                 }
             }
         }

@@ -88,10 +88,15 @@ extension FileSyncManager {
 
         // Checked before the walk: `buildTree` on a missing path returns one node, which nothing
         // downstream can tell from a real one-folder tree.
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory),
-              isDirectory.boolValue,
-              (try? FileManager.default.contentsOfDirectory(atPath: root.path)) != nil else {
+        // Off the main actor (FR61-P6): listing an iCloud root whose contents aren't downloaded
+        // can wait on the provider, and the setup sheet would hang meanwhile.
+        let readable = await Task.detached(priority: .userInitiated) {
+            var isDirectory: ObjCBool = false
+            return FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory)
+                && isDirectory.boolValue
+                && (try? FileManager.default.contentsOfDirectory(atPath: root.path)) != nil
+        }.value
+        guard readable else {
             Logger.shared.warning("Setup walk refused: \(root.path) is not a readable folder")
             return .failure(.rootUnreadable(root.path))
         }

@@ -628,7 +628,7 @@ struct ContentView: View {
     /// clears the banner that says so. Refused before `undo()`, the step stays for later.
     func refusedWhileLanding() -> Bool {
         guard syncManager.restructureLandingInProgress else { return false }
-        syncManager.banner = .refusal("A reorganization is landing right now — Undo once it finishes.", log: .info)
+        syncManager.banner = .refusal(FileSyncManager.landingUndoRefusal, log: .info)
         return true
     }
     /// What is typed in the toolbar's Go-to field. Held here rather than in the panel's state so
@@ -1526,6 +1526,7 @@ struct ContentView: View {
                     syncManager.undoManager = undoManager
                     // A Recent row's Undo is live only while its step is the newest here.
                     ActivityCenter.shared.watchUndo(undoManager)
+                    ActivityCenter.shared.undoLock = { [syncManager] in syncManager.undoButtonLockReason }
                     ActivityCenter.shared.doors = activityDoors
                 case .syncProviderQuirkSettings:
                     syncManager.ignoreGoogleDriveNewerDateOnly = settings.ignoreGoogleDriveNewerDateOnly

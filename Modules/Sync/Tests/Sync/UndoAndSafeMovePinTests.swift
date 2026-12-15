@@ -194,8 +194,8 @@ import EventsTestSupport
         #expect(mockFM.virtualDisk["/src/f.txt"] != nil)
     }
 
-    /// End-to-end Replace + Undo on a trash-less volume: the replaced file survives as a hidden
-    /// in-place backup, and undoing the copy puts it back where it was.
+    /// End-to-end Replace + Undo on a trash-less volume: the replaced file is kept beside the new
+    /// one as "f (replaced).txt", the banner says so (FR61-B16), and undoing the copy puts it back.
     @MainActor
     @Test func testReplaceOnTrashlessVolumeIsUndoableViaInPlaceBackup() async throws {
         let manager = makeManager() // collisionResolver is .replace
@@ -210,16 +210,19 @@ import EventsTestSupport
         let node = FileNode(id: "/src/f.txt", name: "f.txt", isDirectory: false)
         await manager.copyItems(nodes: [node], toPath: "/dst", fileManager: mockFM)
 
-        // Replace landed, and the old file survives as a hidden .rollback_ backup next to it.
+        // Replace landed, and the old file is kept beside it, visibly, and said.
         #expect(mockFM.virtualDisk["/dst/f.txt"]?.attributes?[FileAttributeKey.size] as? Int == 100)
-        #expect(mockFM.virtualDisk.keys.contains { $0.hasPrefix("/dst/.rollback_") })
+        #expect(mockFM.virtualDisk["/dst/f (replaced).txt"]?.attributes?[FileAttributeKey.size] as? Int == 5)
+        #expect(!mockFM.virtualDisk.keys.contains { $0.hasPrefix("/dst/.rollback_") }, "no hidden copy")
+        #expect(manager.banner?.message.contains("kept beside the new one as “f (replaced).txt”") == true,
+                "\(manager.banner?.message ?? "nil")")
 
         manager.undoManager?.undo()
 
         await waitUntil("undo restores the replaced file from the in-place backup") {
             mockFM.virtualDisk["/dst/f.txt"]?.attributes?[FileAttributeKey.size] as? Int == 5
         }
-        #expect(!mockFM.virtualDisk.keys.contains { $0.hasPrefix("/dst/.rollback_") })
+        #expect(mockFM.virtualDisk["/dst/f (replaced).txt"] == nil)
         #expect(mockFM.virtualDisk["/src/f.txt"] != nil)
     }
 

@@ -80,6 +80,23 @@ import Testing
         #expect(m.undoManager?.undoActionName == "Expand “Taxes.zip”")
     }
 
+    /// FR61-B14: a folder's name has no extension, so a taken "Photos 2024.05" expands to
+    /// "Photos 2024.05 2", as Finder names it, not "Photos 2024 2.05".
+    @Test func aDottedFolderExpandsBesideItselfUnderAWholeNameNumber() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "archive-dotted")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photos = root.appendingPathComponent("Photos 2024.05")
+        try FileManager.default.createDirectory(at: photos, withIntermediateDirectories: true)
+        try writeText("p", photos.appendingPathComponent("a.jpg"))
+        let m = manager()
+        defer { removeHistoryStoreFiles(m.syncHistoryStore) }
+        let trash = ScratchTrash(in: root)
+
+        let zip = try #require(await m.compressItems([Self.node(photos, folder: true)], fileManager: trash))
+        let folder = try #require(await m.expandArchive(Self.node(URL(fileURLWithPath: zip)), fileManager: trash))
+        #expect((folder as NSString).lastPathComponent == "Photos 2024.05 2")
+    }
+
     @Test func severalItemsZipIntoArchiveAtTheTop() async throws {
         let root = try makeCanonicalTempRoot(prefix: "archive-several")
         defer { try? FileManager.default.removeItem(at: root) }

@@ -559,7 +559,12 @@ public enum OneWaySyncRun {
         if !written.isEmpty {
             // What the steps did is saved before the wait for uploads: a quit or a crash during it
             // would otherwise leave SyncCloud's own moves and writes to read as Dropbox's next time.
-            try store.saveRecord(recordAfter(outcomes), firstRun: firstRun)
+            // Each write still unreported is listed as a pending upload (FR61-B10): a quit during
+            // the wait would otherwise drop them, and a refusal Dropbox reports later goes unheard.
+            var beforeWait = recordAfter(outcomes)
+            beforeWait.pendingUploads = pendingUploads(after: written, outcomes: outcomes, plan: plan,
+                                                       record: beforeWait, now: now())
+            try store.saveRecord(beforeWait, firstRun: firstRun)
             let reports = await confirmUploads(written.map(\.absolute))
             for upload in written {
                 switch reports[upload.absolute] ?? .notConfirmed {

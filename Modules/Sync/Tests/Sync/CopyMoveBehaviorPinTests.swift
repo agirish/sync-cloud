@@ -179,6 +179,64 @@ import EventsTestSupport
         #expect(mockFM.virtualDisk["/r/GD/Documents/Tax.pdf"] == nil, "landed at the account root, outside My Drive")
     }
 
+    // MARK: - Keep Both of a folder (FR61-B14)
+
+    /// Keep Both of the folder "Photos 2024.05" names the copy "Photos 2024.05 2", not
+    /// "Photos 2024 2.05": a folder's name has no extension. A package keeps its own.
+    @MainActor
+    @Test func keepBothOfADottedFolderNumbersTheWholeName() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "keepboth-dotted")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fm = FileManager.default
+        let src = root.appendingPathComponent("src"), dst = root.appendingPathComponent("dst")
+        for dir in ["src/Photos 2024.05", "dst/Photos 2024.05", "src/Notes.rtfd", "dst/Notes.rtfd"] {
+            try fm.createDirectory(at: root.appendingPathComponent(dir), withIntermediateDirectories: true)
+        }
+        try Data("a".utf8).write(to: src.appendingPathComponent("Photos 2024.05/a.jpg"))
+        try Data("k".utf8).write(to: src.appendingPathComponent("Notes.rtfd/TXT.rtf"))
+        let manager = makeManager()
+        manager.collisionResolver = { _ in .keepBoth }
+        let nodes = ["Photos 2024.05", "Notes.rtfd"].map {
+            FileNode(id: src.appendingPathComponent($0).path, name: $0, isDirectory: true)
+        }
+
+        _ = await manager.copyItems(nodes: nodes, toPath: dst.path, fileManager: fm)
+
+        let made = try fm.contentsOfDirectory(atPath: dst.path).sorted()
+        #expect(made == ["Notes 2.rtfd", "Notes.rtfd", "Photos 2024.05", "Photos 2024.05 2"],
+                "error: \(String(describing: manager.currentError))")
+    }
+
+    // MARK: - A dangling link at the destination (FR61-B21)
+
+    /// A broken symlink holds its name. `fileExists` follows it and says free, so the copy used
+    /// to skip the prompt and then fail on the taken name. It asks, and each answer works: Keep
+    /// Both numbers past the link, Replace puts the file where the link was.
+    @MainActor
+    @Test(arguments: [CollisionResolution.keepBoth, .replace])
+    func aDanglingLinkAtTheDestinationAsksAndEachAnswerLands(answer: CollisionResolution) async throws {
+        let root = try makeCanonicalTempRoot(prefix: "dangling-dst")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fm = FileManager.default
+        let src = root.appendingPathComponent("src"), dst = root.appendingPathComponent("dst")
+        try fm.createDirectory(at: src, withIntermediateDirectories: true)
+        try fm.createDirectory(at: dst, withIntermediateDirectories: true)
+        try Data("new".utf8).write(to: src.appendingPathComponent("a.txt"))
+        try fm.createSymbolicLink(atPath: dst.appendingPathComponent("a.txt").path, withDestinationPath: "/nonexistent/fr61-b21")
+        let manager = makeManager()
+        var asked: [FileCollision] = []
+        manager.collisionResolver = { asked.append($0); return answer }
+        manager.bulkCollisionResolver = { asked.append($0); return (answer, false) }
+        let node = FileNode(id: src.appendingPathComponent("a.txt").path, name: "a.txt", isDirectory: false)
+
+        _ = await manager.copyItems(nodes: [node], toPath: dst.path, fileManager: ScratchTrash(in: root))
+
+        #expect(asked.map(\.destinationPath) == [dst.appendingPathComponent("a.txt").path])
+        #expect(manager.currentError == nil, "\(String(describing: manager.currentError))")
+        let landed = answer == .keepBoth ? "a 2.txt" : "a.txt"
+        #expect((try? String(contentsOf: dst.appendingPathComponent(landed), encoding: .utf8)) == "new")
+    }
+
     // MARK: - Same-URL handling (source == derived target)
 
     /// Which entry point a same-URL transfer goes through.

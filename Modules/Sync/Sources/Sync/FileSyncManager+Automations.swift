@@ -439,13 +439,22 @@ extension FileSyncManager {
                     guard fm.fileExists(atPath: anchor.path) else {
                         throw FileOperationError.destinationRootUnavailable
                     }
-                    try fm.createDirectory(at: destFolder, withIntermediateDirectories: true)
-                    var dst = destFolder.appendingPathComponent(name)
-                    if FileSyncManager.entryExists(atPath: dst.path, fileManager: fm) {
-                        dst = FileSyncManager.generateUniqueURL(for: dst, fileManager: fm)   // keep both
+                    // Never into a document, and no empty folders left by a move that fails: as a
+                    // card's filing does (FR61-B17).
+                    try FileSyncManager.refuseDocumentDestination(destFolder, fileManager: fm)
+                    let made = FileSyncManager.foldersToMake(for: destFolder, fileManager: fm)
+                    do {
+                        try fm.createDirectory(at: destFolder, withIntermediateDirectories: true)
+                        var dst = destFolder.appendingPathComponent(name)
+                        if FileSyncManager.entryExists(atPath: dst.path, fileManager: fm) {
+                            dst = FileSyncManager.generateUniqueURL(for: dst, fileManager: fm)   // keep both
+                        }
+                        let overwritten = try FileSyncManager.safeMoveItem(at: src, to: dst, fileManager: fm)
+                        return .moved(to: dst, overwritten: overwritten)
+                    } catch {
+                        FileSyncManager.removeIfEmpty(made, fileManager: fm)
+                        throw error
                     }
-                    let overwritten = try FileSyncManager.safeMoveItem(at: src, to: dst, fileManager: fm)
-                    return .moved(to: dst, overwritten: overwritten)
                 } catch FileOperationError.sourceChangedSincePreview {
                     // Not phrased as a failure: nothing is wrong with the disk, and "failed" would
                     // send the user looking for a permissions problem. The file stays put.

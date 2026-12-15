@@ -188,4 +188,63 @@ import EventsTestSupport
         #expect(fm.fileExists(atPath: oldRollback.path))
         #expect(fm.fileExists(atPath: userTmpLookalike.path))
     }
+
+    /// FR61-B22: a Replace stages the user's original as `.tmp_<UUID>` by a rename, which keeps
+    /// its old content date. After a crash there, the content date says "an hour old", but the
+    /// rename was just now: the sweep checks the status-change time too and leaves it.
+    @Test func aJustRenamedOriginalWithAnOldContentDateIsNotSwept() async throws {
+        let fm = FileManager.default
+        let root = try makeCanonicalTempRoot(prefix: "sweep-ctime")
+        defer { try? fm.removeItem(at: root) }
+        let trash = ScratchTrash(in: root)
+        let original = root.appendingPathComponent("Budget.numbers")
+        try "the only copy".write(to: original, atomically: true, encoding: .utf8)
+        let old = Date().addingTimeInterval(-(OrphanSweeper.minimumAge + 600))
+        try fm.setAttributes([.modificationDate: old], ofItemAtPath: original.path)
+        let staged = root.appendingPathComponent(OrphanSweeper.newTempName())
+        try fm.moveItem(at: original, to: staged)
+
+        let cutoff = Date().addingTimeInterval(-OrphanSweeper.minimumAge)
+        let tree = await FileSyncManager.buildTree(url: root, sortOption: .name)
+        let scan = OrphanSweeper.findArtifacts(inTrees: [tree], olderThan: cutoff)
+        #expect(scan.tempPaths == [staged.path], "premise: its content date alone calls it old")
+
+        let removed = OrphanSweeper.removeTempArtifacts(atPaths: scan.tempPaths, fileManager: trash, olderThan: cutoff)
+
+        #expect(removed.isEmpty)
+        #expect(fm.fileExists(atPath: staged.path))
+        #expect(trash.names.isEmpty)
+    }
+
+    /// The same, through the sweep a refresh runs: it passes its cutoff down, so the disk's
+    /// status-change time is read, and the file is left with a line naming it.
+    @MainActor
+    @Test func theRefreshSweepLeavesAJustRenamedOriginal() async throws {
+        let fm = FileManager.default
+        let root = try makeCanonicalTempRoot(prefix: "sweep-ctime-refresh")
+        defer { try? fm.removeItem(at: root) }
+        let trash = ScratchTrash(in: root)
+        let original = root.appendingPathComponent("Budget.numbers")
+        try "the only copy".write(to: original, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-(OrphanSweeper.minimumAge + 600))],
+                             ofItemAtPath: original.path)
+        let staged = root.appendingPathComponent(OrphanSweeper.newTempName())
+        try fm.moveItem(at: original, to: staged)
+
+        let manager = FileSyncManager(fileManager: trash)
+        manager.rawLeftTree = await FileSyncManager.buildTree(url: root, sortOption: .name)
+        let log = LogCapture()
+        #expect(manager.sweepOrphanedTempArtifacts(), "premise: the sweep looked")
+        // Removal runs detached; the line naming the file is the sweep's own word that it looked
+        // and left it. Bounded: 200 reads of the log, 50 ms apart.
+        var said = false
+        for _ in 0..<200 {
+            said = await log.holds(.info, containing: "Sweep left \(staged.path)")
+            if said || !trash.names.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(said, "the sweep never said it left the file")
+        #expect(fm.fileExists(atPath: staged.path))
+        #expect(trash.names.isEmpty, "the only copy of the original went to the Trash")
+    }
 }

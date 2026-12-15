@@ -489,10 +489,16 @@ public final class ActivityCenter: ObservableObject {
         }
     }
 
+    /// Why every Undo must wait right now (a run going, a reorganization landing), or nil. Set by
+    /// the main window to its manager's `undoButtonLockReason`; read at the click as well as at
+    /// render, since a landing can start after the row drew (FR61-B3).
+    public var undoLock: @MainActor () -> String? = { nil }
+
     /// Why a row's Undo cannot act, or `nil` when it can: its step must still be the newest on the
     /// stack, as ⌘Z would take it. The way back past a newer step is ⌘Z, one step at a time.
     public func undoRefusal(for message: ActivityMessage) -> String? {
         guard let step = message.undoStep else { return "" }
+        if let lock = undoLock() { return lock }
         if redoSteps.contains(step) { return "Already undone — ⇧⌘Z in the main window puts it back." }
         guard let undoManager, undoManager.canUndo, undoSteps.contains(step) else {
             return "Nothing to undo — the undo history resets when SyncCloud restarts."
@@ -506,9 +512,12 @@ public final class ActivityCenter: ObservableObject {
     }
 
     /// Reverses the row's step on the main window's stack — the step ⌘Z there would take.
-    public func undo(_ message: ActivityMessage) {
-        guard undoRefusal(for: message) == nil else { return }
+    /// - Returns: Why it didn't, or nil when it did.
+    @discardableResult
+    public func undo(_ message: ActivityMessage) -> String? {
+        if let refusal = undoRefusal(for: message) { return refusal }
         undoManager?.undo()
+        return nil
     }
 }
 

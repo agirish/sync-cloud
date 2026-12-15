@@ -186,4 +186,51 @@ import Foundation
         #expect(!banner.message.contains("⌘Z"), "the Undo button says ⌘Z; the sentence repeats it: \(banner.message)")
         #expect(banner.isUndoable, "the ⌘Z offer is not flagged, so nothing retires it: \(banner.message)")
     }
+
+    // MARK: Engine — Fix Name is a rename (FR61-B12)
+
+    /// Recorded in Sync History as the move it is, as Rename's is.
+    @MainActor
+    @Test func normalizeRecordsEachRenameInSyncHistory() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "NameNormHistory")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let riskyURL = root.appendingPathComponent("bill\u{200B}.pdf")
+        try writeBytes(riskyURL, bytes: 10)
+        let manager = FileSyncManager()
+        manager.syncHistoryStore = makeTempHistoryStore(prefix: "NameNormHistory")
+        defer { removeHistoryStoreFiles(manager.syncHistoryStore) }
+        await manager.detectRiskyNames(in: await FileSyncManager.buildTree(url: root, sortOption: .name),
+                                       root: root, provider: .iCloud)
+        let risky = try #require(manager.riskyNames.first)
+
+        await manager.normalizeNames([risky])
+
+        let fixed = root.appendingPathComponent("bill.pdf")
+        #expect(FileManager.default.fileExists(atPath: fixed.path))
+        let records = manager.syncHistoryStore.records
+        #expect(records.map(\.action) == [.move])
+        #expect(records.first?.sourcePath == riskyURL.path)
+        #expect(records.first?.destPath == fixed.path)
+    }
+
+    /// Refused where Rename is: a copy one-way sync keeps is renamed in iCloud, so Fix Name leaves
+    /// it, with the reason, and renames nothing.
+    @MainActor
+    @Test func normalizeIsRefusedOnACopyOneWaySyncKeeps() async throws {
+        let root = try makeCanonicalTempRoot(prefix: "NameNormOneWay")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let riskyURL = root.appendingPathComponent("bill\u{200B}.pdf")
+        try writeBytes(riskyURL, bytes: 10)
+        let manager = FileSyncManager()
+        await manager.detectRiskyNames(in: await FileSyncManager.buildTree(url: root, sortOption: .name),
+                                       root: root, provider: .iCloud)
+        let risky = try #require(manager.riskyNames.first)
+        manager.oneWaySyncRefusal = { _ in "“bill.pdf” is synced from iCloud" }
+
+        await manager.normalizeNames([risky])
+
+        #expect(FileManager.default.fileExists(atPath: riskyURL.path), "it was renamed anyway")
+        #expect(manager.banner?.message == "“bill.pdf” is synced from iCloud")
+        #expect(manager.riskyNames.count == 1)
+    }
 }

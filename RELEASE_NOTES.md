@@ -67,7 +67,18 @@ Requires **macOS 26**, unchanged from v7.2.
   panes and log lines for each file; it now refreshes once.
 - **⌘Z waits while a reorganization is being applied.** Every undo whose change the reorganization
   reads, the Ask Claude PDF card's Undo among them, is refused with a banner until it is done,
-  rather than racing its moves.
+  rather than racing its moves. The Undo buttons in Activity, Sync History, Organize's Lens and a
+  plan card wait too; they used up their step and did nothing.
+- **⌘Z of a reorganization settles it.** It put the files back, but the card still said Applied, the
+  folder survey described the reorganized folders, and Undo This Reorganization… then failed. ⌘Z now
+  marks it undone and points the survey back, as the card's Undo does.
+- **A file that turns up where a reorganization is moving one comes back with ⌘Z.** The
+  reorganization replaced it, and ⌘Z left it in the Trash.
+- **A reorganization that never finished recording says so on its card**, naming the file that lists
+  each step that ran; the cards below it say why their Undo is gone.
+- **Undo again after “unlock it, then undo again” works.** Undo of a copy left a locked or busy copy
+  where it was and said to undo again, but the copy was no longer in the undo history; it is now an
+  undo step of its own.
 - **The folder picker makes its new folder with the move.** Create & Move Here and Create & Copy
   Here, and Choose a Folder… in Organize's Lens, make the folder only as the files go in: a refused
   move leaves no empty folder behind, and one ⌘Z takes back the files and the folder together.
@@ -88,12 +99,23 @@ Requires **macOS 26**, unchanged from v7.2.
   statements shows its progress, has Stop, and ends with one alert naming every file it couldn't
   file.
 - **A replaced file goes to the Trash under its own name**, “Report (replaced).pdf”, not a hidden
-  name.
+  name. When the Trash refuses it, on a disk without one say, it is kept beside the new file under
+  that name, and a banner says so; it was a hidden full-size copy.
 - **A pane on a folder it can't read says so**: “Can’t read this folder”, or “This folder is no
   longer there”, rather than “Folder is empty”.
 - **Keep Both never replaces a broken link.** A link whose original is gone counts as a taken name
   in New Folder and in every Keep Both, a duplicates merge among them, so the new item is numbered
-  beside it.
+  beside it. A move or copy onto a broken link asks what to do, as with any taken name; it failed.
+- **Keep Both numbers a folder after its whole name**: “Photos 2024.05 2”, not “Photos 2024 2.05”.
+  Sync All and Expand do the same.
+- **After a crash in the middle of a Replace, the original is kept.** The sweep of leftover working
+  files could put its only copy in the Trash.
+- **Paste and New Folder on a Numbers or Pages document put the item beside it**, not inside the
+  document.
+- **Automations and a filing's copies never file into a Numbers or Pages document**, and a move that
+  fails removes the folders it made.
+- **Fix Name follows one-way sync**: it is off on a synced copy, refuses where one-way sync would,
+  and is recorded in Sync History.
 
 ### One-way sync
 
@@ -138,6 +160,18 @@ Requires **macOS 26**, unchanged from v7.2.
 - **An answer that didn't go through says why on its row**: “Didn’t go through:” and the reason, on
   the rows offering that button, until an answer goes through or the rows go. A Removed move that
   left files behind says how many.
+- **Match iCloud for a file deleted in iCloud and moved in Dropbox** moves Dropbox's copy to
+  SyncCloud Removed, as a deletion in iCloud does. It did nothing, and the row came back at every
+  sync.
+- **A second answer waits while one is writing.** Answering another row then could bring back a file
+  you had just stopped syncing.
+- **The Dropbox folder, and every folder above the synced ones, can't be moved or deleted** while
+  one-way sync uses them.
+- **A quit while a sync waits for Dropbox's uploads keeps the list**, so an upload Dropbox refuses
+  is still reported at the next sync.
+- **Create in Dropbox & Sync and Find Folder… watch the folder they set up**; the old one stayed
+  watched.
+- **A Start Syncing that fails** shows the sync as it now is, not as it was.
 
 ### Around the app
 

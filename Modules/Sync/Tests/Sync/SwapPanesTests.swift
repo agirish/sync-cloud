@@ -20,6 +20,23 @@ import Foundation
         #expect(manager.focusedPaneSide == .right)
     }
 
+    /// FR61-B25: each pane's "read at" stamp dates the tree it sits beside, so it travels with the
+    /// tree. Left behind, Browse's status bar would date each pane by the other pane's walk until
+    /// the post-swap refresh.
+    @MainActor
+    @Test func testSwapPanesCarriesTheReadAtStamps() async throws {
+        let manager = FileSyncManager(fileManager: MockFileManager())
+        let leftStamp = Date(timeIntervalSince1970: 1_000)
+        let rightStamp = Date(timeIntervalSince1970: 2_000)
+        manager.leftTreeReadAt = leftStamp
+        manager.rightTreeReadAt = rightStamp
+
+        manager.swapPanes()
+
+        #expect(manager.leftTreeReadAt == rightStamp)
+        #expect(manager.rightTreeReadAt == leftStamp)
+    }
+
     /// Implicit focus has nothing to swap. Materialising a side would override the fallback, which
     /// reads the selection, and `swapPanes` has already moved the selection to the right answer.
     @MainActor

@@ -3135,7 +3135,9 @@ public struct LensWorkspaceView: View {
                 currentProfileId: syncManager.filingProfileDirectoryId)?.manifest.manifestId,
             // The removal button's licence. A disk probe run per record per render, so it is
             // the manager's, which caches it where every caller can reach it.
-            stillHasEmptiedFolders: { syncManager.emptiedFoldersStillStanding(of: $0) })
+            stillHasEmptiedFolders: { syncManager.emptiedFoldersStillStanding(of: $0) },
+            // Read only for a landing that never finished recording, at most one.
+            journalPath: { syncManager.landingJournalPath(of: $0) })
     }
 
     /// Subjects whose scaffold landed and still stands: `FileSyncManager`'s answer, not a second
@@ -4658,12 +4660,22 @@ public struct LensWorkspaceView: View {
     /// Undo shows while it would take back this receipt's own step: the one ⌘Z would take now.
     private func canUndoReceipt(_ r: FilingReceipt) -> Bool {
         if r.kind == .setAside { return receiptRestores[r.id] != nil }
-        guard let name = r.undoActionName, let undo = syncManager.undoManager else { return false }
+        // Greyed while writes wait (FR61-B3): a landing's handlers refuse only after the step is
+        // taken, so the click would lose it and put the cards back over files still moved.
+        guard syncManager.undoButtonLockReason == nil,
+              let name = r.undoActionName, let undo = syncManager.undoManager else { return false }
         return undo.canUndo && undo.undoActionName == name
     }
 
     private func undoReceipt(_ r: FilingReceipt) {
-        if r.kind != .setAside { syncManager.undoManager?.undo() }
+        if r.kind != .setAside {
+            // Re-checked at the click: the lock can start after the receipt drew.
+            if let lock = syncManager.undoButtonLockReason {
+                syncManager.banner = .refusal(lock, log: .info)
+                return
+            }
+            syncManager.undoManager?.undo()
+        }
         // A filing's undo brings its cards back itself; a set-aside or a trash needs them put back.
         if let cards = receiptRestores[r.id] { syncManager.restoreFilingCards(cards) }
         receiptRestores[r.id] = nil

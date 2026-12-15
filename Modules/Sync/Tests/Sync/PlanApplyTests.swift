@@ -228,6 +228,26 @@ import Events
         #expect(trash.names == ["a.pdf"], "the copy went to \(trash.names), not this suite's Trash")
     }
 
+    /// FR61-B3: a card's Undo during a reorganization's landing leaves the step where it is. The
+    /// handlers would refuse after `undo()` had taken it, losing the card's Undo for good.
+    @Test func aCardsUndoWaitsOutALandingAndKeepsItsStep() async throws {
+        defer { cleanUp() }
+        let card = await apply([.move(from: dir + "/Downloads/old.txt", toFolder: dir + "/Documents")])
+        let token = try #require(card.undoToken), name = try #require(card.undoName)
+        let applied = [(id: 0, change: AskClaudePlan.Change.move(from: dir + "/Downloads/old.txt", toFolder: dir + "/Documents"))]
+        manager.restructureLandingInProgress = true
+
+        #expect(manager.undoPlan(token, named: name, applied: applied) == nil)
+        #expect(manager.undoManager?.undoActionName == name, "the step was taken during the landing")
+        #expect(manager.undoButtonLockReason == FileSyncManager.landingUndoRefusal)
+
+        manager.restructureLandingInProgress = false
+        let undoing = try #require(manager.undoPlan(token, named: name, applied: applied),
+                                   "the card lost its Undo to the landing")
+        #expect(await undoing.value.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: dir + "/Downloads/old.txt"))
+    }
+
     /// Two cards share a name; a card's Undo acts only on its own Apply, and never after an
     /// outside undo.
     @Test func aCardsUndoActsOnlyOnItsOwnApply() async throws {

@@ -479,7 +479,9 @@ extension FileSyncManager {
             statURLs.map { url in
                 guard !statProgress.progress.isCancelled else { return (false, false) }
                 var isDir: ObjCBool = false
+                // A dangling link holds the name (FR61-B21): `fileExists` alone follows it.
                 let exists = activeFM.fileExists(atPath: url.path, isDirectory: &isDir)
+                    || Self.entryExists(atPath: url.path, fileManager: activeFM)
                 return (exists, isDir.boolValue)
             }
         }.value
@@ -515,11 +517,12 @@ extension FileSyncManager {
         }
         /// A free name beside `url`, unused on disk and in this batch's reserved set as it stands
         /// now. Off the main actor: it probes the disk.
-        func uniquified(_ url: URL) async -> URL {
+        func uniquified(_ url: URL, from source: URL) async -> URL {
             let claimed = reservedTargets
             let caseSensitive = destinationIsCaseSensitive(url)
             return await Task.detached(priority: .userInitiated) {
-                Self.generateUniqueURL(for: url, fileManager: activeFM, reserved: claimed, caseSensitiveVolume: caseSensitive)
+                Self.generateUniqueURL(for: url, fileManager: activeFM, reserved: claimed, caseSensitiveVolume: caseSensitive,
+                                       keepsExtension: Self.numberingKeepsExtension(of: source, fileManager: activeFM))
             }.value
         }
         // The batch stat ran before the first prompt, and a prompt can hold this loop for any
@@ -575,7 +578,7 @@ extension FileSyncManager {
                     skippedCount += 1
                     continue
                 case .keepBoth:
-                    toURL = await uniquified(toURL)
+                    toURL = await uniquified(toURL, from: candidate.fromURL)
                 case .replace:
                     break
                 }
@@ -584,7 +587,7 @@ extension FileSyncManager {
             // claimed this batch. Uniquify against disk and the reserved set so no two items share
             // a destination.
             if reservedTargets.contains(reservedKey(toURL.path)) {
-                toURL = await uniquified(toURL)
+                toURL = await uniquified(toURL, from: candidate.fromURL)
             }
             reservedTargets.insert(reservedKey(toURL.path))
             preparedList.append((candidate.difference, candidate.fromURL, toURL, isMove))

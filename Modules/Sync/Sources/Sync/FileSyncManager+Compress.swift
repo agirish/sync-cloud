@@ -181,7 +181,8 @@ extension FileSyncManager {
             let top = (try? FileManager.default.contentsOfDirectory(atPath: staged.path))?.filter { $0 != "__MACOSX" } ?? []
             let source = top.count == 1 ? staged.appendingPathComponent(top[0]) : staged
             let name = top.count == 1 ? top[0] : fallbackName
-            let target = generateUniqueURL(for: parent.appendingPathComponent(name), fileManager: fm)
+            let target = generateUniqueURL(for: parent.appendingPathComponent(name), fileManager: fm,
+                                           keepsExtension: numberingKeepsExtension(of: source, fileManager: fm))
             guard !fm.fileExists(atPath: target.path) else { throw archiveNameTaken(target.lastPathComponent) }
             try fm.moveItem(at: source, to: target)
             return .success(Made(url: target, identity: ItemIdentity.deepSnapshot(at: target, fileManager: fm)))

@@ -69,14 +69,13 @@ import Testing
         }
         #expect(names(in: destination) == ["a.txt", "b.txt"],
                 "the revert put the old destination back over the only complete copy")
-        // The item it replaced is kept too: no Trash here, so as the hidden backup beside it.
-        let backups = names(in: destination.deletingLastPathComponent()).filter { $0.hasPrefix(".rollback_") }
-        let backup = try #require(backups.first)
-        #expect(backups.count == 1)
-        #expect(names(in: destination.deletingLastPathComponent().appendingPathComponent(backup)) == ["old.txt"])
-        // And the alert says where: the hidden backup is the replaced item's only copy, and
-        // nothing sweeps it.
-        #expect(thrown == .originalPartlyRemoved(name: "Photos", replacedItemKeptAt: .hiddenBesideDestination(name: backup)))
+        // The item it replaced is kept too: no Trash here, so beside it, by a name that says so.
+        let parent = destination.deletingLastPathComponent()
+        #expect(names(in: parent) == ["Photos", "Photos (replaced)"])
+        let backup = "Photos (replaced)"
+        #expect(names(in: parent.appendingPathComponent(backup)) == ["old.txt"])
+        // And the alert says where: it is the replaced item's only copy, and nothing sweeps it.
+        #expect(thrown == .originalPartlyRemoved(name: "Photos", replacedItemKeptAt: .besideDestination(name: backup)))
         #expect(thrown?.errorDescription?.contains("“\(backup)”") == true, "\(String(describing: thrown?.errorDescription))")
     }
 

@@ -616,6 +616,8 @@ extension FileSyncManager {
         swap(&rawLeftTree, &rawRightTree)
         swap(&leftTree, &rightTree)
         swap(&leftItemCount, &rightItemCount)
+        // Each stamp dates the walk it sits beside (FR61-B25).
+        swap(&leftTreeReadAt, &rightTreeReadAt)
         // Each pane's type filter travels with its tree, or each tree would pass through the other
         // pane's filter, and a selected row could land hidden yet still in reach of ⌘⌫. The
         // filters' didSets empty the keep-sets, so those are written back after.

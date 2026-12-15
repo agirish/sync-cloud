@@ -95,6 +95,14 @@ public enum OrphanSweeper {
         }
     }
 
+    /// True when `url`'s status-change time (ctime) is known and earlier than `cutoff`. Unknown
+    /// keeps the item: deletion is the action that needs proof.
+    static func statusChanged(_ url: URL, before cutoff: Date) -> Bool {
+        guard let changed = (try? url.resourceValues(forKeys: [.attributeModificationDateKey]))?
+            .attributeModificationDate else { return false }
+        return changed < cutoff
+    }
+
     /// The paths whose failed removal has been reported at WARN this launch.
     static let unremovableReported = OncePerLaunch()
 
@@ -103,12 +111,24 @@ public enum OrphanSweeper {
     /// must stay recoverable. On a Trash-less volume the artifact stays where it is. Re-checks the
     /// name as defense in depth: only exact `.tmp_<UUID>` names are touched, whatever is passed.
     /// - Returns: The paths actually moved to the Trash.
+    ///
+    /// `cutoff`, when given, is checked again on the real disk against the item's status-change
+    /// time (ctime), which a rename refreshes and its content date doesn't. A Replace stages the
+    /// user's original under a `.tmp_` name by a same-volume rename, keeping its old content date;
+    /// after a crash between that rename and the install, the content date alone would call the
+    /// only copy of the original an hour-old leftover and trash it under a hidden name (FR61-B22).
     @discardableResult
-    public static func removeTempArtifacts(atPaths paths: [String], fileManager: FileManaging) -> [String] {
+    public static func removeTempArtifacts(atPaths paths: [String], fileManager: FileManaging,
+                                           olderThan cutoff: Date? = nil) -> [String] {
         var removed: [String] = []
         for path in paths {
             let url = URL(fileURLWithPath: path)
             guard isTempArtifactName(url.lastPathComponent), fileManager.fileExists(atPath: path) else { continue }
+            if let cutoff, fileManager is FileManager, !statusChanged(url, before: cutoff) {
+                Logger.shared.info("Sweep left \(path): renamed or changed in the last "
+                                   + "\(Int(minimumAge / 60)) minutes, so it may be a Replace still in progress")
+                continue
+            }
             do {
                 do {
                     try fileManager.trashItem(at: url, resultingItemURL: nil)

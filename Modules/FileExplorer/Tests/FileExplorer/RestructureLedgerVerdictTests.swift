@@ -146,6 +146,25 @@ import Testing
                 "the disk probe alone can withdraw the button")
     }
 
+    /// FR61-B4: an unfinished landing on top wedges every older one's Undo. The older cards say
+    /// why, and the unfinished one names the list of the steps that ran.
+    @Test func anUnfinishedLandingOnTopIsNamedOnEveryOlderCard() throws {
+        let rows = ReorganisationDisplay.rows(
+            from: [Self.record("old"), Self.record("mid", undoneAt: "2026-08-28T10:00:00"),
+                   Self.record("half", summary: nil)],
+            undoableId: nil, stillHasEmptiedFolders: { _ in true },
+            journalPath: { $0.manifest.manifestId == "half" ? "/p/restructure-landing-half.jsonl" : nil })
+        #expect(rows.map(\.manifestId) == ["half", "mid", "old"])
+        #expect(rows[0].blockedReason == nil, "the unfinished card states its own case in its line")
+        #expect(rows[0].summary.contains("/p/restructure-landing-half.jsonl"), "the card reads \(rows[0].summary)")
+        #expect(rows[1].blockedReason == nil, "an undone landing is finished, not blocked")
+        #expect(rows[2].blockedReason == RestructureLens.blockedByUnfinishedText)
+
+        let noJournal = ReorganisationDisplay.rows(from: [Self.record("half", summary: nil)], undoableId: nil,
+                                                   stillHasEmptiedFolders: { _ in true })
+        #expect(noJournal[0].summary.contains("no list of the steps that ran was found"))
+    }
+
     private static func ledgerLens(verifier: Bool, blocked: Bool) -> RestructureLens {
         RestructureLens(
             findings: [], hasProfile: true, folderCount: 10,

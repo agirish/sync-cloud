@@ -168,6 +168,30 @@ import Settings
         #expect(manager.clipboardIsCut == false)
     }
 
+    /// FR61-B13: Paste Here on a package row lands beside it. A package is one document to its
+    /// user; pasting into `Notes.rtfd` would hide the file inside it and could break it.
+    @MainActor
+    @Test func testPasteClipboardOnAPackageRowLandsBesideIt() async throws {
+        let manager = FileSyncManager()
+        let handler = scratchHandler(manager)
+        let (root, src, dst) = try makeTempPair("clippkg")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = try makeFile(in: src, named: "clip.txt")
+        let package = dst.appendingPathComponent("Notes.rtfd")
+        try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+        handler.handleCopyToClipboard([FileNode(id: file.path, name: "clip.txt", isDirectory: false)], isCut: false)
+
+        handler.pasteClipboard(to: FileNode(id: package.path, name: "Notes.rtfd", isDirectory: true, kind: "com.apple.rtfd"))
+
+        let copied = dst.appendingPathComponent("clip.txt")
+        await waitUntil("the copy to appear beside the package") {
+            FileManager.default.fileExists(atPath: copied.path)
+        }
+        await waitForOperationsToFinish(manager)
+        #expect(FileManager.default.fileExists(atPath: copied.path))
+        #expect(!FileManager.default.fileExists(atPath: package.appendingPathComponent("clip.txt").path))
+    }
+
     /// Extends the cut-paste contract to the `pasteClipboard(toPath:)` entry point: the clipboard
     /// clears (and the cut flag drops) only after the move actually succeeded.
     @MainActor

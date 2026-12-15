@@ -103,7 +103,9 @@ extension OneWaySyncController {
             if let d = versions.dropbox { urls.append(places.dropboxParent.appendingPathComponent(d.path)) }
             NSWorkspace.shared.activateFileViewerSelecting(urls)
         case .matchICloud:
-            _ = await answer("put \(OneWaySyncPath.name(versions.iCloudPath)) back as it is in iCloud") { writer in
+            let name = OneWaySyncPath.name(versions.iCloudPath)
+            _ = await answer(versions.iCloud == nil ? "move Dropbox’s \(name) to SyncCloud Removed, as it was deleted in iCloud"
+                             : "put \(name) back as it is in iCloud") { writer in
                 try OneWaySyncAnswers.matchICloud(versions, writer: writer)
             }
         case .stopSyncingThisFile:
@@ -117,14 +119,31 @@ extension OneWaySyncController {
     @discardableResult
     public func stopSyncingFile(_ versions: OneWaySyncVersions) -> String? {
         guard let record else { return nil }
+        // FR61-B7: an answer writing now saves its record after this one, which would bring the
+        // file back into the record.
+        if isAnswering {
+            onProblem("“\(OneWaySyncPath.name(versions.iCloudPath))” is still synced", Self.answeringRefusal)
+            return Self.answeringRefusal
+        }
         let (newRecord, newExclusions) = OneWaySyncAnswers.stopSyncingFile(versions, record: record, exclusions: exclusions, now: Date())
+        // FR61-B18: once the exclusion is saved the file is no longer synced, whatever the record
+        // save does after it, so the alert says which half failed.
+        var stopped = false
         do {
             try save(newExclusions)
+            stopped = true
             try save(newRecord)
         } catch {
-            Logger.shared.error("One-way sync: couldn’t stop syncing \(versions.iCloudPath): \(LogError.describe(error))")
+            Logger.shared.error("One-way sync: couldn’t \(stopped ? "update the record after stopping" : "stop") syncing "
+                                + "\(versions.iCloudPath): \(LogError.describe(error))")
             let why = OneWaySyncRun.describe(error)
-            onProblem("“\(OneWaySyncPath.name(versions.iCloudPath))” is still synced", "SyncCloud couldn’t stop syncing it: \(why)")
+            let name = OneWaySyncPath.name(versions.iCloudPath)
+            if stopped {
+                onProblem("“\(name)” is no longer synced, but its record wasn’t updated",
+                          "SyncCloud stopped syncing it, then couldn’t save the sync record: \(why)")
+            } else {
+                onProblem("“\(name)” is still synced", "SyncCloud couldn’t stop syncing it: \(why)")
+            }
             return why
         }
         Logger.shared.info("One-way sync: stopped syncing \(versions.iCloudPath)")
@@ -223,6 +242,9 @@ extension OneWaySyncController {
             }
             Logger.shared.info("One-way sync: syncing \(folder) from now, with its own first run")
             center.clearOneWaySync(["ows:info:new-folder:\(folder)"])
+            // The watch follows the synced folders: without this the new one's arrivals go unheard
+            // until a relaunch (FR61-B11).
+            watchDropbox()
             syncNow()
         case .downloadFolderList:
             let base = places(for: record).iCloudParent.appendingPathComponent(folder)
@@ -600,6 +622,8 @@ extension OneWaySyncController {
         Logger.shared.info("One-way sync: found the \(iCloudMoved ? "iCloud" : "Dropbox") folder at \(url.path)")
         stop = nil
         center.clearOneWaySync([OneWaySyncRows.stopPrefix + "parent"])
+        // The watch was armed on the old folder's path (FR61-B11).
+        watchDropbox()
         syncNow()
     }
 }

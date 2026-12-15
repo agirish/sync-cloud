@@ -214,13 +214,13 @@ import EventsTestSupport
         let manager = makeManager()
         let mockFM = try disk()
         mockFM.virtualDisk["/dst/f.txt"] = .file(5)
-        mockFM.shouldFailTrash = true // trash-less volume: the overwritten original stays as .rollback_
+        mockFM.shouldFailTrash = true // trash-less volume: the overwritten original stays beside it
         manager.permanentDeleteConfirmer = { _ in true }
 
         let node = FileNode(id: "/src/f.txt", name: "f.txt", isDirectory: false)
         await manager.copyItems(nodes: [node], toPath: "/dst", fileManager: mockFM)
         #expect(mockFM.virtualDisk["/dst/f.txt"]?.attributes?[FileAttributeKey.size] as? Int == 100)
-        let backupPath = try #require(mockFM.virtualDisk.keys.first { $0.hasPrefix("/dst/.rollback_") })
+        let backupPath = try #require(mockFM.virtualDisk.keys.first { $0 == "/dst/f (replaced).txt" })
 
         // The confirmed permanent delete of the copy fails (e.g. permissions dropped mid-undo).
         mockFM.failRemovePathsOnce = ["/dst/f.txt"]

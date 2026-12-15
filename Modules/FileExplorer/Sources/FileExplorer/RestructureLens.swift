@@ -62,11 +62,17 @@ struct ReorganisationDisplay: Equatable, Identifiable {
 
     /// The ledger's records as the cards state them: the whole mapping, as one rule, here so each
     /// clause is testable. `stillHasEmptiedFolders` is the one disk probe, passed in.
+    /// `journalPath` names an unfinished landing's list of the steps that ran, when one is on disk.
     static func rows(from records: [RestructureStore.AppliedRecord],
                      undoableId: String?,
-                     stillHasEmptiedFolders: (RestructureManifest) -> Bool)
+                     stillHasEmptiedFolders: (RestructureManifest) -> Bool,
+                     journalPath: (RestructureStore.AppliedRecord) -> String? = { _ in nil })
         -> [ReorganisationDisplay] {
-        records
+        // FR61-B4: an unfinished landing on top offers no Undo, so nothing older can either. The
+        // older cards say so; without this they showed no reason at all.
+        let unfinishedTop = records.last { $0.appliedUnderProfileId != nil && $0.undoneAt == nil }
+            .flatMap { $0.summary == nil ? $0.manifest.manifestId : nil }
+        return records
             .filter { $0.appliedUnderProfileId != nil }
             .reversed()
             .map { record in
@@ -74,9 +80,7 @@ struct ReorganisationDisplay: Equatable, Identifiable {
                     manifestId: record.manifest.manifestId,
                     family: record.manifest.family,
                     at: record.at,
-                    summary: record.summary
-                        ?? "this landing did not finish recording — the log from its run has the "
-                        + "detail",
+                    summary: record.summary ?? RestructureLens.unfinishedSummary(journal: journalPath(record)),
                     undoneAt: record.undoneAt,
                     undoSummary: record.undoSummary,
                     canUndo: record.manifest.manifestId == undoableId,
@@ -90,7 +94,8 @@ struct ReorganisationDisplay: Equatable, Identifiable {
                     // The store's order, never the view's: `undoableReorganisation` is the one
                     // spelling the engine and the Organize menu also read, so a card never offers
                     // an undo the engine refuses.
-                    blockedReason: blockedReason(of: record, undoableId: undoableId))
+                    blockedReason: blockedReason(of: record, undoableId: undoableId,
+                                                 unfinishedTop: unfinishedTop))
             }
     }
 }
@@ -100,10 +105,13 @@ extension ReorganisationDisplay {
     /// back to this folder found a landing in an overlapping one since) says so, and outranks
     /// "undo the newer first", which would not bring it back.
     static func blockedReason(of record: RestructureStore.AppliedRecord,
-                              undoableId: String?) -> String? {
+                              undoableId: String?, unfinishedTop: String? = nil) -> String? {
         guard record.undoneAt == nil, record.manifest.manifestId != undoableId else { return nil }
         if let root = record.undoWithheldBy {
             return RestructureLens.withheldText(by: root, unsure: record.undoWithheldUnsure == true)
+        }
+        if let unfinishedTop, unfinishedTop != record.manifest.manifestId {
+            return RestructureLens.blockedByUnfinishedText
         }
         return undoableId != nil ? RestructureLens.blockedByNewerText : nil
     }
@@ -428,6 +436,20 @@ struct RestructureLens: View {
     /// and saying so keeps a greyed row from being a mystery.
     static let blockedByNewerText =
         "Undo the newer reorganization first — the ledger unwinds one at a time, newest back."
+
+    /// Why an older landing cannot be undone while the newest one never finished recording: the
+    /// ledger unwinds newest first, and the newest has no Undo to run (FR61-B4).
+    static let blockedByUnfinishedText =
+        "A newer reorganization never finished recording, so it can’t be undone — and the ledger "
+            + "unwinds newest first, so this one can’t be either."
+
+    /// An unfinished landing's card line: the app quit mid-landing, so its Undo is not offered.
+    /// Names the list of the steps that ran, when there is one, rather than "the log".
+    static func unfinishedSummary(journal: String?) -> String {
+        "this landing did not finish recording, so it can’t be undone — "
+            + (journal.map { "each step that ran is listed in \($0)" }
+               ?? "no list of the steps that ran was found")
+    }
 
     /// Why a landing taken up again by a walk back to its folder cannot be undone: a landing in an
     /// overlapping folder has moved what its Undo would put back, or (`unsure`) that folder's

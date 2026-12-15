@@ -93,6 +93,90 @@ import Testing
         #expect(controller.record?.files.map(\.key) == [2], "the file was dropped from the record anyway")
     }
 
+    /// FR61-B18: the list of stopped files saved, then the record didn't. The file is no longer
+    /// synced, so the alert must not say it still is; it names the half that failed.
+    @Test func stopSyncingAFileWhoseRecordCantSaveSaysItStopped() throws {
+        let scratch = try Scratch()
+        let store = OneWaySyncStore(directory: scratch.root.appendingPathComponent("Store"))
+        // A folder, not empty, where the record file goes: the record can't be written there.
+        try FileManager.default.createDirectory(at: store.recordURL, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: store.recordURL.appendingPathComponent("blocker"))
+        let controller = OneWaySyncController(store: store, center: ActivityCenter(), cloudApps: CloudAppMonitor(), refusal: .testRunner)
+        controller.adopt(scratch.record, state: OneWaySyncSavedState())
+        let problems = capturing(controller)
+        let versions = OneWaySyncVersions(iCloud: nil, dropbox: nil, record: 2, iCloudPath: "Legal/Will.pdf", dropboxPath: "Legal/Will.pdf")
+
+        #expect(controller.stopSyncingFile(versions) != nil, "the record save was expected to fail")
+        #expect(store.loadExclusions().value?.files.map(\.iCloudPath) == ["Legal/Will.pdf"], "the premise: the list saved")
+        #expect(problems.said.first?.message == "“Will.pdf” is no longer synced, but its record wasn’t updated")
+        #expect(problems.said.first?.detail.hasPrefix("SyncCloud stopped syncing it, then couldn’t save the sync record: ") == true)
+    }
+
+    /// FR61-B7: while one answer writes, the row answers that write are disabled saying why, and
+    /// Stop Syncing This File is refused: the running answer would save its record over it and
+    /// bring the file back.
+    @Test func noSecondAnswerWhileOneWrites() throws {
+        let scratch = try Scratch()
+        let store = OneWaySyncStore(directory: scratch.root.appendingPathComponent("Store"))
+        _ = try store.startFirstRun(scratch.record, state: OneWaySyncSavedState())
+        let center = ActivityCenter()
+        let controller = OneWaySyncController(store: store, center: center, cloudApps: CloudAppMonitor(), refusal: .testRunner)
+        controller.adopt(scratch.record, state: OneWaySyncSavedState())
+        let rows = OneWaySyncNowRows(center: center, controller: controller, host: .main)
+        let problems = capturing(controller)
+        controller.isAnswering = true
+        for button: OneWaySyncNoticeButton in [.stopSyncingThisFile, .matchICloud, .moveToSyncCloudRemoved, .stopSyncing,
+                                               .renameDropboxsToo, .createInDropboxAndSync] {
+            #expect(controller.answerRefusal(for: button) == OneWaySyncController.answeringRefusal, "\(button)")
+            #expect(rows.disabled(button), "\(button)")
+        }
+        for button: OneWaySyncNoticeButton in [.showBoth, .openDropbox] {
+            #expect(!rows.disabled(button), "\(button) only looks")
+        }
+        let versions = OneWaySyncVersions(iCloud: nil, dropbox: nil, record: 2, iCloudPath: "Legal/Will.pdf", dropboxPath: "Legal/Will.pdf")
+        #expect(controller.stopSyncingFile(versions) == OneWaySyncController.answeringRefusal)
+        #expect(problems.said.map(\.message) == ["“Will.pdf” is still synced"])
+        #expect(store.loadExclusions().value?.files.isEmpty == true, "the list was written while an answer ran")
+        #expect(controller.record?.files.map(\.key) == [2])
+
+        controller.isAnswering = false
+        #expect(controller.answerRefusal(for: .stopSyncingThisFile) == nil)
+    }
+
+    /// FR61-B11: Create in Dropbox & Sync adds a synced folder, and the Dropbox watch is armed
+    /// again for it, as Stop Syncing and Rename re-arm it.
+    @Test func createInDropboxWatchesTheNewFolder() async throws {
+        let scratch = try Scratch()
+        try FileManager.default.createDirectory(at: scratch.iCloud.appendingPathComponent("New"), withIntermediateDirectories: true)
+        let store = OneWaySyncStore(directory: scratch.root.appendingPathComponent("Store"))
+        _ = try store.startFirstRun(scratch.record, state: OneWaySyncSavedState())
+        let center = ActivityCenter()
+        let controller = OneWaySyncController(store: store, center: center, cloudApps: CloudAppMonitor(), refusal: .testRunner,
+                                              staging: scratch.root.appendingPathComponent("Staging"))
+        controller.adopt(scratch.record, state: OneWaySyncSavedState())
+        controller.watchDropbox()
+        #expect(controller.dropboxFoldersWatched.map { ($0 as NSString).lastPathComponent } == ["Legal"], "the premise")
+
+        await controller.answerFolder(.createInDropboxAndSync, folder: "New")
+        #expect(controller.record?.syncedFolders.map(\.iCloudPath) == ["Legal", "New"], "the premise: added")
+        #expect(controller.dropboxFoldersWatched.map { ($0 as NSString).lastPathComponent } == ["Legal", "New"])
+    }
+
+    /// FR61-B6: every folder above the Dropbox parent holds the synced folders too — the Dropbox
+    /// folder itself included — so the Dropbox pane refuses to move or delete it, as it does the
+    /// parent. A sibling of the parent is not refused.
+    @Test func theFoldersAboveTheDropboxParentAreRefusedToo() throws {
+        let scratch = try Scratch()
+        let (controller, _) = scratch.controller()
+        let account = scratch.dropbox.deletingLastPathComponent()
+        #expect(controller.refusal(forChanging: [scratch.dropbox.path])?.contains("holds folders synced") == true, "the premise")
+        #expect(controller.refusal(forChanging: [account.path])?.contains("holds folders synced") == true)
+        #expect(controller.refusal(forChanging: [account.deletingLastPathComponent().path]) != nil)
+        #expect(controller.refusal(forChanging: [account.appendingPathComponent("Photos").path]) == nil)
+        #expect(controller.refusal(forChanging: [account.appendingPathComponent("Docs").path]) == nil,
+                "a sibling whose name starts like the parent's is not above it")
+    }
+
     /// Review's Apply that couldn't save comes back to the sheet with why, instead of closing it as
     /// if done; while paused it is refused with the pause's words.
     @Test func reviewsApplySaysWhyItDidntApply() async throws {
