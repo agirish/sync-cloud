@@ -8,7 +8,7 @@ import Vision
 
 /// VD9: the reader marks a foil number printed in red on a US visa foil, and nothing else. Every
 /// number is made up.
-@Suite struct VaultRedInkTests {
+@Suite(.machinePinned(.textRecognition)) struct VaultRedInkTests {
     /// A page of `lines`, each in its color: Vision reads the pixels, as it reads a scan.
     static func page(_ lines: [(String, CGColor)], width: Int = 1700, height: Int = 1100) throws -> CGImage {
         let context = try #require(CGContext(
