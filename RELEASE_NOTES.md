@@ -26,6 +26,9 @@ Requires **macOS 26**, unchanged from v7.2.
 - **The right-click menu moved three things.** Open in Edit is the first line of Open With. Ask
   Claude About This, File with Claude and Hide from Claude share a Claude submenu. Refresh leaves a
   row's menu; the pane's background menu and File ▸ Rescan (⌘R) still refresh.
+- **The Vault asks to read its documents again, and v7.2 can only read it after.** v7.3 reads them
+  better: Refresh, on the Vault's banner, reads again the documents your IDs come from, keeping your
+  choices. Once v7.3 has saved the Vault, v7.2 opens it read-only.
 
 ### Finder's verbs
 
@@ -42,7 +45,7 @@ Requires **macOS 26**, unchanged from v7.2.
   archive holding one item gives that item back under its own name, and one holding several gives
   a folder named for the archive. Nothing half-made appears while either runs. A zip that had to
   leave out a folder it couldn't read keeps the rest and says so. ⌘Z takes back what either made,
-  unless you have changed it since.
+  unless you have changed it since. Both are listed in Sync History.
 - **Share…**, on the right-click menu and in File ▸, opens the Mac's share sheet for the selected
   items: AirDrop, Mail, Messages and the rest.
 - **Compare offers Share…, but not Duplicate, Compress or Expand**: a copy there would be a
@@ -79,6 +82,18 @@ Requires **macOS 26**, unchanged from v7.2.
   disk it replaced a different file of that name.
 - **A filing's copies into other accounts go through the same safe copy as every other copy**, so
   one cut short no longer leaves a truncated statement in place.
+- **A failure says what did happen.** One item of ten that couldn't move read as “Couldn’t move the
+  selected items”; it now names that item and says the other nine were moved. A copy or move of
+  several items that meets several taken names asks once, with Apply to all. Filing a batch of
+  statements shows its progress, has Stop, and ends with one alert naming every file it couldn't
+  file.
+- **A replaced file goes to the Trash under its own name**, “Report (replaced).pdf”, not a hidden
+  name.
+- **A pane on a folder it can't read says so**: “Can’t read this folder”, or “This folder is no
+  longer there”, rather than “Folder is empty”.
+- **Keep Both never replaces a broken link.** A link whose original is gone counts as a taken name
+  in New Folder and in every Keep Both, a duplicates merge among them, so the new item is numbered
+  beside it.
 
 ### One-way sync
 
@@ -90,6 +105,14 @@ Requires **macOS 26**, unchanged from v7.2.
 - **The One-Way Sync sheet says syncs are manual.** A Manual tag and one line say syncs run only
   when you click Sync Now; Sync Now leads while changes wait, and Pause Syncing moves to the
   bottom row.
+- **Setup counts what it compares.** Step 3 says “Compared 4,200 of 15,300 files · 1.2 GB of 9 GB”
+  rather than a bare spinner, and the toolbar says “Comparing 4,200 of 15,300” while a sync compares.
+- **Setup's check is much faster, and the first run doesn't repeat it.** Each file it hashed was
+  looked up by searching the whole listing, so a large Documents folder could take over 17 minutes;
+  3,000 pairs of files now take about a second rather than 16. Start Syncing reuses what the check
+  read for every file unchanged since.
+- **Show Them waits for the running sync** rather than comparing every file again beside it, and
+  its row says “Finding them…” meanwhile.
 - **Setup ticks every folder it offers.** The two folders you pick are what you asked to sync, so
   each folder found in both starts ticked; untick any to leave it out. Choose Folders still starts
   from what syncs now.
@@ -115,6 +138,42 @@ Requires **macOS 26**, unchanged from v7.2.
 - **Cloud-only folders under load.** On a busy Mac, a scan could give up on a cloud-only folder
   that answered at once, and enough folders whose provider never answers could stall every later
   read for good. Each folder's listing now has a thread of its own.
+
+### The Vault
+
+- **Accounts are named for who issued them.** An account filed under a folder named for its kind,
+  such as Insurance, Dental or Mortgage, was named for that folder. It now takes its issuer from the
+  file's name or the top of its document. Rename Issuer…, when you right-click an account, names
+  every ID from that issuer and keeps the old name for documents that print it. Settings ▸ Vault ▸
+  Read lists the issuers you've named, to rename, merge or remove.
+- **Insurance and Vehicles cards**, in a new group, Insurance & Vehicles. A policy number filed
+  under an Insurance or Vehicles folder goes on Insurance, with its term's end read from the file's
+  name or its policy period. A VIN goes on Vehicles wherever it is filed; under Vehicles, so do a
+  car's accounts and its loan. A policy renewed under a new term number is one policy: its latest
+  term is current, the earlier ones go to Archive.
+- **Work permits and Known Traveler Numbers**, under Travel & Immigration. A work permit is read
+  from its card, front or back, with its USCIS #, category and expiry, and the notices about it join
+  its row. A Known Traveler Number is read from a Global Entry approval letter, or a page that says
+  TSA PreCheck.
+- **IDs move to the new kinds.** A policy or a VIN the Vault had put on Other, or a work permit on
+  USCIS Cases, moves once its document reads as one; an ID you moved yourself stays. A kind of your
+  own named like one of the new kinds joins the Vault's, with its IDs, and the Vault says so.
+- **Ended and quiet accounts go to Archive by themselves**, saying why: a cancellation, a payoff or
+  a closing letter as its newest paper, a sale, a policy whose last term has ended, no paper in 18
+  months, or a newer account from the same issuer that began after its papers stopped. An account
+  you move back to Current stays there.
+- **Numbers that are someone else's are left out**: a homeowners' association's policies on its
+  papers, and a group plan's master policy number. A loan number an insurer prints for a lienholder
+  is a loan named for that lender.
+- **Each account number is read once.** A policy number with a word run onto it, or a phone bill's
+  number joined to the next column's digits, no longer reads as a second account. A passport kept
+  twice, scanned and compressed, is read from the original.
+- **A relative's card stays theirs.** A card was given to the one person in People who shared its
+  surname or middle name. A name now belongs to someone only by a name of theirs, its initial, or a
+  look-alike misreading of it. A name nobody in People has can be added in one click from Belongs
+  To, and New Person… takes any name.
+- **Every tile in People can be clicked again**, and opens in the details pane. In v7.2 only a
+  card's last line of IDs could be chosen, and Add Phone… and Add Email… did nothing.
 
 ### Ask Claude and the Vault
 
