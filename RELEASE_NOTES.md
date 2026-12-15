@@ -97,6 +97,11 @@ Requires **macOS 26**, unchanged from v7.2.
 
 ### One-way sync
 
+- **The files directly in Documents sync too.** Only the chosen folders synced, so a file sitting
+  in Documents itself never reached Dropbox, and Sync Now didn't say so. Setup lists Files
+  directly in Documents above the folders, ticked; it covers that one level. Left unticked, a
+  message names the files that don't sync, and its Add to Sync… opens Choose Folders with them
+  ticked.
 - **Setup checks while you choose, and can check in the background.** Reading the ticked
   folders starts on step 1, and a changed tick or setting doesn't read the same files again. On
   step 3, Check in Background closes the sheet; the pill counts the check, and a message with
