@@ -1,7 +1,7 @@
 import Foundation
 import os
 import Testing
-import Sync
+@testable import Sync
 @testable import FileExplorer
 
 /// One-way sync's controller without a pass: what the toolbar's rung says, which panes are which
@@ -160,6 +160,65 @@ import Sync
         #expect(launchRead.take(for: store) == nil, "the launch's read could be taken twice")
         controller.reload()
         #expect(controller.record == nil, "reload didn't read the store")
+    }
+
+    /// A pass reads what is saved off the main thread, at its start check and when it finishes:
+    /// the record of 16 folders is 7 MB of JSON. An answer's reload still reads here, which shows
+    /// the probe can see the main thread.
+    @Test func aPassReadsWhatIsSavedOffTheMainThread() async throws {
+        let scratch = try Scratch()
+        let store = OneWaySyncStore(directory: scratch.root.appendingPathComponent("Store"))
+        try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+        let record = scratch.record, firstRun = UUID()
+        let onMain = OSAllocatedUnfairLock(initialState: [Bool]())
+        // Allowed to sync, for the start check: nothing here starts a pass.
+        let controller = OneWaySyncController(store: store, center: ActivityCenter(), cloudApps: CloudAppMonitor(), refusal: nil,
+                                              staging: scratch.root.appendingPathComponent("Staging"))
+        let thisMac = OneWaySyncMacMarker(hardwareID: "HW", macName: "This Mac", claimedAt: 1_790_000_000)
+        controller.readSaved = { _, _ in
+            onMain.withLock { $0.append(pthread_main_np() != 0) }
+            return OneWaySyncSavedRead(saved: .ready(record, firstRun: firstRun, state: OneWaySyncSavedState()), exclusions: nil,
+                                       marker: .thisMac(thisMac))
+        }
+        let started = await controller.startCheck()
+        #expect(started?.0 == record && started?.1 == firstRun, "the start check didn't take what it read")
+        // A pass with nothing to do ends.
+        let draft = await controller.draft(iCloudParent: scratch.iCloud, dropboxParent: scratch.dropbox)
+        var look = try #require(await controller.preview(draft, folders: ["Legal"], settings: OneWaySyncSettings()))
+        look.plan.steps = []
+        await controller.finish(OneWaySyncRunResult(look: look, record: record, outcomes: [], notDone: [], refused: [], unconfirmed: []))
+        controller.reload()
+        #expect(onMain.withLock { $0 } == [false, false, true], "start check, a pass's end, an answer's reload")
+    }
+
+    /// A read off the main thread that a save overtook (Pause, mid-pass, saves the state) is read
+    /// again on the main thread, not taken: taken, it would undo the save.
+    @Test func aReadASaveOvertookIsReadAgain() async throws {
+        let scratch = try Scratch()
+        let store = OneWaySyncStore(directory: scratch.root.appendingPathComponent("Store"))
+        try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+        try store.saveState(OneWaySyncSavedState())
+        let record = scratch.record, firstRun = UUID()
+        let controller = OneWaySyncController(store: store, center: ActivityCenter(), cloudApps: CloudAppMonitor(), refusal: .testRunner)
+        controller.adopt(record, state: OneWaySyncSavedState(), firstRun: firstRun)
+        let (inside, entered) = AsyncStream.makeStream(of: Void.self)
+        let release = DispatchSemaphore(value: 0)
+        let onMain = OSAllocatedUnfairLock(initialState: [Bool]())
+        controller.readSaved = { store, _ in
+            let first = onMain.withLock { $0.append(pthread_main_np() != 0); return $0.count == 1 }
+            let read = OneWaySyncSavedRead(saved: .ready(record, firstRun: firstRun, state: store.loadState().value ?? OneWaySyncSavedState()),
+                                           exclusions: nil, marker: .missing)
+            // The first read is made, then held while the test saves over it.
+            if first { entered.finish(); _ = release.wait(timeout: .now() + 30) }
+            return read
+        }
+        let reading = Task { await controller.reloadOffMain() }
+        for await _ in inside {}
+        controller.saveState { $0.pausedSince = 42 }
+        release.signal()
+        await reading.value
+        #expect(controller.state?.pausedSince == 42, "the overtaken read was taken: Pause undone")
+        #expect(onMain.withLock { $0 } == [false, true])
     }
 
     /// Setup opens on Compare's folders when one pane is in iCloud Drive and the other in Dropbox,
@@ -670,7 +729,7 @@ import Sync
         let source = try String(contentsOf: URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/FileExplorer/OneWaySyncController.swift"), encoding: .utf8)
-        let start = try #require(source.range(of: "private func finish(_ result: OneWaySyncRunResult)"))
+        let start = try #require(source.range(of: "func finish(_ result: OneWaySyncRunResult)"))
         let end = try #require(source.range(of: "\n    }\n", range: start.upperBound..<source.endIndex))
         let body = String(source[start.upperBound..<end.lowerBound])
         let leftUp = try #require(body.range(of: "!raised.contains($0.id)"), "finish no longer collects the rows it left up")

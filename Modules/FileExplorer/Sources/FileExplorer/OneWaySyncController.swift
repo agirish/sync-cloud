@@ -150,8 +150,11 @@ public final class OneWaySyncController: ObservableObject {
     public static let shared = OneWaySyncController()
 
     @Published public private(set) var record: OneWaySyncRecord? {
-        didSet { if record != oldValue { dropboxKeys = nil; scopeMade = nil; judgeChangesAgain(); listsShown = [:] } }
+        didSet { savedEdits &+= 1; if record != oldValue { dropboxKeys = nil; scopeMade = nil; judgeChangesAgain(); listsShown = [:] } }
     }
+    /// Counts every change of what a reload reads (the record, its first run and state, the
+    /// files you stopped syncing), so a read made off the main thread can tell it was overtaken.
+    private var savedEdits = 0
     /// The record's Dropbox names, folded once for `refusal(forChanging:)` and `iCloudFile(forDropbox:)`;
     /// nil until the first lookup after the record changes. The row menu asks both on every click
     /// (AppKit reads a clicked row's menu on mouse-down, and the new selection builds it again),
@@ -159,13 +162,13 @@ public final class OneWaySyncController: ObservableObject {
     private var dropboxKeys: OneWaySyncDropboxKeys?
     /// How many times `dropboxKeys` was built, for the tests that pin when it is.
     private(set) var dropboxKeyBuilds = 0
-    @Published public private(set) var state: OneWaySyncSavedState?
+    @Published public private(set) var state: OneWaySyncSavedState? { didSet { savedEdits &+= 1 } }
     /// Choose Folders opened from the loose files' row (*Add to Sync…*): their row starts ticked.
     @Published public var chooseFoldersForLooseFiles = false
     @Published public private(set) var exclusions = OneWaySyncExclusions() {
-        didSet { if exclusions != oldValue { scopeMade = nil; judgeChangesAgain() } }
+        didSet { savedEdits &+= 1; if exclusions != oldValue { scopeMade = nil; judgeChangesAgain() } }
     }
-    @Published public private(set) var firstRun: UUID?
+    @Published public private(set) var firstRun: UUID? { didSet { savedEdits &+= 1 } }
     /// What stops the whole sync now, from the last pass or start check.
     @Published public internal(set) var stop: OneWaySyncStopReason?
     /// The Mac Dropbox's marker names, when it isn't this one.
@@ -462,16 +465,46 @@ public final class OneWaySyncController: ObservableObject {
         OneWaySyncLaunchRead.shared.begin(OneWaySyncStore(directory: directory))
     }
 
-    /// Reads the record, the state and the exclusions again.
+    /// Reads the record, the state and the exclusions again, here: for an answer that needs them
+    /// at once. A pass reads them off the main thread, with ``reloadOffMain()``.
     public func reload() { reload(using: nil) }
 
     /// `launchRead`: the launch's read of the store, used in place of reading it here. It was read
     /// with nothing held, so only while nothing is.
     private func reload(using launchRead: OneWaySyncSavedRead?) {
         guard let store else { return }
-        let read = record == nil ? launchRead : nil
-        let account = record?.binding.dropboxAccountFolder ?? OneWaySyncSetup.dropboxAccountFolder()?.path ?? ""
-        switch read?.saved ?? store.loadRecord(on: .current(dropboxAccountFolder: account)) {
+        use((record == nil ? launchRead : nil) ?? readSaved(store, reloadAccount))
+    }
+
+    /// ``reload()``, read off the main thread: at the end of a pass.
+    func reloadOffMain() async {
+        guard let store else { return }
+        use(await readOffMain(store, account: reloadAccount))
+    }
+
+    /// The Dropbox account a reload checks the record against.
+    private var reloadAccount: String {
+        record?.binding.dropboxAccountFolder ?? OneWaySyncSetup.dropboxAccountFolder()?.path ?? ""
+    }
+
+    /// How the store is read; a test's way in, to see where.
+    var readSaved: @Sendable (OneWaySyncStore, String) -> OneWaySyncSavedRead = { OneWaySyncSavedRead.read($0, account: $1) }
+
+    /// Reads what is saved off the main thread. A pass read the record twice on the main thread,
+    /// at its start and its end: 7 MB of JSON for 16 folders, ~90 ms each on a quiet Mac. Read
+    /// again here if what it reads changed meanwhile (Pause or a setting, mid-pass, saves the
+    /// state): that read began before the save and would undo it.
+    private func readOffMain(_ store: OneWaySyncStore, account: String) async -> OneWaySyncSavedRead {
+        let edits = savedEdits
+        let read = readSaved
+        let saved = await Task.detached(priority: .userInitiated) { read(store, account) }.value
+        return savedEdits == edits ? saved : readSaved(store, account)
+    }
+
+    /// Takes what was read: the record, its first run and state, the files you stopped syncing,
+    /// and which Mac Dropbox's marker names.
+    private func use(_ read: OneWaySyncSavedRead) {
+        switch read.saved {
         case .ready(let record, let firstRun, let state):
             self.record = record
             self.firstRun = firstRun
@@ -487,9 +520,7 @@ public final class OneWaySyncController: ObservableObject {
         case .cannotConfirm:
             stopped(.iCloudSignedOut)
         }
-        let savedExclusions: OneWaySyncExclusions?
-        if let read { savedExclusions = read.exclusions } else { savedExclusions = store.loadExclusions().value }
-        exclusions = savedExclusions ?? OneWaySyncExclusions()
+        exclusions = read.exclusions ?? OneWaySyncExclusions()
         if record == nil, refusal == nil, let account = OneWaySyncSetup.dropboxAccountFolder() {
             // Never set up here: another Mac may sync the usual pair, and this one says so.
             let marker = OneWaySyncMarkerFile(folder: OneWaySyncSetup.defaultDropboxParent(account: account))
@@ -499,7 +530,8 @@ public final class OneWaySyncController: ObservableObject {
             }
         }
         if let record {
-            switch read?.marker ?? marker(for: record).check(hardwareID: OneWaySyncBinding.platformUUID() ?? "") {
+            // Read with the record when it was ready; otherwise the record kept (iCloud signed out).
+            switch read.marker ?? marker(for: record).check(hardwareID: OneWaySyncBinding.platformUUID() ?? "") {
             case .otherMac(let other): otherMac = other
             default: otherMac = nil
             }
@@ -744,21 +776,15 @@ public final class OneWaySyncController: ObservableObject {
     }
 
     /// The start check, with the lock taken: nil (and the row raised) when it may not start.
-    private func startCheck() async -> (OneWaySyncRecord, UUID, OneWaySyncSavedState)? {
+    func startCheck() async -> (OneWaySyncRecord, UUID, OneWaySyncSavedState)? {
         guard let store else { return nil }
         if let refusal { Logger.shared.info("One-way sync: not from this copy (\(refusal))"); return nil }
         let lockResult: Result<OneWaySyncProcessLock, OneWaySyncProcessLock.Refusal>
         if let lock { lockResult = .success(lock) } else { lockResult = OneWaySyncProcessLock.acquire(at: store.lockURL) }
         if case .success(let taken) = lockResult { lock = taken }
-        let account = record?.binding.dropboxAccountFolder ?? ""
-        let saved = store.loadRecord(on: .current(dropboxAccountFolder: account))
-        let markerCheck: OneWaySyncMarkerCheck
-        if case .ready(let r, _, _) = saved {
-            markerCheck = marker(for: r).check(hardwareID: OneWaySyncBinding.platformUUID() ?? "")
-        } else {
-            markerCheck = .missing
-        }
-        switch OneWaySyncStartCheck.evaluate(refusal: nil, lock: lockResult, record: saved, marker: markerCheck) {
+        let read = await readOffMain(store, account: record?.binding.dropboxAccountFolder ?? "")
+        // Its marker is read with a record that is ready, and only then.
+        switch OneWaySyncStartCheck.evaluate(refusal: nil, lock: lockResult, record: read.saved, marker: read.marker ?? .missing) {
         case .ready(let record, let firstRun, let state):
             otherMac = nil
             self.record = record
@@ -879,7 +905,7 @@ public final class OneWaySyncController: ObservableObject {
             return stopped(.failed("its saved state couldn’t be written: \(error.localizedDescription)"))
         }
         mark("apply")
-        finish(result)
+        await finish(result)
         let removed = await removedSummary().bytes
         if result.dropboxFull { stopped(.dropboxFull(removedBytes: removed > 0 ? removed : nil)) }
         noteRemovedSpace(holding: removed)
@@ -899,8 +925,8 @@ public final class OneWaySyncController: ObservableObject {
 
     /// After a pass: the record and state as saved, Now's rows as this pass found things, and a
     /// line in the log.
-    private func finish(_ result: OneWaySyncRunResult) {
-        reload()
+    func finish(_ result: OneWaySyncRunResult) async {
+        await reloadOffMain()
         stop = nil
         if let record {
             changes.passCompleted(startedAt: passStartedAt, stopped: stopFlag.isSet, leftForLater: result.leftForLater(record: record))
