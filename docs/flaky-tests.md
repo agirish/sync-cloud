@@ -4907,7 +4907,9 @@ spent. "Gave up after 10.0 s and 400+ turns" was disproved. A count far below it
 one-line change to `wait(until: TurnDeadline(…))` if it goes red the same way.
 
 The park budget's give-up did, and is converted (2026-11-27): "A park budget's give-up counted
-seconds while its queue waited for the main actor".
+seconds while its queue waited for the main actor". So did `RunTailLockTests`' `TailSampler`, a
+later copy of the `MergeUndoGroupingAndGateTests` rendezvous, converted 2026-12-15 (its sighting
+below).
 
 Two of that list did, and are converted (2026-10-27). `FirstAttributesGate`
 (`DeepFolderIdentityTests.anUndoInvokedBeforeTheIdentityWalkResolvesWaitsForItInsteadOfNoOping`):
@@ -4916,6 +4918,71 @@ undo had waited and then removed the copy, so only the release, behind a ⌘Z an
 came late. `MergeUndoPromiseTests`' destination-stat gate
 (`aMergeDoesNotReportDoneBeforeItsCopyUndoIdentityIsRecorded`): red twice on CI at `513171f61`, its
 release behind a 600 ms grace loop of main-actor sleeps. Both park at `parkTurnFloor` now.
+
+#### Seen: `RunTailLockTests`' main-queue rendezvous, 2026-12-11 — FIXED
+
+**Symptom.** `RunTailLockTests.aCopyArmingItsUndoOffersNoStop` red at `:175`,
+`fm.rendezvousExpired.withLock { $0 } == false`, "a main-actor sample never ran", with gate-expiry
+evidence naming `TailSampler`, in local single-process `swift test --package-path Modules/Sync`
+runs only. Of the 80 such runs from 2026-12-11 to 12-15 whose logs survived in sessions'
+scratchpads, 2 were red this way:
+
+- 12-11 (5,861 tests): the copy test after 75.5 s, then `aMergeKeepsTheRunLockUntilItReturns` at
+  `:120` after 96.9 s and `aBulkSyncArmingItsUndoOffersNoStop` at `:251` after 106.5 s, the same
+  expectation in each.
+- 12-15 (6,126 tests, load 7–10): the copy test alone, after 75.0 s.
+
+A third red, on 12-14, was not this. There the copy test failed at a park reservation's give-up
+(`TestSupport.swift:258`) after 204 s, one of 70 such give-ups, reporting 2,211 s by
+`ContinuousClock`; `pmset -g log` shows the Mac asleep, with dark wakes, until the lid opened at
+12:19 ("A run left going while the Mac slept"). Its log names no `TailSampler` expiry. The 77 green runs took the copy test 56–336 s
+(median 115 s); all 6 narrowed runs, of 6 to 2,154 tests, took it 2.0–7.3 s.
+
+**Mechanism.** `TailSampler` holds a copy's, merge's or Sync All's last stretch at each off-main
+read under its destination. It puts one main-actor sample on the main queue and blocks its pool
+thread until the sample signals. That wait was 10 s of wall clock: the rendezvous copies
+`MergeUndoGroupingAndGateTests`', one of the seconds-only gates this mechanism left. A
+single-process run keeps the main queue backed up for about its first minute ("A park budget's
+give-up counted seconds while its queue waited for the main actor"). The three tests are
+`@MainActor` and `.parksAThread`, so where in the run they reach their samples depends on when their
+reservation and the main actor come round. A sample reached in that first minute waited behind other
+tests' main-actor work, past 10 s. In the 12-15 red, the evidence's `sample` found the main thread in
+another test's synchronous filing scan
+(`FilingScanPersonRuleSurvivalTests` → `FileSyncManager.filingRejections` → `PathBoundary.linkedFolders`).
+
+**Measured** with marks in `TailSampler`, timing each sample from its enqueue to its run:
+
+- Narrowed: 11 samples across the three tests, none waiting over 2 ms.
+- A green full run, old bound (6,126 tests, 305 s): the three tests reached their samples 106–107 s
+  in, past the busy minute; each waited under 0.11 s.
+- A green full run, new bound (6,127 tests, 308 s, the probe below included): 11 samples from 5 s to
+  108 s in, waiting 0.96–10.70 s. The copy's second sample, 46 s in, waited **10.70 s**, past the
+  old bound, with 1 scheduler turn passing meanwhile.
+
+A probe test in that run posted a block to the main queue from a plain `Thread` every 250 ms for
+150 s. In the first 60 s, 90 of 224 blocks waited over 10 s, up to 18.9 s. From 60 to 110 s the
+longest wait was 6.6 s, and from 120 s on every wait was under 0.5 s. No wait over 5 s saw more than
+1 scheduler turn pass.
+
+**Reproduced** with `DispatchQueue.main.async { Thread.sleep(…) }` of 12 s, queued just before the
+copy's first sample, the test otherwise unchanged and narrowed: red at `:175` after 18.0 s, with
+`TailSampler` evidence. The suite's other five tests passed.
+
+**Fix, 2026-12-15.** The rendezvous waits on a `TurnDeadline`, 10 s and `signalTurnFloor` (100)
+turns, as `awaitSignal` does, and its expiry evidence says what it spent. A `SchedulerTurns` tick
+needs a main-actor hop, which queues behind the same backlog as the sample, so the turns stall with
+it: 0 turns passed during the blocked waits below. Idle, the bound is still 10 s; a wedged main
+thread still ends at the 300 s ceiling. With the 12 s block it passed in 13.6 s, and with a 35 s
+block in 36.6 s. With the copy's tail left cancellable (`progress?.isCancellable = true` after
+`markFinishing` in `FileOperations`), it still fails at "Stop and ⌘. are live while only the undo is
+being armed", in 2.4 s.
+
+`MergeUndoGroupingAndGateTests`' rendezvous stays seconds-only: it has not expired in those 80 runs
+(its one red, at 207 s, was the 12-14 run with the lid closed).
+
+**Tell.** `rendezvousExpired` red in a `@MainActor` test that samples through the main queue, in a
+single-process full run only, with the failure about 75 s into the run. Since the fix, read the
+turns in the expiry's evidence line: a handful at 300 s means the main thread wedged.
 
 ### 41. A move returned before its undo had read the Trash, so the fixture's stranger was recorded as the original — FIXED
 

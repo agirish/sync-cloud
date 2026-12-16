@@ -14,8 +14,8 @@ import EventsTestSupport
 /// Both are observed from the main actor while the identity walk is held. The walk reads the lock
 /// of each folded or copied file off the main actor after the undo is registered; the double below
 /// catches that read, puts one main-actor observation on the main queue, and waits for it (the
-/// rendezvous `MergeUndoGroupingAndGateTests` uses for the trash). Bounded, and the expiry records
-/// itself.
+/// rendezvous `MergeUndoGroupingAndGateTests` uses for the trash). Bounded in seconds and scheduler
+/// turns, and the expiry records itself.
 @Suite struct RunTailLockTests {
 
     /// What the main actor saw of `activeProgress` at one moment.
@@ -77,8 +77,14 @@ import EventsTestSupport
                     samples.withLock { $0.append(sample) }
                     done.signal()
                 }
-                if done.wait(timeout: .now() + 10) == .timedOut {
-                    GateExpiryEvidence.capture("TailSampler", test: test)
+                // In scheduler turns as well as seconds (`TurnDeadline`), as `awaitSignal` is: what
+                // signals is one block on the main queue, and a single-process Sync run keeps that
+                // queue backed up for about its first minute, so 10 s alone ran out while the
+                // sample waited its turn (`docs/flaky-tests.md`, "A park's bound counted seconds
+                // while its release waited for scheduler turns").
+                let deadline = TurnDeadline(seconds: 10, turns: signalTurnFloor)
+                if !done.wait(until: deadline) {
+                    GateExpiryEvidence.capture("TailSampler", test: test, spent: deadline.spent)
                     rendezvousExpired.withLock { $0 = true }
                 }
             }
