@@ -462,6 +462,28 @@ import Testing
         #expect(count.tally == .init())
     }
 
+    /// The record's names (38,000 folds for 15,000 files) are folded once per scope, by whoever
+    /// first judges against them: making the scope, handing it to the count and reading its roots
+    /// fold nothing, as a launch on the main thread does, and threads asking at once share one fold.
+    @Test func aScopeFoldsTheRecordsNamesOnceWhenFirstJudged() throws {
+        let world = try World()
+        let scope = world.scope
+        let count = OneWaySyncChangeCount(fileURL: nil)
+        count.use(scope)
+        #expect(!scope.roots.isEmpty)
+        #expect(scope.folds == 0, "making the scope or handing it to the count folded the record's names")
+        let will = world.iCloud + "/Legal/Will.pdf"
+        try world.write(will, "edited")
+        count.note(FolderWatchBatch(events: [world.event(will, [.modified, .isFile])]))
+        count.note(FolderWatchBatch(events: [world.event(world.dropbox + "/Legal/Will.pdf", [.modified, .isFile])]))
+        #expect(count.tally == .init(count: 1))
+        #expect(scope.folds == 1)
+
+        let shared = world.scope
+        DispatchQueue.concurrentPerform(iterations: 8) { _ in shared.fold() }
+        #expect(shared.folds == 1)
+    }
+
     // MARK: Across a relaunch
 
     /// The count is saved: a relaunch starts from it, and the watcher's replay (whose events

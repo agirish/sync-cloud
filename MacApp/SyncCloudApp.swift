@@ -189,6 +189,10 @@ struct SyncCloudApp: App {
         Logger.shared.minimumLevel = LaunchLogLevel.level
         LogLevelSetting.traceLoweredThisLaunch = LaunchLogLevel.traceLine != nil
 
+        // One-way sync's record, read off the main thread while the launch goes on, for
+        // `applicationDidFinishLaunching` to take: read there, its 7 MB held up every launch.
+        OneWaySyncController.beginLaunchRead()
+
         // Before any field can take the caret: AppKit caches the answer on first read. Not gated on
         // tests — a hosted test that focuses a field would hang the same way.
         AutoFillHeuristics.registerOff(in: .standard)

@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 import Sync
 @testable import FileExplorer
@@ -104,6 +105,61 @@ import Sync
         #expect(controller.refusal(forChanging: [added]) != nil, "a file the record gained stayed changeable in Dropbox")
         #expect(controller.iCloudFile(forDropbox: added) == scratch.iCloud.appendingPathComponent("Legal/Added.pdf").path)
         #expect(controller.dropboxKeyBuilds == 2)
+    }
+
+    /// The change count's scope is made once per record and list of files you stopped syncing:
+    /// asking again, as the watch does after the record's own change made one, reuses it, and a
+    /// new record or list makes one more. A launch made two and a sync one or two.
+    @Test func theChangeScopeIsMadeOncePerRecordAndList() throws {
+        let scratch = try Scratch()
+        let (controller, _) = scratch.controller()
+        #expect(controller.scopeBuilds == 1, "taking the record on made no scope for the count")
+        _ = controller.changeScope
+        _ = controller.changeScope
+        controller.adopt(scratch.record, state: OneWaySyncSavedState())
+        #expect(controller.scopeBuilds == 1, "the same record made the scope again")
+
+        var record = scratch.record
+        record.files.append(OneWaySyncFileRecord(key: 3, iCloudPath: "Legal/Added.pdf", dropboxPath: "Legal/Added.pdf",
+                                                 iCloudID: 11, dropboxID: 21, size: 3, modified: 0))
+        record.nextKey = 4
+        controller.adopt(record, state: OneWaySyncSavedState())
+        #expect(controller.scopeBuilds == 2)
+        try controller.save(OneWaySyncExclusions(files: [OneWaySyncExclusion(iCloudPath: "Legal/Will.pdf", dropboxPath: "Legal/Will.pdf",
+                                                                             stoppedAt: 0)]))
+        #expect(controller.scopeBuilds == 3)
+        _ = controller.changeScope
+        #expect(controller.scopeBuilds == 3)
+        controller.adopt(nil, state: nil)
+        #expect(controller.changeScope == nil)
+    }
+
+    /// `start()` takes the launch's read of the store, begun off the main thread while the app
+    /// starts, instead of reading the 7 MB record again on it: the scratch store holds nothing on
+    /// disk, so the record the controller holds came from the read. Begun once, taken once, and
+    /// only by a controller of the store it read.
+    @Test func startTakesTheLaunchReadInsteadOfReadingTheStoreAgain() throws {
+        let scratch = try Scratch()
+        let store = OneWaySyncStore(directory: scratch.root.appendingPathComponent("Store"))
+        let record = scratch.record
+        let reads = OSAllocatedUnfairLock(initialState: 0)
+        let launchRead = OneWaySyncLaunchRead()
+        for _ in 0..<2 {
+            launchRead.begin(store) { _ in
+                reads.withLock { $0 += 1 }
+                return OneWaySyncSavedRead(saved: .ready(record, firstRun: UUID(), state: OneWaySyncSavedState()), exclusions: nil,
+                                           marker: .missing)
+            }
+        }
+        #expect(launchRead.take(for: OneWaySyncStore(directory: scratch.root.appendingPathComponent("Other"))) == nil)
+        let controller = OneWaySyncController(store: store, center: ActivityCenter(), cloudApps: CloudAppMonitor(), refusal: .testRunner)
+        controller.start(launchRead: launchRead)
+        #expect(controller.record == record, "start read the store instead of taking the launch's read")
+        #expect(controller.isSetUp)
+        #expect(reads.withLock { $0 } == 1, "a second begin read again")
+        #expect(launchRead.take(for: store) == nil, "the launch's read could be taken twice")
+        controller.reload()
+        #expect(controller.record == nil, "reload didn't read the store")
     }
 
     /// Setup opens on Compare's folders when one pane is in iCloud Drive and the other in Dropbox,

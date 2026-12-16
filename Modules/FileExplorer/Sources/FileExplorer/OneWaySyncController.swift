@@ -143,7 +143,7 @@ public final class OneWaySyncController: ObservableObject {
     public static let shared = OneWaySyncController()
 
     @Published public private(set) var record: OneWaySyncRecord? {
-        didSet { if record != oldValue { dropboxKeys = nil; judgeChangesAgain(); listsShown = [:] } }
+        didSet { if record != oldValue { dropboxKeys = nil; scopeMade = nil; judgeChangesAgain(); listsShown = [:] } }
     }
     /// The record's Dropbox names, folded once for `refusal(forChanging:)` and `iCloudFile(forDropbox:)`;
     /// nil until the first lookup after the record changes. The row menu asks both on every click
@@ -155,7 +155,9 @@ public final class OneWaySyncController: ObservableObject {
     @Published public private(set) var state: OneWaySyncSavedState?
     /// Choose Folders opened from the loose files' row (*Add to Sync…*): their row starts ticked.
     @Published public var chooseFoldersForLooseFiles = false
-    @Published public private(set) var exclusions = OneWaySyncExclusions() { didSet { if exclusions != oldValue { judgeChangesAgain() } } }
+    @Published public private(set) var exclusions = OneWaySyncExclusions() {
+        didSet { if exclusions != oldValue { scopeMade = nil; judgeChangesAgain() } }
+    }
     @Published public private(set) var firstRun: UUID?
     /// What stops the whole sync now, from the last pass or start check.
     @Published public internal(set) var stop: OneWaySyncStopReason?
@@ -415,8 +417,11 @@ public final class OneWaySyncController: ObservableObject {
     // MARK: Launch
 
     /// Reads what is saved and starts listening for Dropbox's changes. At launch.
-    public func start() {
-        reload()
+    public func start() { start(launchRead: .shared) }
+
+    /// ``start()``, taking what `launchRead` read for this store instead of reading it again.
+    func start(launchRead: OneWaySyncLaunchRead) {
+        reload(using: store.flatMap(launchRead.take(for:)))
         watchDropbox()
         statusWatch = statusWatch ?? cloudApps.$problems.sink { [weak self] _ in
             Task { @MainActor in self?.clearStopsThatCleared() }
@@ -443,11 +448,23 @@ public final class OneWaySyncController: ObservableObject {
                            + cleared.map { String($0.dropFirst(OneWaySyncRows.stopPrefix.count)) }.joined(separator: ", "))
     }
 
+    /// Starts reading what one-way sync saved, off the main thread, for ``start()`` to take about
+    /// a second later: at the app's start. Not in a copy that may not sync, which never starts.
+    public nonisolated static func beginLaunchRead() {
+        guard OneWaySyncLaunchGate.refusalForThisProcess() == nil, let directory = OneWaySyncStore.defaultDirectory() else { return }
+        OneWaySyncLaunchRead.shared.begin(OneWaySyncStore(directory: directory))
+    }
+
     /// Reads the record, the state and the exclusions again.
-    public func reload() {
+    public func reload() { reload(using: nil) }
+
+    /// `launchRead`: the launch's read of the store, used in place of reading it here. It was read
+    /// with nothing held, so only while nothing is.
+    private func reload(using launchRead: OneWaySyncSavedRead?) {
         guard let store else { return }
+        let read = record == nil ? launchRead : nil
         let account = record?.binding.dropboxAccountFolder ?? OneWaySyncSetup.dropboxAccountFolder()?.path ?? ""
-        switch store.loadRecord(on: .current(dropboxAccountFolder: account)) {
+        switch read?.saved ?? store.loadRecord(on: .current(dropboxAccountFolder: account)) {
         case .ready(let record, let firstRun, let state):
             self.record = record
             self.firstRun = firstRun
@@ -463,7 +480,9 @@ public final class OneWaySyncController: ObservableObject {
         case .cannotConfirm:
             stopped(.iCloudSignedOut)
         }
-        exclusions = store.loadExclusions().value ?? OneWaySyncExclusions()
+        let savedExclusions: OneWaySyncExclusions?
+        if let read { savedExclusions = read.exclusions } else { savedExclusions = store.loadExclusions().value }
+        exclusions = savedExclusions ?? OneWaySyncExclusions()
         if record == nil, refusal == nil, let account = OneWaySyncSetup.dropboxAccountFolder() {
             // Never set up here: another Mac may sync the usual pair, and this one says so.
             let marker = OneWaySyncMarkerFile(folder: OneWaySyncSetup.defaultDropboxParent(account: account))
@@ -473,8 +492,7 @@ public final class OneWaySyncController: ObservableObject {
             }
         }
         if let record {
-            let marker = marker(for: record)
-            switch marker.check(hardwareID: OneWaySyncBinding.platformUUID() ?? "") {
+            switch read?.marker ?? marker(for: record).check(hardwareID: OneWaySyncBinding.platformUUID() ?? "") {
             case .otherMac(let other): otherMac = other
             default: otherMac = nil
             }
@@ -525,12 +543,26 @@ public final class OneWaySyncController: ObservableObject {
     }
 
     /// The record and the files you stopped syncing, as the change count compares against them.
+    /// Made once per record and list (a launch made it twice, a sync once or twice), its names
+    /// folded off the main thread at once, before the watcher's first batch needs them.
     var changeScope: OneWaySyncChangeScope? {
         guard let record else { return nil }
         let places = places(for: record)
-        return OneWaySyncChangeScope(record: record, exclusions: exclusions, iCloudParent: places.iCloudParent.path,
-                                     dropboxParent: places.dropboxParent.path)
+        if let scopeMade, scopeMade.iCloudParent == places.iCloudParent.path, scopeMade.dropboxParent == places.dropboxParent.path {
+            return scopeMade
+        }
+        let scope = OneWaySyncChangeScope(record: record, exclusions: exclusions, iCloudParent: places.iCloudParent.path,
+                                          dropboxParent: places.dropboxParent.path)
+        scopeMade = scope
+        scopeBuilds += 1
+        Task.detached(priority: .userInitiated) { scope.fold() }
+        return scope
     }
+
+    /// ``changeScope`` as last made; nil once the record or the list changes.
+    private var scopeMade: OneWaySyncChangeScope?
+    /// How many times ``changeScope`` was made, for the tests that pin when it is.
+    private(set) var scopeBuilds = 0
 
     /// The record or the files you stopped syncing changed: the count judges against them from now.
     private func judgeChangesAgain() {
@@ -553,7 +585,9 @@ public final class OneWaySyncController: ObservableObject {
             staging: staging)
     }
 
-    func marker(for record: OneWaySyncRecord) -> OneWaySyncMarkerFile {
+    func marker(for record: OneWaySyncRecord) -> OneWaySyncMarkerFile { Self.marker(for: record) }
+
+    nonisolated static func marker(for record: OneWaySyncRecord) -> OneWaySyncMarkerFile {
         OneWaySyncMarkerFile(folder: URL(fileURLWithPath: OneWaySyncDisk.canonicalPath(URL(fileURLWithPath: record.dropboxParent.path))))
     }
 

@@ -6,6 +6,7 @@
 import Darwin
 import Events
 import Foundation
+import os
 import UniformTypeIdentifiers
 
 /// What the change count measures against: both parents, the synced folders on each side, and
@@ -25,36 +26,84 @@ public struct OneWaySyncChangeScope: Sendable {
     public let dropboxFolders: [String]
     /// The files directly in the parents sync too.
     public let looseFiles: Bool
-    var files: [OneWaySyncSide: [String: Recorded]] = [.iCloud: [:], .dropbox: [:]]
-    var folders: [OneWaySyncSide: Set<String>] = [.iCloud: [], .dropbox: []]
-    var excluded: [OneWaySyncSide: Set<String>] = [.iCloud: [], .dropbox: []]
+    var files: [OneWaySyncSide: [String: Recorded]] { names.folded.files }
+    var folders: [OneWaySyncSide: Set<String>] { names.folded.folders }
+    private(set) var excluded: [OneWaySyncSide: Set<String>] = [.iCloud: [], .dropbox: []]
+    private let names: LazyNames
 
     /// Keyed by each side's `nameKey`. A refused file counts as recorded as it was refused, on
     /// both sides: it stays skipped until it changes in iCloud. A file you stopped syncing
     /// never counts.
+    ///
+    /// Cheap: the record's names are folded later, once (``fold()``). The files you stopped
+    /// syncing, which every item's `canCount` reads, are few and folded here.
     public init(record: OneWaySyncRecord, exclusions: OneWaySyncExclusions, iCloudParent: String, dropboxParent: String) {
         self.iCloudParent = iCloudParent
         self.dropboxParent = dropboxParent
         iCloudFolders = record.syncedFolders.map(\.iCloudPath)
         dropboxFolders = record.syncedFolders.map(\.dropboxPath)
         looseFiles = record.looseFiles != nil
-        let i = OneWaySyncSide.iCloud.nameKey, d = OneWaySyncSide.dropbox.nameKey
-        for folder in record.syncedFolders + record.subfolders {
-            folders[.iCloud]?.insert(i(folder.iCloudPath))
-            folders[.dropbox]?.insert(d(folder.dropboxPath))
-        }
-        for file in record.files {
-            files[.iCloud]?[i(file.iCloudPath)] = Recorded(size: file.size, modified: file.modified)
-            files[.dropbox]?[d(file.dropboxPath)] = Recorded(size: file.size, modified: file.dropboxModified ?? file.modified)
-        }
-        for file in record.refused {
-            files[.iCloud]?[i(file.iCloudPath)] = Recorded(size: file.size, modified: file.modified)
-            files[.dropbox]?[d(file.dropboxPath)] = Recorded(size: file.copySize, modified: file.copyModified)
-        }
+        names = LazyNames(record)
         for file in exclusions.files {
-            excluded[.iCloud]?.insert(i(file.iCloudPath))
-            excluded[.dropbox]?.insert(d(file.dropboxPath))
+            excluded[.iCloud]?.insert(OneWaySyncSide.iCloud.nameKey(file.iCloudPath))
+            excluded[.dropbox]?.insert(OneWaySyncSide.dropbox.nameKey(file.dropboxPath))
         }
+    }
+
+    /// Folds the record's names now unless they are already, so no judgement waits for it: the
+    /// controller calls it off the main thread as soon as it makes a scope. About 38,000 folds for
+    /// 15,000 files, 26 ms of a quiet Mac's time; a launch made a scope twice and folded both on
+    /// the main thread.
+    public func fold() { _ = names.folded }
+
+    /// How many times this scope folded the record's names: once at most, whoever asks first.
+    var folds: Int { names.folds }
+
+    /// The record's files and folders by each side's `nameKey`.
+    struct Names: Sendable {
+        var files: [OneWaySyncSide: [String: Recorded]] = [.iCloud: [:], .dropbox: [:]]
+        var folders: [OneWaySyncSide: Set<String>] = [.iCloud: [], .dropbox: []]
+
+        init(_ record: OneWaySyncRecord) {
+            let i = OneWaySyncSide.iCloud.nameKey, d = OneWaySyncSide.dropbox.nameKey
+            for folder in record.syncedFolders + record.subfolders {
+                folders[.iCloud]?.insert(i(folder.iCloudPath))
+                folders[.dropbox]?.insert(d(folder.dropboxPath))
+            }
+            for file in record.files {
+                files[.iCloud]?[i(file.iCloudPath)] = Recorded(size: file.size, modified: file.modified)
+                files[.dropbox]?[d(file.dropboxPath)] = Recorded(size: file.size, modified: file.dropboxModified ?? file.modified)
+            }
+            for file in record.refused {
+                files[.iCloud]?[i(file.iCloudPath)] = Recorded(size: file.size, modified: file.modified)
+                files[.dropbox]?[d(file.dropboxPath)] = Recorded(size: file.copySize, modified: file.copyModified)
+            }
+        }
+    }
+
+    /// ``Names``, folded by the first thread to ask; one that asks meanwhile waits for that fold
+    /// rather than folding again. A class, so every copy of the scope shares the one fold.
+    final class LazyNames: Sendable {
+        private struct State: Sendable {
+            var names: Names?
+            var folds = 0
+        }
+        private let record: OneWaySyncRecord
+        private let state = OSAllocatedUnfairLock(initialState: State())
+
+        init(_ record: OneWaySyncRecord) { self.record = record }
+
+        var folded: Names {
+            state.withLock { state in
+                if let names = state.names { return names }
+                let names = Names(record)
+                state.names = names
+                state.folds += 1
+                return names
+            }
+        }
+
+        var folds: Int { state.withLock { $0.folds } }
     }
 
     /// The roots to watch: every synced folder on both sides, or, while the loose files sync, the
@@ -251,6 +300,12 @@ public final class OneWaySyncChangeCount: @unchecked Sendable {
     /// Notes what the watcher delivered. Whether the tally changed.
     @discardableResult
     public func note(_ batch: FolderWatchBatch, now: Date = Date()) -> Bool {
+        // Folded before the lock is taken: the first batch after a new record can fold its
+        // names, and the main thread's reads of the tally shouldn't wait for that.
+        lock.lock()
+        let current = scope
+        lock.unlock()
+        current?.fold()
         lock.lock(); defer { lock.unlock() }
         guard let scope else { return false }
         let before = saved
