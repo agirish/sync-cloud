@@ -3051,6 +3051,11 @@ Seen again 2026-11-14 at `273ea3e28` (statements filed by account number; no lay
 with `aRevealRequestBringsInfoBack` beside it (`mounted.held`), both after 94 s in a 653-test
 chunk. The rerun of the failed job passed.
 
+Seen a third time 2026-12-15 at `3b28d31fc` (one-way sync's progress saves; nothing in
+FileExplorer), after 184.7 s in a 720-test chunk: "the reveal parked the stack at 930.0, not at
+the visible edge 628.0 (51 passes)". The suite passed three times locally (0.36–0.44 s), and the
+rerun of the failed job passed.
+
 #### Seen: `EditorPDFFillSignTests.aFileThatStaysGoneIsLetGoAtTheSecondLook`, 2026-11-14
 
 Red once on hosted CI at `72f75a47c` (a filing change, nothing in the PDF editor): three
