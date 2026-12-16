@@ -761,6 +761,24 @@ file (three on `isRunning`, one on a download's state), now call the app target'
 when it gives up. Mutated to a wait that never ends, the test now fails by name, "the chat
 finishes its question — still false after 50 polls", where the old pump returned in silence.
 
+#### Seen: `BannerDismissSchedulerTests.aMessageOnTwoSurfacesStaysPausedUntilThePointerLeavesBoth`, 2026-12-15
+
+Red once in a local full `xcodebuild test`, the landing gate for `3b28d31fc` (one-way sync's
+progress saves; nothing in the banner scheduler): "the message leaves — still false after 50
+polls", and the test took 91.3 s. Fifty is `waitPollFloor`: the 5 s deadline ran out before the
+floor did, so each 10 ms sleep took over 100 ms to get back onto the main actor. Starved, not
+disproved; the test passed three times alone.
+
+#### Seen: `DefaultsChangeObserverTests.aBurstOfWritesOffTheMainThreadQueuesOneRereadOfTheLastValue`, 2026-12-15
+
+Red once in a local `scripts/test-shards Modules/FileExplorer`, the landing gate for `5875d84f6`
+(one-way sync's record read off the main thread; nothing in defaults observing): "a background
+defaults write waited on the main thread", the hold `.timedOut`, and the test took 96.3 s. The
+test holds the main thread for at most 5 s, a fixed `DispatchSemaphore` wait, while another thread
+makes 50 defaults writes, each a round trip to `cfprefsd`; under that run's load they did not finish
+in it. It passed three times alone, in 0.11–0.15 s. See also
+["A cfprefsd agent that has cached every scratch suite makes each defaults wipe a quarter-second wait"](#56-a-cfprefsd-agent-that-has-cached-every-scratch-suite-makes-each-defaults-wipe-a-quarter-second-wait).
+
 ### 3. Process-wide state, and suites running in parallel
 
 **Symptom.** A suite fails only when a specific other suite runs; two suites pass alone and fail
