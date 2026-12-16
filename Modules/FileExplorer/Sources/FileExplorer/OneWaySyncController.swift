@@ -115,6 +115,13 @@ public enum OneWaySyncSheetHost: Equatable, Sendable {
 public enum OneWaySyncPaneRole: Equatable, Sendable {
     case source
     case copy
+
+    /// Whether the panes, by their folders' roles, show the sync's two sides: one in iCloud's,
+    /// the other in Dropbox's, either way round. Only then does Compare compare what the sync
+    /// copies, so only then do its lines (VW5) and pill (VW6) belong.
+    public static func panesShowBothSides(_ roles: [OneWaySyncPaneRole?]) -> Bool {
+        roles.contains(.source) && roles.contains(.copy)
+    }
 }
 
 /// What setup has chosen so far: the two parents and what is in them.

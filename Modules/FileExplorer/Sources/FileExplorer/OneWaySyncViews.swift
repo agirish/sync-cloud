@@ -72,13 +72,19 @@ public struct OneWaySyncStatusPill: View {
         return min(words + chrome * scale, maxWidth * scale).rounded(.up)
     }
 
-    /// Whether Compare's bar carries the pill: always once the sync is set up (or another Mac
-    /// syncs, or it stopped), and before that only for a comparison of an iCloud Drive pane with
-    /// a Dropbox one, where setting it up is the next thing. Never for a copy that may not sync and
-    /// was never set up.
-    @MainActor public static func isShown(controller: OneWaySyncController = .shared, paneTypes: [CloudProvider.ProviderType?]) -> Bool {
+    /// Whether Compare's bar carries the pill. What needs him (a stop, files waiting on him, a
+    /// setup left to review) shows whatever the panes compare. Otherwise only where the sync is
+    /// what they compare (VW6): once it is set up, a pane on each of its sides; before that, or
+    /// while another Mac syncs, an iCloud Drive pane beside a Dropbox one, where setting it up is
+    /// the next thing. Beside "3,440 Differences" with OneDrive, "Sync Now" read as their cure.
+    /// Never for a copy that may not sync and was never set up.
+    @MainActor public static func isShown(controller: OneWaySyncController = .shared,
+                                          paneTypes: [CloudProvider.ProviderType?],
+                                          paneRoles: [OneWaySyncPaneRole?]) -> Bool {
         guard controller.refusal == nil || controller.isSetUp else { return false }
-        if controller.isSetUp || controller.otherMac != nil || controller.stop != nil || controller.setupAway != nil { return true }
+        if controller.stop != nil || controller.setupAway != nil || controller.ladder?.isProblem == true { return true }
+        // Another Mac's sync gives no pane a role here, so it goes by the panes' sources.
+        if controller.isSetUp, controller.otherMac == nil { return OneWaySyncPaneRole.panesShowBothSides(paneRoles) }
         return paneTypes.contains(.iCloud) && paneTypes.contains(.dropBox)
     }
 

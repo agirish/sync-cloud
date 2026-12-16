@@ -4525,9 +4525,23 @@ struct ContentView: View {
             hiddenFromClaudeToken: { _ = askClaudePrivacyChanges; return AskClaudePrivacy.hiddenFolders(in: .standard) }())
     }
 
-    /// Whether a pane in `workspace` draws one-way sync's role line: Compare alone (VW1).
-    static func showsOneWaySyncRoleLine(in workspace: Workspace) -> Bool {
-        workspace == .compare
+    /// Whether the panes draw one-way sync's role lines: in Compare alone (VW1), and only while
+    /// they show the sync's two sides, one each (VW5). Beside OneDrive, "Changes made here" had
+    /// no copy on screen to be copied to.
+    static func showsOneWaySyncRoleLine(in workspace: Workspace, paneRoles: [OneWaySyncPaneRole?]) -> Bool {
+        workspace == .compare && OneWaySyncPaneRole.panesShowBothSides(paneRoles)
+    }
+
+    /// Which side of one-way sync each pane's folder is on, left then right.
+    var oneWaySyncPaneRoles: [OneWaySyncPaneRole?] {
+        [true, false].map { oneWaySync.role(ofFolder: shownFolder(isLeft: $0)) }
+    }
+
+    /// The role line a pane draws, if any. Outside Compare it reads no folder's role.
+    func oneWaySyncRoleLine(isLeft: Bool) -> OneWaySyncPaneRole? {
+        guard selectedWorkspace == .compare else { return nil }
+        let roles = oneWaySyncPaneRoles
+        return Self.showsOneWaySyncRoleLine(in: selectedWorkspace, paneRoles: roles) ? roles[isLeft ? 0 : 1] : nil
     }
 
     @ViewBuilder
@@ -4536,9 +4550,8 @@ struct ContentView: View {
     private func treeView(_ pane: PaneContext) -> some View {
         VStack(spacing: 0) {
             // Which side of one-way sync this pane shows: in Compare only, where the sync's status
-            // and its sheet belong (VW1). Elsewhere it named a Sync Now that wasn't there.
-            if Self.showsOneWaySyncRoleLine(in: selectedWorkspace),
-               let role = oneWaySync.role(ofFolder: shownFolder(isLeft: pane.isLeft)) {
+            // and its sheet belong (VW1), and only beside the sync's other side (VW5).
+            if let role = oneWaySyncRoleLine(isLeft: pane.isLeft) {
                 OneWaySyncRoleLine(role: role)
                 Divider()
             }
@@ -4986,11 +4999,11 @@ struct ContentView: View {
             // would re-scope the comparison, re-run its scan and drop the session's "Ignore in
             // comparison" entries.
             DifferencesView(syncManager: syncManager, reviewStore: reviewStore, paneNames: paneNames, paneRules: paneRules, onQuickLook: { toggleQuickLook($0) }, onGetInfo: { showInfo(for: $0) }, onOpenInEditor: { handOffToEditor($0, pane: .staysPut) }, isCollapsed: $bottomPaneCollapsed, shortcutsSuspended: pendingDestination != nil, onCompareFilePair: { compareDifferencePair = $0 }, session: differencesSession,
-                            // One-way sync's pill beside the count; before setup, only for an
-                            // iCloud pane compared with a Dropbox one.
+                            // One-way sync's pill beside the count, where the panes compare the
+                            // sync's sides (VW6), or whatever they compare when it needs him.
                             accessory: OneWaySyncStatusPill.isShown(controller: oneWaySync, paneTypes: [true, false].map { isLeft in
                                 settings.availableProviders.first { $0.id == (isLeft ? leftProviderId : rightProviderId) }?.type
-                            }) ? AnyView(OneWaySyncStatusPill(onSetUp: { openOneWaySyncSetup() })) : nil,
+                            }, paneRoles: oneWaySyncPaneRoles) ? AnyView(OneWaySyncStatusPill(onSetUp: { openOneWaySyncSetup() })) : nil,
                             accessoryWidth: OneWaySyncStatusPill.width(controller: oneWaySync, scale: appFontScale),
                             askClaude: DifferencesAskClaude(refusal: { askClaudeRowRefusal($0) }, ask: { askClaudeAttach($0) }))
         } else if compareAllClear {

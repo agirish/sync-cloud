@@ -94,20 +94,50 @@ import Sync
         #expect(OneWaySyncStatusPill.width(controller: unset, scale: 1) == 0)
     }
 
-    /// Before setup the pill shows only for an iCloud pane compared with a Dropbox one; once set
-    /// up, in every Compare.
+    /// Before setup the pill shows only for an iCloud pane compared with a Dropbox one, whatever
+    /// folders they show: setting it up is the next thing there.
     @Test func beforeSetupThePillShowsOnlyForICloudAndDropbox() throws {
         let scratch = try Scratch()
         let (controller, _) = scratch.controller(refusal: nil)
         controller.adopt(nil, state: nil)
-        #expect(OneWaySyncStatusPill.isShown(controller: controller, paneTypes: [.dropBox, .iCloud]))
-        #expect(!OneWaySyncStatusPill.isShown(controller: controller, paneTypes: [.oneDrive, .localFolder]))
-        #expect(!OneWaySyncStatusPill.isShown(controller: controller, paneTypes: [.iCloud, .iCloud]))
-        controller.adopt(scratch.record, state: OneWaySyncSavedState())
-        #expect(OneWaySyncStatusPill.isShown(controller: controller, paneTypes: [.oneDrive, .localFolder]))
+        #expect(OneWaySyncStatusPill.isShown(controller: controller, paneTypes: [.dropBox, .iCloud], paneRoles: [nil, nil]))
+        #expect(!OneWaySyncStatusPill.isShown(controller: controller, paneTypes: [.oneDrive, .localFolder], paneRoles: [nil, nil]))
+        #expect(!OneWaySyncStatusPill.isShown(controller: controller, paneTypes: [.iCloud, .iCloud], paneRoles: [nil, nil]))
         let (refused, _) = scratch.controller(refusal: .outsideApplications(bundlePath: "/tmp/SyncCloud.app"))
         refused.adopt(nil, state: nil)
-        #expect(!OneWaySyncStatusPill.isShown(controller: refused, paneTypes: [.dropBox, .iCloud]))
+        #expect(!OneWaySyncStatusPill.isShown(controller: refused, paneTypes: [.dropBox, .iCloud], paneRoles: [nil, nil]))
+    }
+
+    /// VW6: once set up, the pill shows only while a pane stands on each side of the sync, either
+    /// way round. Beside another source "Sync Now" read as the cure for differences it never
+    /// touches; an iCloud pane beside Dropbox folders the sync leaves alone is no better.
+    @Test func onceSetUpThePillShowsOnlyForTheSyncsTwoSides() throws {
+        let scratch = try Scratch()
+        let (controller, _) = scratch.controller(state: OneWaySyncSavedState(lastSyncAt: 1_789_990_000))
+        let shown = { (types: [CloudProvider.ProviderType?], roles: [OneWaySyncPaneRole?]) in
+            OneWaySyncStatusPill.isShown(controller: controller, paneTypes: types, paneRoles: roles)
+        }
+        #expect(shown([.iCloud, .dropBox], [.source, .copy]))
+        #expect(shown([.dropBox, .iCloud], [.copy, .source]))
+        #expect(!shown([.iCloud, .oneDrive], [.source, nil]), "beside another source")
+        #expect(!shown([.iCloud, .dropBox], [.source, nil]), "beside Dropbox folders it doesn't sync")
+        #expect(!shown([.iCloud, .iCloud], [.source, .source]), "the iCloud side twice")
+        #expect(!shown([.oneDrive, .localFolder], [nil, nil]))
+    }
+
+    /// What needs him shows whatever the panes compare: a stop, or files waiting on him.
+    @Test func whatNeedsYouShowsInEveryCompare() throws {
+        let scratch = try Scratch()
+        let (controller, center) = scratch.controller(state: OneWaySyncSavedState(lastSyncAt: 1_789_990_000))
+        let elsewhere = { OneWaySyncStatusPill.isShown(controller: controller, paneTypes: [.iCloud, .oneDrive], paneRoles: [.source, nil]) }
+        #expect(!elsewhere())
+        Self.waiting(center)
+        #expect(controller.ladder == .needsYou(1))
+        #expect(elsewhere(), "files waiting on him")
+        center.clearOneWaySync(["ows:file:Legal/Will.pdf"])
+        #expect(!elsewhere())
+        controller.stop = .dropboxNotRunning
+        #expect(elsewhere(), "a stop")
     }
 
     /// A stop whose cause has cleared goes at once, and the pill with it.

@@ -136,10 +136,12 @@ Requires **macOS 26**, unchanged from v7.2.
 - **The One-Way Sync sheet says syncs are manual.** A Manual tag and one line say syncs run only
   when you click Sync Now; Sync Now leads while changes wait, and Pause Syncing moves to the
   bottom row.
-- **The sync's lines show in Compare only, and open the sync.** "Changes made here" and "Kept as a
-  copy" no longer sit under the panes in Browse, Organize and Edit. In Compare, the iCloud line says
-  how the sync stands, such as "Up to date as of 7:14 AM" or "2 need you", and a click on either
-  line opens the One-Way Sync sheet, as the sync's row in the sidebar does.
+- **The sync's lines and pill show only where the sync is compared.** "Changes made here" and
+  "Kept as a copy" show in Compare only while one pane is in the sync's iCloud folders and the other
+  in its Dropbox ones, not in Browse, Organize and Edit or beside another location. The iCloud line
+  says how the sync stands, such as "Up to date as of 7:14 AM" or "2 need you", and a click on
+  either line opens the One-Way Sync sheet, as the sync's row in the sidebar does. The pill beside
+  the differences count follows the same rule, unless the sync has stopped or something needs you.
 - **Setup counts what it compares.** Step 3 says “Compared 4,200 of 15,300 files · 1.2 GB of 9 GB”
   rather than a bare spinner, and the toolbar says “Comparing 4,200 of 15,300” while a sync compares.
 - **Setup's check is much faster, and the first run doesn't repeat it.** Each file it hashed was
