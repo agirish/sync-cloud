@@ -535,13 +535,7 @@ public enum OneWaySyncRun {
         @Sendable func recordAfter(_ outcomes: [OneWaySyncStepOutcome]) -> OneWaySyncRecord {
             OneWaySyncRecordKeeper.update(
                 look.pass.record, pass: look.pass, plan: plan, outcomes: outcomes,
-                dropboxFolderID: { relative in
-                    guard let url = try? OneWaySyncDisk.url(relative, in: dropboxParent) else { return nil }
-                    var info = stat()
-                    guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return nil }
-                    return OneWaySyncFolderID(inode: UInt64(info.st_ino))
-                },
-                now: now())
+                dropboxFolderID: OneWaySyncDisk.folderIDReader(in: dropboxParent), now: now())
         }
         // Nothing counts as synced until Dropbox reports the upload: each write still unreported
         // is listed as a pending upload (FR61-B10), and a refusal Dropbox reports later is heard.

@@ -109,6 +109,38 @@ public enum OneWaySyncDisk {
         return url
     }
 
+    /// Reads the identity of the folder at a path relative to `base`, as `url(_:in:)` and an
+    /// `lstat` of its path would: nil for a bad path, a path through a symlink, or anything but a
+    /// folder. Each folder on the way is read once per reader, not again for each path below it, so
+    /// a reader is for one moment. The record's 3,785 subfolders took 41,918 reads one by one
+    /// (86 ms), and take 3,801 this way (2026-12-15).
+    public static func folderIDReader(in base: URL) -> (String) -> OneWaySyncFolderID? {
+        // By the path's bytes: Swift's `==` takes a name in NFC and in NFD as one.
+        var read: [[UInt8]: (mode: mode_t, inode: UInt64)?] = [:]
+        func info(_ path: String) -> (mode: mode_t, inode: UInt64)? {
+            let key = Array(path.utf8)
+            if let known = read[key] { return known }
+            var info = stat()
+            let found = lstat(path, &info) == 0 ? (mode: info.st_mode & S_IFMT, inode: UInt64(info.st_ino)) : nil
+            read[key] = found
+            return found
+        }
+        let base = base.path
+        return { relative in
+            let parts = relative.split(separator: "/", omittingEmptySubsequences: false)
+            guard !relative.isEmpty, !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else { return nil }
+            // Joined as `child(_:of:)` joins, without going through `NSString`, which made it slower
+            // than reading each folder again.
+            var path = base
+            for (index, part) in parts.enumerated() {
+                path = path.hasSuffix("/") ? path + part : path + "/" + part
+                if index < parts.count - 1, info(path)?.mode == S_IFLNK { return nil }
+            }
+            guard let found = info(path), found.mode == S_IFDIR else { return nil }
+            return OneWaySyncFolderID(inode: found.inode)
+        }
+    }
+
     /// `name` in `folder`, through a path that keeps `name`'s bytes. `appendingPathComponent`
     /// decomposes a name, and APFS stores the form it is sent, so Dropbox's servers would get a
     /// different spelling than iCloud's, and a long name could pass APFS's 255-unit limit in one

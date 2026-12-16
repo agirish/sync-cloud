@@ -312,10 +312,13 @@ private struct Keeper {
             if case .found(let item, _) = iMatch, let id = plan.matches.iCloud.recordableID(of: item) { file.iCloudID = id }
             if case .found(let item, _) = dMatch, let id = plan.matches.dropbox.recordableID(of: item) { file.dropboxID = id }
             func scope(_ path: String) -> String { dKey(OneWaySyncPath.scope(ofFile: path)) }
-            let isHeld = held.contains(scope(file.iCloudPath)) || held.contains(scope(file.dropboxPath))
+            // A name key costs microseconds, and most passes hold nothing and wait on nothing:
+            // only a set with something in it is asked.
+            let isHeld = !held.isEmpty && (held.contains(scope(file.iCloudPath)) || held.contains(scope(file.dropboxPath))
                 || iMatch.item.map { held.contains(scope($0.path)) } == true
-                || dMatch.item.map { held.contains(scope($0.path)) } == true
-            let waits = waiting.iCloud.contains(iKey(file.iCloudPath)) || waiting.dropbox.contains(dKey(file.dropboxPath))
+                || dMatch.item.map { held.contains(scope($0.path)) } == true)
+            let waits = (!waiting.iCloud.isEmpty && waiting.iCloud.contains(iKey(file.iCloudPath)))
+                || (!waiting.dropbox.isEmpty && waiting.dropbox.contains(dKey(file.dropboxPath)))
             let agreed = !isHeld && !waits && fate.allCounted && fate.location != nil && !fate.folderMoveFailed
             // Agreed, Dropbox's copy is where it is; otherwise where SyncCloud's own moves left it.
             file.dropboxPath = (agreed ? fate.location : fate.recordedPath) ?? file.dropboxPath
@@ -352,6 +355,8 @@ private struct Keeper {
     /// replace or rename, an adopted pair. A move back from SyncCloud Removed is recorded as soon
     /// as the move itself landed, with the contents it was removed with if its replace didn't.
     mutating func addNewFiles() {
+        // Indexing both listings by name key is most of the cost, for nothing when no step was for a new file.
+        guard !newFates.isEmpty else { return }
         var iCloudByKey: [String: OneWaySyncItem] = [:]
         for item in pass.iCloud.items where item.kind == .file { iCloudByKey[iKey(item.path)] = item }
         var dropboxByKey: [String: OneWaySyncItem] = [:]
