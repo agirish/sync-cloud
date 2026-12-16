@@ -303,9 +303,14 @@ import Testing
     /// brings our own writes back without their mark. Must fail if `watch` restarts every stream.
     /// For the replay to be real, the write must already be in fseventsd's history (one not yet
     /// processed reaches a new stream live, mark and all) and still undelivered by the first stream.
-    /// So a marker in another folder is waited for (ids are issued in order) while the first
-    /// stream's ten-second latency holds the write back; ten so the marker's round trip fits on a
-    /// loaded CI VM, and the precondition below fails loudly if it doesn't.
+    /// So the root is added when a marker in another folder arrives (ids are issued in order), while
+    /// the first stream's ten-second latency holds the write back; ten so the marker's round trip
+    /// fits on a loaded CI VM, and the precondition below fails loudly if it doesn't.
+    ///
+    /// The marker's own handler adds the root, on its watcher's queue, so nothing between the write
+    /// and the add waits for the main actor. In a single-process run the test's main-actor turns
+    /// come seconds late, and an add made on one sometimes came after the write was delivered
+    /// (`docs/flaky-tests.md`, "Tests racing a real-time window").
     @MainActor
     @Test func addingARootDoesNotReplayAnotherRootsOwnWritesAsSomeoneElses() async throws {
         let first = try Self.makeFolder("first")
@@ -320,19 +325,26 @@ import Testing
         watcher.watch([FolderWatchRoot(path: first)], replay: .none)
         try Data("mine".utf8).write(to: URL(fileURLWithPath: first + "/mine.txt"))
 
-        let markers = Inbox()
-        let marker = FolderWatcher(history: .inMemory(), latency: 0.05, quiet: 0.05, maxDelay: 1) { markers.add($0) }
+        // How many callbacks the first stream had made when the second root was added; nil until then.
+        let callbacksBeforeTheAdd = LockedBox<Int?>(nil)
+        let marker = FolderWatcher(history: .inMemory(), latency: 0.05, quiet: 0.05, maxDelay: 1) { batch in
+            guard batch.events.contains(where: { $0.path.hasSuffix("/marker.txt") }),
+                  callbacksBeforeTheAdd.withLock({ $0 == nil }) else { return }
+            let callbacks = watcher.callbackCount
+            watcher.watch([FolderWatchRoot(path: first), FolderWatchRoot(path: second)], replay: .none)
+            callbacksBeforeTheAdd.withLock { $0 = callbacks }
+        }
         defer { marker.stop() }
         marker.watch([FolderWatchRoot(path: markerFolder)], replay: .none)
         try Self.touch(markerFolder + "/marker.txt")
-        await waitUntil("the marker was never delivered", timeout: 10) {
-            markers.events.contains { $0.path.hasSuffix("/marker.txt") }
+        await waitUntil("the marker never arrived, so the second root was never added", timeout: 10) {
+            callbacksBeforeTheAdd.withLock { $0 != nil }
         }
         marker.stop()
-        #expect(!inbox.events.contains { $0.path.hasSuffix("/mine.txt") },
+        let callbacks = try #require(callbacksBeforeTheAdd.withLock { $0 })
+        #expect(callbacks == 0,
                 "the first stream delivered our write before the second root was added — the restart below tests nothing")
 
-        watcher.watch([FolderWatchRoot(path: first), FolderWatchRoot(path: second)], replay: .none)
         await waitUntil("our write was never reported", timeout: 30) {
             inbox.events.contains { $0.path.hasSuffix("/mine.txt") }
         }

@@ -1128,17 +1128,54 @@ it and the Replace gave up before the test let go of the lock. Locally the suite
 Fixed in the third Vault review: both lock tests wait up to 600 s. The wait returns as soon as the
 lock is let go, so a healthy run takes no longer; only a stalled runner uses the extra time.
 
-#### Seen: `FolderWatcherLiveTests.addingARootDoesNotReplayAnotherRootsOwnWritesAsSomeoneElses`, 2026-12-11
+#### Seen: `FolderWatcherLiveTests.addingARootDoesNotReplayAnotherRootsOwnWritesAsSomeoneElses`, 2026-12-11 — FIXED
 
-Red once in a local single-process `Modules/Sync` run at load 6–13 (`caffeinate -d`), at its own
-premise: "the first stream delivered our write before the second root was added — the restart below
-tests nothing". It failed after 11.6 s. The fixture writes a file under a stream with 10 s latency,
-then waits for a marker from a second, fast stream; the restart it tests is real only if the marker
-is seen before those 10 s run out. The test is `@MainActor`, and the run's first minute keeps the
-main actor busy (see "A park budget's give-up counted seconds while its queue waited for the main
-actor"), which most likely made the marker seen too late; that was inferred, not measured. Alone it passed 3 of 3, at 10.2 s each. Not fixed: the
-premise fails loudly, as written, rather than passing a test that tested nothing. A longer latency
-would widen the window, at that many seconds on every run.
+Red at its own premise, "the first stream delivered our write before the second root was added —
+the restart below tests nothing", in local single-process `swift test --package-path Modules/Sync`
+runs only. Of the 78 such runs from 2026-12-11 to 12-15 whose logs survived in sessions'
+scratchpads, 16 were red here, all at that line, failing after 11.6–48.0 s. The 62 green ones took
+it 10.8–36.9 s (median 15.1 s). All 12 narrowed runs, of 8 to 2,154 tests, passed in 10.2–10.7 s.
+
+**Mechanism.** The test adds a second root while a write to the first is in fseventsd's history
+but not yet delivered: the first stream's 10 s latency holds the write back, and a marker in a
+third folder, on a fast stream, shows the write is history. The test was `@MainActor` and noticed
+the marker by polling with `waitUntil`, so the root was added on the test's first main-actor turn
+after the marker arrived. A single-process run keeps the main actor busy for about its first
+minute ("A park budget's give-up counted seconds while its queue waited for the main actor"). By
+the two tests before it in its serialized suite, this test started about 22–80 s in, in 76 of the
+78 runs, and the reds 26–67 s in. When that turn came after the first stream had delivered, the
+premise failed.
+
+The window is the stream's, not the write's. The first stream handed the write over 10.2 s after
+`watch` was called (its 10 s latency and the 0.2 s quiet), however late the write came: with the
+folder made 3 s before `watch`, still 10.3 s after the call. A process's first `watch` took
+0.6–3.6 s, so alone the write was handed over 6.6–9.7 s after it was made. In the full run, where
+the suite's earlier tests had already started streams, `watch` took about 1 ms.
+
+**Measured** with marks in the test, in a green single-process run (6,126 tests, 322 s, load ~8):
+the test started 49 s in, the marker arrived 0.11 s after the write, and the wait's 10 ms
+`Task.sleep` resumed on the main actor after 4.08 s, so the test noticed the marker 4.1 s into a
+10.2 s window. A red needs that resume past about 10 s. In the same part of a run, the probe in "A
+read started from a main-actor test waited for its first turn past the test's wait for it"
+measured main-actor resumes of up to 18.3 s.
+
+**Reproduced** with the test unchanged but for a
+`DispatchQueue.main.async { Thread.sleep(forTimeInterval: 12) }` queued just after the marker's
+write: red at the premise after 12.7 s. The marker arrived 0.11 s
+after the write, the first stream handed the write over 9.5 s after it, and the test's sleep
+resumed 12.0 s after it.
+
+**Fix, 2026-12-15.** The marker's handler adds the second root itself, on the marker watcher's
+queue, and records how many callbacks the first stream had made. Nothing between the write and the
+add waits for the main actor or the Swift concurrency pool: the test writes, starts the marker and
+touches it without suspending, and FSEvents and the two watchers' serial queues do the rest. The
+test waits for the add afterwards, outside the window. The premise is now that count, 0, rather
+than no batch handed over: a stream already holding the write in its 0.2 s quiet would have left
+a restart nothing to replay, and the held write would have come out marked as ours, so a restart
+would have passed. With the same 12 s block queued, it passed in 15.7 s, the root added 0.11 s
+after the write and the first stream at 0 callbacks. With `watch` mutated to restart every stream
+it keeps, replaying from what each last delivered, it fails in 1.1 s at "our write came back as
+someone else's: [(false, true)]", its premise holding.
 
 ### 6. Load-scaled benchmarks
 
