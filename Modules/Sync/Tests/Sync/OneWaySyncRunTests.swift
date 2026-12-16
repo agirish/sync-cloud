@@ -49,13 +49,16 @@ import Testing
         func apply(_ look: OneWaySyncLook? = nil, state: OneWaySyncSavedState? = nil,
                    writer: OneWaySyncWriter? = nil, isCancelled: @escaping @Sendable () -> Bool = { false },
                    holdingBack: Set<String> = [],
-                   confirm: @escaping @Sendable ([String]) async -> [String: OneWaySyncUploadOutcome] = { _ in [:] }
+                   confirm: @escaping @Sendable ([String]) async -> [String: OneWaySyncUploadOutcome] = { _ in [:] },
+                   now: @escaping @Sendable () -> Date = { OneWayDiskWorld.day0 },
+                   saveProgressEvery: TimeInterval = OneWaySyncRun.progressSaveInterval,
+                   progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }
         ) async throws -> OneWaySyncRunResult {
             try await OneWaySyncRun.apply(
                 look ?? self.look(), state: state ?? self.state, firstRun: firstRun, store: store,
-                writer: try writer ?? world.writer(at: now), marker: nil, hardwareID: "HW-1", macName: "Test Mac",
+                writer: try writer ?? world.writer(at: self.now), marker: nil, hardwareID: "HW-1", macName: "Test Mac",
                 holdingBack: holdingBack, isCancelled: isCancelled, confirmUploads: confirm,
-                now: { OneWayDiskWorld.day0 })
+                now: now, saveProgressEvery: saveProgressEvery, progress: progress)
         }
 
         func look() -> OneWaySyncLook {
@@ -262,7 +265,7 @@ import Testing
     }
 
     /// `a.pdf` ("first") and `b.pdf` ("second") synced once, then swapped in iCloud through `x.pdf`.
-    private func swappedNames(_ world: OneWayDiskWorld) async throws -> Sync {
+    func swappedNames(_ world: OneWayDiskWorld) async throws -> Sync {
         try write(world, .iCloud, "Finance/a.pdf", "first")
         try write(world, .iCloud, "Finance/b.pdf", "second")
         let sync = try Sync(world: world, folders: ["Finance"])

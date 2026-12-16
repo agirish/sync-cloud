@@ -273,6 +273,10 @@ public enum OneWaySyncRun {
     /// read again before the next pass looks (``recheckPending(_:dropboxParent:now:confirm:)``).
     public static let uploadDeadline: Duration = .seconds(180)
 
+    /// How often the steps' progress is saved while they run. A save of a 15,000-file record takes
+    /// ~370 ms on the write queue (Release, 2026-12-15), so about 1% of a long write phase.
+    public static let progressSaveInterval: TimeInterval = 30
+
     // MARK: Look
 
     /// Both sides listed against `record` and planned. `download` lets the contents of offloaded
@@ -488,9 +492,10 @@ public enum OneWaySyncRun {
     // MARK: Apply
 
     /// Applies `look.plan` and saves what came of it: History before anything is written, the
-    /// removal window before any removal, the record and the state once the uploads are read, and
-    /// the marker's last sync. `holdingBack` are Dropbox paths (relative to the Dropbox parent)
-    /// still changing on their own, which this pass doesn't touch.
+    /// removal window before any removal, the record as the steps go (every `saveProgressEvery`
+    /// seconds) and once the uploads are read, the state, and the marker's last sync.
+    /// `holdingBack` are Dropbox paths (relative to the Dropbox parent) still changing on their
+    /// own, which this pass doesn't touch.
     public static func apply(
         _ look: OneWaySyncLook, state: OneWaySyncSavedState, firstRun: UUID, store: OneWaySyncStore,
         writer: OneWaySyncWriter, marker: OneWaySyncMarkerFile?, hardwareID: String, macName: String,
@@ -500,6 +505,7 @@ public enum OneWaySyncRun {
             await OneWaySyncUploads.confirm($0, deadline: OneWaySyncRun.uploadDeadline)
         },
         now: @escaping @Sendable () -> Date = Date.init,
+        saveProgressEvery: TimeInterval = OneWaySyncRun.progressSaveInterval,
         progress: @escaping @Sendable (_ done: Int, _ of: Int) -> Void = { _, _ in }
     ) async throws -> OneWaySyncRunResult {
         let plan = look.plan
@@ -525,24 +531,8 @@ public enum OneWaySyncRun {
         nonisolated(unsafe) let writer = writer
         // Stop ends the writer's waits too: a download for a copy or replace can take minutes.
         writer.isCancelled = isCancelled
-        let applied = await onWriteQueue {
-            writeSteps(look, writer: writer, history: history, entry: entry?.id, holdingBack: holdingBack, isCancelled: isCancelled,
-                       now: now, progress: progress)
-        }
-        var outcomes = applied.outcomes
-        // Files moved one by one out of a folder iCloud no longer has (its rename couldn't be one
-        // move): the folder they left goes, once nothing at all is left in it.
-        let emptied = await onWriteQueue {
-            removeFoldersLeftEmpty(plan, outcomes: applied.outcomes, iCloud: look.pass.iCloud, dropboxParent: writer.places.dropboxParent)
-        }
-        for line in LogNames.lines("One-way sync: removed folders left empty in Dropbox", emptied) { Logger.shared.info(line) }
-        var refused: [OneWaySyncSkippedItem] = []
-        var unconfirmed: [String] = []
-        var dropboxFull = false
-        var notDone = applied.notDone
-
         let dropboxParent = writer.places.dropboxParent
-        func recordAfter(_ outcomes: [OneWaySyncStepOutcome]) -> OneWaySyncRecord {
+        @Sendable func recordAfter(_ outcomes: [OneWaySyncStepOutcome]) -> OneWaySyncRecord {
             OneWaySyncRecordKeeper.update(
                 look.pass.record, pass: look.pass, plan: plan, outcomes: outcomes,
                 dropboxFolderID: { relative in
@@ -553,18 +543,39 @@ public enum OneWaySyncRun {
                 },
                 now: now())
         }
+        // Nothing counts as synced until Dropbox reports the upload: each write still unreported
+        // is listed as a pending upload (FR61-B10), and a refusal Dropbox reports later is heard.
+        @Sendable func saveRecord(_ outcomes: [OneWaySyncStepOutcome], _ written: [Written]) throws -> OneWaySyncRecord {
+            var record = recordAfter(outcomes)
+            record.pendingUploads = pendingUploads(after: written, outcomes: outcomes, plan: plan, record: record, now: now())
+            try store.saveRecord(record, firstRun: firstRun)
+            return record
+        }
+        // Saved as the steps go too: a crash or a forced quit during them otherwise left all they
+        // did unrecorded, and the next pass read those files' contents again to tell they were synced.
+        let applied = await onWriteQueue {
+            writeSteps(look, writer: writer, history: history, entry: entry?.id, holdingBack: holdingBack, isCancelled: isCancelled,
+                       now: now, saveProgressEvery: saveProgressEvery, saveProgress: { _ = try saveRecord($0, $1) }, progress: progress)
+        }
+        var outcomes = applied.outcomes
+        // Files moved one by one out of a folder iCloud no longer has (its rename couldn't be one
+        // move): the folder they left goes, once nothing at all is left in it.
+        let emptied = await onWriteQueue {
+            removeFoldersLeftEmpty(plan, outcomes: applied.outcomes, iCloud: look.pass.iCloud, dropboxParent: dropboxParent)
+        }
+        for line in LogNames.lines("One-way sync: removed folders left empty in Dropbox", emptied) { Logger.shared.info(line) }
+        var refused: [OneWaySyncSkippedItem] = []
+        var unconfirmed: [String] = []
+        var dropboxFull = false
+        var notDone = applied.notDone
 
         // Nothing counts as synced until Dropbox reports the upload.
         let written = applied.written
         if !written.isEmpty {
             // What the steps did is saved before the wait for uploads: a quit or a crash during it
-            // would otherwise leave SyncCloud's own moves and writes to read as Dropbox's next time.
-            // Each write still unreported is listed as a pending upload (FR61-B10): a quit during
-            // the wait would otherwise drop them, and a refusal Dropbox reports later goes unheard.
-            var beforeWait = recordAfter(outcomes)
-            beforeWait.pendingUploads = pendingUploads(after: written, outcomes: outcomes, plan: plan,
-                                                       record: beforeWait, now: now())
-            try store.saveRecord(beforeWait, firstRun: firstRun)
+            // would otherwise leave SyncCloud's own moves and writes to read as Dropbox's next time,
+            // and drop the pending uploads.
+            _ = try saveRecord(outcomes, written)
             let reports = await confirmUploads(written.map(\.absolute))
             for upload in written {
                 switch reports[upload.absolute] ?? .notConfirmed {
@@ -594,9 +605,7 @@ public enum OneWaySyncRun {
             }
         }
 
-        var record = recordAfter(outcomes)
-        record.pendingUploads = pendingUploads(after: written, outcomes: outcomes, plan: plan, record: record, now: now())
-        try store.saveRecord(record, firstRun: firstRun)
+        let record = try saveRecord(outcomes, written)
         // Each landed step ticked again with the file as now recorded: what *Reverse in iCloud*
         // checks both sides against.
         if let entry {
@@ -757,10 +766,13 @@ public enum OneWaySyncRun {
     }
 
     /// Each step in order, on the write queue. A swap's temporary name is undone when a later
-    /// step of its cycle fails, so nothing is left under it in Dropbox.
+    /// step of its cycle fails, so nothing is left under it in Dropbox. What the steps have done
+    /// so far goes to `saveProgress` every `saveProgressEvery` seconds, before the next step.
     static func writeSteps(
         _ look: OneWaySyncLook, writer: OneWaySyncWriter, history: OneWaySyncHistoryStore, entry: UUID?,
         holdingBack: Set<String>, isCancelled: @Sendable () -> Bool = { false }, now: @Sendable () -> Date,
+        saveProgressEvery: TimeInterval = .infinity,
+        saveProgress: ([OneWaySyncStepOutcome], [Written]) throws -> Void = { _, _ in },
         progress: (Int, Int) -> Void
     ) -> Applied {
         let plan = look.plan
@@ -802,7 +814,18 @@ public enum OneWaySyncRun {
             }
         }
 
+        var savedAt = now(), saveFailed = false
         for (index, step) in plan.steps.enumerated() {
+            // Before a step, never in the middle of a swap of names: the record would name a
+            // file under its temporary name.
+            if parked.isEmpty, !saveFailed, now().timeIntervalSince(savedAt) >= saveProgressEvery {
+                do { try saveProgress(outcomes, written) } catch {
+                    // Once a pass: the record is saved again when the steps are done.
+                    Logger.shared.warning("One-way sync: its progress couldn’t be saved: \(error.localizedDescription)")
+                    saveFailed = true
+                }
+                savedAt = now()
+            }
             progress(index, plan.steps.count)
             let touched = dropboxPaths(of: step.action)
             // Paused or stopped: the steps left wait for the next pass, a swap's park excepted,

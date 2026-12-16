@@ -179,6 +179,9 @@ Requires **macOS 26**, unchanged from v7.2.
   one-way sync uses them.
 - **A quit while a sync waits for Dropbox's uploads keeps the list**, so an upload Dropbox refuses
   is still reported at the next sync.
+- **A quit or a crash while a sync writes keeps what it had done.** The sync recorded its changes
+  only once all were written, so the next sync read again each file already copied to tell it was
+  synced. It now records them every 30 seconds as it goes.
 - **Create in Dropbox & Sync and Find Folder… watch the folder they set up**; the old one stayed
   watched.
 - **A Start Syncing that fails** shows the sync as it now is, not as it was.
