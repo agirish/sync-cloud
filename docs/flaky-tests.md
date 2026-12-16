@@ -3002,6 +3002,21 @@ its operation in `Task.detached` — and neither the fixture nor its test had ev
 `.parksAThread` now, and the fixture is registered in `ParkBudgetTests.threadBlockingGates`; see
 "Every gate parks at once, on the pool their releases need".
 
+**Converted 2026-12-15: the repair still bounded the trash's wait at 10 s of wall clock.**
+`RunTailLockTests`' `TailSampler`, a later copy of this rendezvous, went red at that bound in local
+single-process full runs: a sample reached in a run's first minute queued behind other tests'
+main-actor work for over 10 s (its sighting under "A park's bound counted seconds while its release
+waited for scheduler turns"). This one did not in the same 80 runs, but it waits on the same queue.
+Narrowed, with a 12 s block queued on the main queue ahead of its observation, it failed at the
+expiry flag after 16.2 s with `SamplerObservedTrash` evidence. The wait is now a `TurnDeadline` of
+10 s and `signalTurnFloor` turns, and the test passed behind 12 s and 35 s blocks (14.0 s and
+36.6 s). Two rows of the table, rerun on the converted code:
+
+| Mutation | What went red |
+|---|---|
+| the observation is never enqueued | the expiry flag **and** the premise, after 10.0 s and 925 turns: idle, the bound is still 10 s |
+| the undo group is held open across the trash suspension | the substantive assertion, `level → 1`, in 2.4 s |
+
 [silent-half]: flaky-triage.md#the-silent-half--read-before-writing-any-absence-assertion
 
 #### Seen: `PaneScrollMemoryTests.aRebuiltStackIsNeverShownBeforeItsPositionLands`, 2026-10-30 — FIXED
@@ -4909,7 +4924,8 @@ one-line change to `wait(until: TurnDeadline(…))` if it goes red the same way.
 The park budget's give-up did, and is converted (2026-11-27): "A park budget's give-up counted
 seconds while its queue waited for the main actor". So did `RunTailLockTests`' `TailSampler`, a
 later copy of the `MergeUndoGroupingAndGateTests` rendezvous, converted 2026-12-15 (its sighting
-below).
+below). The rendezvous it copies was converted the same day without a red of its own ("The control
+that stops an absence being vacuous is itself load-dependent").
 
 Two of that list did, and are converted (2026-10-27). `FirstAttributesGate`
 (`DeepFolderIdentityTests.anUndoInvokedBeforeTheIdentityWalkResolvesWaitsForItInsteadOfNoOping`):
@@ -4977,8 +4993,10 @@ block in 36.6 s. With the copy's tail left cancellable (`progress?.isCancellable
 `markFinishing` in `FileOperations`), it still fails at "Stop and ⌘. are live while only the undo is
 being armed", in 2.4 s.
 
-`MergeUndoGroupingAndGateTests`' rendezvous stays seconds-only: it has not expired in those 80 runs
-(its one red, at 207 s, was the 12-14 run with the lid closed).
+`MergeUndoGroupingAndGateTests`' rendezvous, the one `TailSampler` copies, never expired in those
+80 runs (its one red, at 207 s, was the 12-14 run with the lid closed). It waits on the same queue,
+though, and was converted the same way the same day ("The control that stops an absence being
+vacuous is itself load-dependent").
 
 **Tell.** `rendezvousExpired` red in a `@MainActor` test that samples through the main queue, in a
 single-process full run only, with the failure about 75 s into the run. Since the fix, read the

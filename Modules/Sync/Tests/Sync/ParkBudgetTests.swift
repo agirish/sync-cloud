@@ -293,9 +293,9 @@ import Testing
             // transfer test never reaches the poll.
             "ObservedCopyTests.swift": ["while progressBox.withLock({ $0 }) == nil, !deadline.hasPassed { Thread.sleep(forTimeInterval: 0.005) }"],
             // `SamplerObservedTrash`'s rendezvous: the trash blocks its pool thread until the
-            // main-actor observation it enqueued signals back. Bounded, records its expiry, and
-            // its test declares `.parksAThread`.
-            "MergeUndoGroupingAndGateTests.swift": ["if sampled.wait(timeout: .now() + 10) == .timedOut {"],
+            // main-actor observation it enqueued signals back. Bounded in seconds and turns,
+            // records its expiry, and its test declares `.parksAThread`.
+            "MergeUndoGroupingAndGateTests.swift": ["if !sampled.wait(until: deadline) {"],
             // `TailSampler`'s rendezvous, the same shape: an off-main read blocks its pool thread
             // until the main-actor sample it enqueued signals back. Bounded in seconds and turns,
             // records its expiry; the three tests that reach it declare `.parksAThread`.

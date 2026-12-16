@@ -30,9 +30,9 @@ import Events
     /// alive. `DispatchQueue.main` is the main actor's executor, so the block sees what another
     /// main-actor task would; `inTrash` stops a late block counting as an in-window reading.
     ///
-    /// Bounded, so a wedged observer fails the test instead of hanging its thread, and the expiry
-    /// records itself as `ParkGate.releasedByTimeout` does, so "never observed" and "observed after
-    /// the window" stay distinct. The thread it blocks is a cooperative-pool one (the merge reaches
+    /// Bounded in seconds and scheduler turns, so a wedged observer fails the test instead of
+    /// hanging its thread, and the expiry records itself as `ParkGate.releasedByTimeout` does, so
+    /// "never observed" and "observed after the window" stay distinct. The thread it blocks is a cooperative-pool one (the merge reaches
     /// this through `enqueueFileOperation`'s `Task.detached`), hence `.parksAThread`.
     private final class SamplerObservedTrash: FileManager, @unchecked Sendable {
         /// Where the trash really goes, once the rendezvous below is over.
@@ -66,8 +66,13 @@ import Events
                 }
                 sampled.signal()
             }
-            if sampled.wait(timeout: .now() + 10) == .timedOut {
-                GateExpiryEvidence.capture("SamplerObservedTrash", test: test)
+            // In scheduler turns as well as seconds (`TurnDeadline`), as `awaitSignal` is: a
+            // single-process Sync run keeps the main queue backed up for about its first minute,
+            // and 10 s alone can run out while the observation waits its turn (`docs/flaky-tests.md`,
+            // "A park's bound counted seconds while its release waited for scheduler turns").
+            let deadline = TurnDeadline(seconds: 10, turns: signalTurnFloor)
+            if !sampled.wait(until: deadline) {
+                GateExpiryEvidence.capture("SamplerObservedTrash", test: test, spent: deadline.spent)
                 rendezvousExpired.withLock { $0 = true }
             }
             try trash.trashItem(at: url, resultingItemURL: resultingItemURL)
