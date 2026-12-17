@@ -150,7 +150,7 @@ public final class OneWaySyncController: ObservableObject {
     public static let shared = OneWaySyncController()
 
     @Published public private(set) var record: OneWaySyncRecord? {
-        didSet { savedEdits &+= 1; if record != oldValue { dropboxKeys = nil; scopeMade = nil; judgeChangesAgain(); listsShown = [:] } }
+        didSet { savedEdits &+= 1; if record != oldValue { dropboxKeys = nil; compareMemo = nil; scopeMade = nil; judgeChangesAgain(); listsShown = [:] } }
     }
     /// Counts every change of what a reload reads (the record, its first run and state, the
     /// files you stopped syncing), so a read made off the main thread can tell it was overtaken.
@@ -162,11 +162,14 @@ public final class OneWaySyncController: ObservableObject {
     private var dropboxKeys: OneWaySyncDropboxKeys?
     /// How many times `dropboxKeys` was built, for the tests that pin when it is.
     private(set) var dropboxKeyBuilds = 0
+    /// Compare's rows sorted by what the sync does with them (`differenceGroups`); nil once the
+    /// record or the files stopped change.
+    var compareMemo: OneWaySyncCompareMemo?
     @Published public private(set) var state: OneWaySyncSavedState? { didSet { savedEdits &+= 1 } }
     /// Choose Folders opened from the loose files' row (*Add to Sync…*): their row starts ticked.
     @Published public var chooseFoldersForLooseFiles = false
     @Published public private(set) var exclusions = OneWaySyncExclusions() {
-        didSet { savedEdits &+= 1; if exclusions != oldValue { scopeMade = nil; judgeChangesAgain() } }
+        didSet { savedEdits &+= 1; if exclusions != oldValue { compareMemo = nil; scopeMade = nil; judgeChangesAgain() } }
     }
     @Published public private(set) var firstRun: UUID? { didSet { savedEdits &+= 1 } }
     /// What stops the whole sync now, from the last pass or start check.
@@ -1589,7 +1592,7 @@ public final class OneWaySyncController: ObservableObject {
     }
 
     /// The record's folded Dropbox names, built at the first lookup after the record changed.
-    private func foldedDropboxKeys(_ record: OneWaySyncRecord) -> OneWaySyncDropboxKeys {
+    func foldedDropboxKeys(_ record: OneWaySyncRecord) -> OneWaySyncDropboxKeys {
         if let dropboxKeys { return dropboxKeys }
         let keys = OneWaySyncDropboxKeys(record)
         dropboxKeys = keys

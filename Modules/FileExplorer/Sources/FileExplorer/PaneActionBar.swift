@@ -36,6 +36,9 @@ public struct PaneActionBar: View {
     /// each item at its own matching path. Nothing else on screen states that rule. Optional so a
     /// caller with no sibling pane to describe simply omits it.
     public let transferHelp: String?
+    /// Set when the selection is a copy one-way sync keeps of iCloud (VW16): changed in iCloud, so
+    /// Move and Delete give way to Show in iCloud, and the summary says why. Nil for the rest.
+    public let syncedFromICloud: SyncedFromICloud?
 
     public let onCompare: () -> Void
     public let onCopy: () -> Void
@@ -52,10 +55,24 @@ public struct PaneActionBar: View {
     /// narrow enough not to waste the row. `8` is the widest digit in most faces, and this string
     /// is only measured, never displayed.
     static let summaryWidthReference = "888 selected · 888.8 MB"
+    /// The same, for a selection synced from iCloud, whose summary says so in place of its size.
+    static let syncedSummaryWidthReference = "888 selected · synced from iCloud"
+
+    /// A selection one-way sync copies from iCloud. Renaming, moving or deleting it is refused
+    /// (`OneWaySyncController.refusal(forChanging:)`), so the bar stops offering it.
+    public struct SyncedFromICloud {
+        /// Shows the iCloud item the selection comes from; nil unless one item is selected.
+        public let onShowInICloud: (() -> Void)?
+
+        public init(onShowInICloud: (() -> Void)?) {
+            self.onShowInICloud = onShowInICloud
+        }
+    }
 
     public init(summaryText: String, showsCompare: Bool, compareTitle: String = "Compare",
                 copyTitle: String, moveTitle: String,
                 copySymbol: String, moveSymbol: String, transferHelp: String? = nil,
+                syncedFromICloud: SyncedFromICloud? = nil,
                 onCompare: @escaping () -> Void, onCopy: @escaping () -> Void,
                 onMove: @escaping () -> Void, onDelete: @escaping () -> Void,
                 onClear: @escaping () -> Void) {
@@ -67,6 +84,7 @@ public struct PaneActionBar: View {
         self.copySymbol = copySymbol
         self.moveSymbol = moveSymbol
         self.transferHelp = transferHelp
+        self.syncedFromICloud = syncedFromICloud
         self.onCompare = onCompare
         self.onCopy = onCopy
         self.onMove = onMove
@@ -96,7 +114,8 @@ public struct PaneActionBar: View {
         return HStack(spacing: 8) {
             // The hidden twin sizes the zone; the real summary draws inside it and truncates, so
             // this element's width doesn't depend on its text. Monospaced digits steady the count.
-            summaryLabel(Self.summaryWidthReference, accent: accent)
+            summaryLabel(syncedFromICloud == nil ? Self.summaryWidthReference : Self.syncedSummaryWidthReference,
+                         accent: accent)
                 .hidden()
                 .overlay(alignment: .leading) {
                     summaryLabel(summaryText, accent: accent)
@@ -104,7 +123,14 @@ public struct PaneActionBar: View {
                 }
                 .padding(.trailing, 4)
                 .accessibilityLabel(summaryText)
+                .modifier(OptionalHelp(text: syncedFromICloud == nil ? nil
+                                       : "Change it in iCloud, and the sync carries it over"))
 
+            if let show = syncedFromICloud?.onShowInICloud {
+                actionBarButton("Show in iCloud", systemImage: "icloud", accent: accent,
+                                help: "Show the iCloud item this copy comes from, where it is changed",
+                                action: show)
+            }
             if showsCompare {
                 actionBarButton(compareTitle, systemImage: PaneGlyph.compare, accent: accent,
                                 help: compareTitle == "Compare with…"
@@ -115,16 +141,21 @@ public struct PaneActionBar: View {
             }
             actionBarButton(copyTitle, systemImage: copySymbol, accent: accent, help: transferHelp,
                             writes: true, action: onCopy)
-            actionBarButton(moveTitle, systemImage: moveSymbol, accent: accent, help: transferHelp,
-                            writes: true, action: onMove)
+            // A synced copy is moved and deleted in iCloud, which the sync carries over.
+            if syncedFromICloud == nil {
+                actionBarButton(moveTitle, systemImage: moveSymbol, accent: accent, help: transferHelp,
+                                writes: true, action: onMove)
+            }
 
             // No New Folder, to keep the bar compact; it lives in the pane's nav cluster and its
             // right-click menu.
             Spacer(minLength: 6)
 
-            actionBarButton("Delete", systemImage: "trash", accent: accent, role: .destructive,
-                            help: ShortcutHint.tooltip("Move the selected items to the Trash", AppChord.deleteSelection.display),
-                            keycap: AppChord.deleteSelection.display, writes: true, action: onDelete)
+            if syncedFromICloud == nil {
+                actionBarButton("Delete", systemImage: "trash", accent: accent, role: .destructive,
+                                help: ShortcutHint.tooltip("Move the selected items to the Trash", AppChord.deleteSelection.display),
+                                keycap: AppChord.deleteSelection.display, writes: true, action: onDelete)
+            }
 
             // ✕ dismisses the selection (the file lists offer no deselect gesture; Escape does the
             // same). At the trailing edge, separated from the actions, so it reads as "close this

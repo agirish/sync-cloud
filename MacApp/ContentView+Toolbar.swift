@@ -102,8 +102,12 @@ extension ContentView {
         // Asked once: the button's presence and its action are the same question, and the handler
         // acts on this value rather than re-reading the selection.
         let compareOffer = PaneLogic.compareOffer(for: selectionNodes)
+        // A copy one-way sync keeps of iCloud is changed there (VW16): the bar says so where Move
+        // and Delete stood, and offers the way to it.
+        let synced = syncedFromICloud(selectionNodes)
         PaneActionBar(
-            summaryText: SelectionSummary.text(for: selectionNodes),
+            summaryText: synced == nil ? SelectionSummary.text(for: selectionNodes)
+                : "\(selectionNodes.count.formatted()) selected · synced from iCloud",
             showsCompare: compareOffer != nil,
             compareTitle: compareOffer?.buttonTitle ?? "Compare",
             copyTitle: copyTarget.map { "Copy to \($0)" } ?? "Copy",
@@ -116,6 +120,7 @@ extension ContentView {
             transferHelp: copyTarget.map {
                 "Puts each item where its counterpart belongs in \($0), creating folders as needed"
             },
+            syncedFromICloud: synced,
             onCompare: {
                 switch compareOffer {
                 case .folderScan(let folder):
@@ -151,6 +156,22 @@ extension ContentView {
             onClear: { clearSelection(isLeft: isLeft) }
         )
     }
+
+    /// The selection bar's synced mode (VW16): set when one-way sync refuses to move or delete the
+    /// selection, which it does for its copies of iCloud files. The refusal reads each path's real
+    /// location, so a selection of hundreds stops asking; Move and Delete then show, and a click
+    /// is refused with the reason, as before.
+    func syncedFromICloud(_ nodes: [FileNode]) -> PaneActionBar.SyncedFromICloud? {
+        guard oneWaySync.isSetUp, !nodes.isEmpty, nodes.count <= Self.syncedSelectionCheckLimit,
+              oneWaySync.refusal(forChanging: nodes.map(\.id)) != nil else { return nil }
+        let iCloud = nodes.count == 1 ? oneWaySync.iCloudFile(forDropbox: nodes[0].id) : nil
+        return PaneActionBar.SyncedFromICloud(onShowInICloud: iCloud.map { path in
+            { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+        })
+    }
+
+    /// The most items `syncedFromICloud` checks.
+    static let syncedSelectionCheckLimit = 200
 
     /// The workspace bar: one flat row of every workspace in the toolbar's leading region, which
     /// `.hiddenTitleBar` leaves empty save for the traffic lights, so it costs no content height.

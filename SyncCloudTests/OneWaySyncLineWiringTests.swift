@@ -1,24 +1,24 @@
 @testable import SyncCloud
 import Testing
 
-/// VW1, VW5 and VW4, read where they are decided: one-way sync's role lines in Compare alone, and
-/// only for the sync's two sides; and Compare's all-clear as one line under taller panes.
+/// VW1, VW5, VW13, VW14b, VW16 and VW4, read where they are decided: one-way sync's bar in
+/// Compare alone, and only for the sync's two sides, with no line in the panes; the selection bar's
+/// synced mode; and Compare's all-clear as one line under taller panes.
 @MainActor @Suite struct OneWaySyncLineWiringTests {
 
-    /// Browse, Organize and Edit have no Sync Now, no sheet a click away and no Syncs row; the line
-    /// there named a button that wasn't on screen. Both sides go, at his call.
-    @Test func theRoleLineShowsInCompareAlone() {
+    /// Browse, Organize and Edit have no Sync Now, no sheet a click away and no Syncs row.
+    @Test func theSyncsBarShowsInCompareAlone() {
         for workspace in Workspace.allCases {
-            #expect(ContentView.showsOneWaySyncRoleLine(in: workspace, paneRoles: [.source, .copy]) == (workspace == .compare),
+            #expect(ContentView.comparesOneWaySyncPair(in: workspace, paneRoles: [.source, .copy]) == (workspace == .compare),
                     "\(workspace)")
         }
     }
 
     /// VW5: in Compare, only while the panes show the sync's two sides, either way round. Beside
-    /// OneDrive "Changes made here" had no copy on screen; beside Dropbox folders the sync leaves
-    /// alone, nor did it.
-    @Test func theRoleLinesShowOnlyForTheSyncsTwoSides() {
-        let shows = { ContentView.showsOneWaySyncRoleLine(in: .compare, paneRoles: $0) }
+    /// OneDrive there is no copy on screen; beside Dropbox folders the sync leaves alone, nor is
+    /// there.
+    @Test func theSyncsBarShowsOnlyForTheSyncsTwoSides() {
+        let shows = { ContentView.comparesOneWaySyncPair(in: .compare, paneRoles: $0) }
         #expect(shows([.source, .copy]))
         #expect(shows([.copy, .source]))
         #expect(!shows([.source, nil]), "beside another location")
@@ -27,20 +27,43 @@ import Testing
         #expect(!shows([nil, nil]))
     }
 
-    /// The pane asks the rule, and draws the line in one place: a second, ungated call would bring
-    /// it back to every workspace and every pair. The pill asks the panes' roles too.
-    @Test func thePaneDrawsTheLineThroughTheRule() throws {
-        let source = try macAppFile("ContentView.swift")
-        let tree = try declarationBody(of: "private func treeView(_ pane: PaneContext) -> some View {", in: source)
-        #expect(tree.contains("if let role = oneWaySyncRoleLine(isLeft: pane.isLeft) {"),
-                "the role line is not drawn through its rule")
-        let line = try declarationBody(of: "func oneWaySyncRoleLine(isLeft: Bool) -> OneWaySyncPaneRole? {", in: source)
-        #expect(line.contains("Self.showsOneWaySyncRoleLine(in: selectedWorkspace, paneRoles: roles)"))
-        #expect(sourceCodeOnly(source).contains("}, paneRoles: oneWaySyncPaneRoles) ? AnyView(OneWaySyncStatusPill("),
+    /// VW13: the panes draw no line for the sync; the differences list takes the sync through the
+    /// rule, and its pill gives way to the verdict only where the rows compare the two sides. The
+    /// status pill still asks which sides the panes show.
+    @Test func theListTakesTheSyncThroughTheRuleAndThePanesDrawNoLine() throws {
+        let source = sourceCodeOnly(try macAppFile("ContentView.swift"))
+        let tree = try declarationBody(of: "private func treeView(_ pane: PaneContext) -> some View {",
+                                       in: try macAppFile("ContentView.swift"))
+        #expect(!tree.contains("OneWaySync"), "a pane draws a line for the sync again")
+        #expect(source.contains("oneWaySync: comparesOneWaySyncPair ? OneWaySyncCompareHookup() : nil,"),
+                "the differences list doesn't take the sync through the rule")
+        #expect(source.contains("let pairRows = comparesOneWaySyncPairRows"))
+        #expect(source.contains("accessory: pairRows ? AnyView(OneWaySyncComparePill(syncManager: syncManager))"))
+        #expect(source.contains("}, paneRoles: oneWaySyncPaneRoles) ? AnyView(OneWaySyncStatusPill("),
                 "the pill doesn't ask which sides the panes show")
-        // The view's initializer, not the rule's name, which contains it.
-        let calls = sourceCodeOnly(try macAppFile("ContentView.swift")).components(separatedBy: "OneWaySyncRoleLine(role:").count - 1
-        #expect(calls == 1, "the role line is drawn \(calls)× in ContentView")
+        let pair = try declarationBody(of: "var comparesOneWaySyncPair: Bool {", in: try macAppFile("ContentView.swift"))
+        #expect(pair.contains("Self.comparesOneWaySyncPair(in: selectedWorkspace, paneRoles: oneWaySyncPaneRoles)"))
+    }
+
+    /// Over the sync's two sides, the all-clear is the sync's bar with nothing to count; every
+    /// other pair keeps "No differences".
+    @Test func theAllClearSpeaksForTheSyncOverItsTwoSides() throws {
+        let strip = try declarationBody(of: "var compareAllClearStrip: some View {", in: try macAppFile("ContentView.swift"))
+        #expect(strip.contains("if comparesOneWaySyncPair {"))
+        #expect(strip.contains("OneWaySyncCompareBar(counts: [:], total: 0,"))
+        #expect(strip.contains("compareAllClearLine"))
+    }
+
+    /// VW16: the selection bar asks the sync's refusal, the one the operations ask, and says so
+    /// in place of the size; a selection past the check's limit keeps the full bar.
+    @Test func theSelectionBarAsksTheSyncsRefusal() throws {
+        let toolbar = try macAppFile("ContentView+Toolbar.swift")
+        let bar = try declarationBody(of: "func paneActionBar(isLeft: Bool, selectionNodes: [FileNode]) -> some View {", in: toolbar)
+        #expect(bar.contains("syncedFromICloud: synced,"))
+        #expect(bar.contains("selected · synced from iCloud"))
+        let synced = try declarationBody(of: "func syncedFromICloud(_ nodes: [FileNode]) -> PaneActionBar.SyncedFromICloud? {", in: toolbar)
+        #expect(synced.contains("oneWaySync.refusal(forChanging: nodes.map(\\.id)) != nil"))
+        #expect(synced.contains("nodes.count <= Self.syncedSelectionCheckLimit"))
     }
 
     /// The all-clear is the bottom pane's last branch after a scan: never while a scan shows its

@@ -4525,10 +4525,10 @@ struct ContentView: View {
             hiddenFromClaudeToken: { _ = askClaudePrivacyChanges; return AskClaudePrivacy.hiddenFolders(in: .standard) }())
     }
 
-    /// Whether the panes draw one-way sync's role lines: in Compare alone (VW1), and only while
-    /// they show the sync's two sides, one each (VW5). Beside OneDrive, "Changes made here" had
-    /// no copy on screen to be copied to.
-    static func showsOneWaySyncRoleLine(in workspace: Workspace, paneRoles: [OneWaySyncPaneRole?]) -> Bool {
+    /// Whether Compare compares one-way sync's two sides, one pane each (VW5), where its bar
+    /// speaks for the sync (VW14b). In Compare alone (VW1): the panes themselves say nothing of
+    /// the sync (VW13).
+    static func comparesOneWaySyncPair(in workspace: Workspace, paneRoles: [OneWaySyncPaneRole?]) -> Bool {
         workspace == .compare && OneWaySyncPaneRole.panesShowBothSides(paneRoles)
     }
 
@@ -4537,11 +4537,17 @@ struct ContentView: View {
         [true, false].map { oneWaySync.role(ofFolder: shownFolder(isLeft: $0)) }
     }
 
-    /// The role line a pane draws, if any. Outside Compare it reads no folder's role.
-    func oneWaySyncRoleLine(isLeft: Bool) -> OneWaySyncPaneRole? {
-        guard selectedWorkspace == .compare else { return nil }
-        let roles = oneWaySyncPaneRoles
-        return Self.showsOneWaySyncRoleLine(in: selectedWorkspace, paneRoles: roles) ? roles[isLeft ? 0 : 1] : nil
+    /// Whether Compare's panes show the sync's two sides now. Outside Compare it reads no
+    /// folder's role.
+    var comparesOneWaySyncPair: Bool {
+        guard selectedWorkspace == .compare else { return false }
+        return Self.comparesOneWaySyncPair(in: selectedWorkspace, paneRoles: oneWaySyncPaneRoles)
+    }
+
+    /// The same, and the rows on screen compare those two sides too: the sync's pill gives way to
+    /// its verdict only then. Rows from folders the panes have left fall back to the status pill.
+    var comparesOneWaySyncPairRows: Bool {
+        comparesOneWaySyncPair && oneWaySync.differenceGroups(syncManager.differences) != nil
     }
 
     @ViewBuilder
@@ -4549,12 +4555,8 @@ struct ContentView: View {
     /// inside the list's own card, so in Cards it is part of the pane, not a card of its own.
     private func treeView(_ pane: PaneContext) -> some View {
         VStack(spacing: 0) {
-            // Which side of one-way sync this pane shows: in Compare only, where the sync's status
-            // and its sheet belong (VW1), and only beside the sync's other side (VW5).
-            if let role = oneWaySyncRoleLine(isLeft: pane.isLeft) {
-                OneWaySyncRoleLine(role: role)
-                Divider()
-            }
+            // No line for one-way sync here (VW13): each pane's source already says which side it
+            // is, and Compare's bar says how the sync stands.
             if let problem = cloudApps.problem(for: pane.providerId) {
                 CloudAppWarningBar(
                     problem: problem,
@@ -4841,10 +4843,26 @@ struct ContentView: View {
         // `duplicateReviewBanner` is mounted directly above.
     }
 
-    /// Compare's all-clear (VW4), at the collapsed differences bar's height. "No differences", not
-    /// "in sync": one-way sync has a status of its own, on the iCloud pane's line, and this says
-    /// only that the two panes' folders match.
+    /// Compare's all-clear (VW4), at the collapsed differences bar's height. Over the sync's two
+    /// sides it is the sync's bar with nothing to count (VW14b): "iCloud and Dropbox match ·
+    /// synced 9:45 PM", or what the sync is doing. Elsewhere "No differences", not "in sync": it
+    /// says only that the two panes' folders match.
+    @ViewBuilder
     var compareAllClearStrip: some View {
+        if comparesOneWaySyncPair {
+            OneWaySyncCompareBar(counts: [:], total: 0,
+                                 comparedAt: syncManager.lastScanReadAt ?? syncManager.lastScanDate,
+                                 onScanAgain: { forceRefreshAction() })
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            compareAllClearLine
+        }
+    }
+
+    /// The all-clear for any other pair.
+    private var compareAllClearLine: some View {
         HStack(spacing: 10) {
             Image(systemName: "checkmark.seal.fill")
                 .scaledFont(.system(size: 14, weight: .semibold))
@@ -4998,13 +5016,21 @@ struct ContentView: View {
             // (`.staysPut`): that pane is half of the comparison this list is, and re-rooting it
             // would re-scope the comparison, re-run its scan and drop the session's "Ignore in
             // comparison" entries.
+            // Asked once: the pill and the width it is priced at must agree.
+            let pairRows = comparesOneWaySyncPairRows
             DifferencesView(syncManager: syncManager, reviewStore: reviewStore, paneNames: paneNames, paneRules: paneRules, onQuickLook: { toggleQuickLook($0) }, onGetInfo: { showInfo(for: $0) }, onOpenInEditor: { handOffToEditor($0, pane: .staysPut) }, isCollapsed: $bottomPaneCollapsed, shortcutsSuspended: pendingDestination != nil, onCompareFilePair: { compareDifferencePair = $0 }, session: differencesSession,
                             // One-way sync's pill beside the count, where the panes compare the
-                            // sync's sides (VW6), or whatever they compare when it needs him.
-                            accessory: OneWaySyncStatusPill.isShown(controller: oneWaySync, paneTypes: [true, false].map { isLeft in
+                            // sync's sides (VW6), or whatever they compare when it needs him. Over
+                            // its two sides it says the bar's verdict (VW14b).
+                            accessory: pairRows ? AnyView(OneWaySyncComparePill(syncManager: syncManager))
+                                : OneWaySyncStatusPill.isShown(controller: oneWaySync, paneTypes: [true, false].map { isLeft in
                                 settings.availableProviders.first { $0.id == (isLeft ? leftProviderId : rightProviderId) }?.type
                             }, paneRoles: oneWaySyncPaneRoles) ? AnyView(OneWaySyncStatusPill(onSetUp: { openOneWaySyncSetup() })) : nil,
-                            accessoryWidth: OneWaySyncStatusPill.width(controller: oneWaySync, scale: appFontScale),
+                            accessoryWidth: pairRows
+                                ? OneWaySyncComparePill.width(controller: oneWaySync, syncManager: syncManager, scale: appFontScale)
+                                : OneWaySyncStatusPill.width(controller: oneWaySync, scale: appFontScale),
+                            // The closed list's bar and the open list's sections (VW14b, VW15).
+                            oneWaySync: comparesOneWaySyncPair ? OneWaySyncCompareHookup() : nil,
                             askClaude: DifferencesAskClaude(refusal: { askClaudeRowRefusal($0) }, ask: { askClaudeAttach($0) }))
         } else if compareAllClear {
             // Nothing differs: one line, so the panes keep the room (VW4).

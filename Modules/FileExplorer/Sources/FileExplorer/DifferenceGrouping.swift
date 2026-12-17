@@ -19,7 +19,14 @@ enum DifferenceGrouping {
 
         /// What the header prints. The only place `rootKey` becomes words, so nothing else has to
         /// know that the root bucket is spelled differently from the thing it is called.
-        var title: String { folder == DifferenceGrouping.rootKey ? DifferenceGrouping.rootLabel : folder }
+        var title: String {
+            if let syncGroup { return syncGroup.title }
+            return folder == DifferenceGrouping.rootKey ? DifferenceGrouping.rootLabel : folder
+        }
+
+        /// What one-way sync does with this section's rows, when the list groups by that (VW15)
+        /// rather than by folder.
+        var syncGroup: OneWaySyncDifferenceGroup? { OneWaySyncDifferenceGroup.ofSectionKey(folder) }
     }
 
     /// The bucket a difference lying directly in the compared folder is filed under.
@@ -64,6 +71,20 @@ enum DifferenceGrouping {
             buckets[key]?.append(difference)
         }
         return order.map { Section(folder: $0, rows: buckets[$0] ?? []) }
+    }
+
+    /// The sections while the panes show one-way sync's two sides: one per thing the sync does
+    /// with the rows, in a fixed order (what Sync Now does, what needs you, then what it leaves),
+    /// each holding its rows in the column sort's order. Every group with rows gets its header,
+    /// even alone: its note is what says why the rows are there.
+    static func syncSections(_ sorted: [FileDifference], groups: OneWaySyncDifferenceGroups) -> [Section] {
+        var buckets: [OneWaySyncDifferenceGroup: [FileDifference]] = [:]
+        for difference in sorted {
+            buckets[groups.byID[difference.id] ?? .toSync, default: []].append(difference)
+        }
+        return OneWaySyncDifferenceGroup.allCases.compactMap { group in
+            buckets[group].map { Section(folder: group.sectionKey, rows: $0) }
+        }
     }
 
     /// How many rows a section must average before headers pay for themselves. A header over one

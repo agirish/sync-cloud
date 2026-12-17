@@ -136,12 +136,20 @@ Requires **macOS 26**, unchanged from v7.2.
 - **The One-Way Sync sheet says syncs are manual.** A Manual tag and one line say syncs run only
   when you click Sync Now; Sync Now leads while changes wait, and Pause Syncing moves to the
   bottom row.
-- **The sync's lines and pill show only where the sync is compared.** "Changes made here" and
-  "Kept as a copy" show in Compare only while one pane is in the sync's iCloud folders and the other
-  in its Dropbox ones, not in Browse, Organize and Edit or beside another location. The iCloud line
-  says how the sync stands, such as "Up to date as of 7:14 AM" or "2 need you", and a click on
-  either line opens the One-Way Sync sheet, as the sync's row in the sidebar does. The pill beside
-  the differences count follows the same rule, unless the sync has stopped or something needs you.
+- **Compare's bar speaks for the sync.** While one pane is in the sync's iCloud folders and the
+  other in its Dropbox ones, the bar below them leads with what the sync means for those folders,
+  such as "3 changes to sync · last synced 9:45 PM" with Sync Now, "Dropbox is up to date" or
+  "iCloud and Dropbox match", then splits Compare's differences by what the sync does with each:
+  to sync, changed in Dropbox, only in Dropbox, and not synced. The parts add up to Compare's count,
+  where the pill's "3 changes" and the count's "12 Differences" used to sit side by side, counting
+  different things. A click on a count opens the list at those files, and the open list groups them
+  the same way; a click on the verdict opens the One-Way Sync sheet. The panes no longer carry
+  "Changes made here" and "Kept as a copy". The bar shows in Compare alone, only for the sync's two
+  sides; the pill beside the differences count shows elsewhere only when the sync has stopped or
+  something needs you.
+- **A synced copy's selection bar says so.** Select a file in the Dropbox pane that the sync copies
+  from iCloud, and the bar under it says "synced from iCloud": Move and Delete, which the sync
+  would refuse, give way to Show in iCloud, for a single file.
 - **Setup counts what it compares.** Step 3 says “Compared 4,200 of 15,300 files · 1.2 GB of 9 GB”
   rather than a bare spinner, and the toolbar says “Comparing 4,200 of 15,300” while a sync compares.
 - **Setup's check is much faster, and the first run doesn't repeat it.** Each file it hashed was
@@ -198,7 +206,8 @@ Requires **macOS 26**, unchanged from v7.2.
   path follow the same switch.
 - **Compare's all-clear is one line.** When a scan finds no differences, "No differences between
   the two panes' folders" and Scan Again sit in one line under the panes, which keep the height,
-  rather than a panel titled "Everything is in sync".
+  rather than a panel titled "Everything is in sync". Over the sync's two sides, the line is the
+  sync's: "iCloud and Dropbox match · synced 9:45 PM".
 - **Cloud-only folders under load.** On a busy Mac, a scan could give up on a cloud-only folder
   that answered at once, and enough folders whose provider never answers could stall every later
   read for good. Each folder's listing now has a thread of its own.

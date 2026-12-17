@@ -227,40 +227,6 @@ public struct OneWaySyncSidebarSection: View {
     }
 }
 
-// MARK: - The panes' role chips
-
-/// A pane's role in the sync, in plain words: *Changes made here* on iCloud's side, *Kept as a
-/// copy* on Dropbox's.
-public struct OneWaySyncRoleChip: View {
-    let role: OneWaySyncPaneRole
-
-    public init(_ role: OneWaySyncPaneRole) {
-        self.role = role
-    }
-
-    public var body: some View {
-        let color = role == .source ? OneWaySyncPalette.source : OneWaySyncPalette.copy
-        HStack(spacing: 4) {
-            Image(systemName: role == .source ? "pencil" : "lock.fill")
-                .imageScale(.small)
-                .foregroundStyle(color)
-            Text(role == .source ? "Changes made here" : "Kept as a copy")
-                .lineLimit(1)
-        }
-        .scaledFont(.system(size: 10, weight: .semibold))
-        // The words in ink, the colour in the wash and the glyph.
-        .foregroundStyle(.primary)
-        .padding(.horizontal, 7)
-        .padding(.vertical, 2)
-        .background(Capsule().fill(color.opacity(0.14)))
-        .fixedSize()
-        .help(role == .source
-              ? "One-way sync copies this folder to Dropbox. Change files here."
-              : "One-way sync keeps this a copy of iCloud. Synced files are changed in iCloud; files only in Dropbox are yours to change.")
-        .accessibilityLabel(role == .source ? "One-way sync: changes made here go to Dropbox" : "One-way sync: kept as a copy of iCloud")
-    }
-}
-
 // MARK: - Above Activity ▸ Events
 
 /// One-way sync's rows above Activity ▸ Events: *Needs you*, then *For your information*. A row under
@@ -735,95 +701,264 @@ public enum OneWaySyncWords {
     }
 }
 
-// MARK: - The pane's role line
+// MARK: - Compare's bar for the sync's two sides (VW13, VW14b)
 
-/// The line under a pane's header saying which side of one-way sync it shows, with the role chip,
-/// the way the cloud-app line sits there. Only Compare draws it, where the sync's status and its
-/// sheet belong (VW1). A click opens the sync's sheet, as the Syncs row in Compare's sidebar does
-/// (VW2), and iCloud's says how the sync stands (VW3): when Compare finds no differences its bar,
-/// and the pill in it, are gone, and this line is what is left on screen.
-public struct OneWaySyncRoleLine: View {
-    let role: OneWaySyncPaneRole
-    @ObservedObject var controller: OneWaySyncController
-    /// Observed for the ladder's *Needs you* rung, which `center` holds.
-    @ObservedObject var center: ActivityCenter
+/// The mark before a verdict: the pill's colours for the same state, a spinner while a sync runs,
+/// and a check where nothing waits.
+struct OneWaySyncCompareMark: View {
+    let mark: OneWaySyncCompareVerdict.Mark
     @AppStorage(LiquidGlass.hueKey) private var hueRaw: String = LiquidGlassHue.blue.rawValue
 
-    public init(role: OneWaySyncPaneRole, controller: OneWaySyncController = .shared, center: ActivityCenter = .shared) {
-        self.role = role
+    static func color(_ mark: OneWaySyncCompareVerdict.Mark, hue: LiquidGlassHue) -> Color {
+        switch mark {
+        case .ok: return OneWaySyncPalette.ok
+        case .hold: return OneWaySyncPalette.hold
+        case .accent: return hue.accentFillColor
+        case .spinner, .quiet: return OneWaySyncPalette.copy
+        }
+    }
+
+    var body: some View {
+        switch mark {
+        case .spinner: ProgressView().controlSize(.mini)
+        case .ok:
+            Image(systemName: "checkmark.circle")
+                .scaledFont(.system(size: 13, weight: .semibold))
+                .foregroundStyle(OneWaySyncPalette.ok)
+                .accessibilityHidden(true)
+        default:
+            Circle().fill(Self.color(mark, hue: LiquidGlassHue(rawValue: hueRaw) ?? .blue)).frame(width: 7, height: 7)
+        }
+    }
+}
+
+/// Compare's bar while the panes show the sync's two sides (VW14b), in place of the count pill and
+/// the sync's pill: the verdict, then the rest of Compare's count by what the sync does with it,
+/// each a click from its rows, the scan's age, and the one action that fits. With no differences
+/// it is the all-clear, at the same height. The panes say nothing of the sync (VW13): this is the
+/// one place it shows in Compare.
+public struct OneWaySyncCompareBar: View {
+    @ObservedObject var controller: OneWaySyncController
+    @ObservedObject var center: ActivityCenter
+    let counts: [OneWaySyncDifferenceGroup: Int]
+    let total: Int
+    /// When the folders behind the rows were read (`FileSyncManager.lastScanReadAt`).
+    let comparedAt: Date?
+    /// "2m ago", and whether the scan is old or the folders changed since: the count pill's age,
+    /// which this bar takes over. Nil hides it.
+    let age: String?
+    let ageIsStale: Bool
+    let ageHelp: String?
+    let onShow: (OneWaySyncDifferenceGroup) -> Void
+    let onScanAgain: () -> Void
+    @AppStorage(LiquidGlass.hueKey) private var hueRaw: String = LiquidGlassHue.blue.rawValue
+    @Environment(\.colorScheme) private var colorScheme
+
+    public init(controller: OneWaySyncController = .shared, center: ActivityCenter = .shared,
+                counts: [OneWaySyncDifferenceGroup: Int], total: Int, comparedAt: Date?,
+                age: String? = nil, ageIsStale: Bool = false, ageHelp: String? = nil,
+                onShow: @escaping (OneWaySyncDifferenceGroup) -> Void = { _ in },
+                onScanAgain: @escaping () -> Void) {
         self.controller = controller
         self.center = center
+        self.counts = counts
+        self.total = total
+        self.comparedAt = comparedAt
+        self.age = age
+        self.ageIsStale = ageIsStale
+        self.ageHelp = ageHelp
+        self.onShow = onShow
+        self.onScanAgain = onScanAgain
     }
 
-    /// The words after the chip. iCloud's are the sync's status, as the pill and the sheet word it;
-    /// Dropbox's say what its copy means, whatever the status.
-    static func words(role: OneWaySyncPaneRole, ladder: OneWaySyncLadder?, now: Date) -> String {
-        switch role {
-        // The line shows only once the sync is set up, when there is always a rung; the fallback
-        // is for the moment between the record going and the line with it.
-        case .source: return ladder?.title(now: now) ?? "Changes here go to Dropbox"
-        case .copy: return "Change synced files in iCloud · files only in Dropbox are yours"
-        }
-    }
-
-    /// The mark before iCloud's words: the pill's colour for the same rung, or a spinner while a
-    /// sync runs.
-    enum Mark: Equatable {
-        case spinner, ok, hold, accent, quiet
-    }
-
-    static func mark(_ ladder: OneWaySyncLadder) -> Mark {
-        switch ladder {
-        case .syncing: return .spinner
-        case .stopped, .needsYou: return .hold
-        case .upToDate: return .ok
-        // A suggestion, not a problem: the accent, as the pill and the sidebar count have it.
-        case .changes, .changesMayBeWaiting: return .accent
-        case .paused, .syncedByAnotherMac, .notYetSynced: return .quiet
-        }
-    }
+    private var hue: LiquidGlassHue { LiquidGlassHue(rawValue: hueRaw) ?? .blue }
 
     public var body: some View {
-        Button { controller.open(.overview, from: .main) } label: {
-            HStack(spacing: 8) {
-                OneWaySyncRoleChip(role)
-                // "7:14 AM" becomes "Dec 15, 7:14 AM" after midnight.
-                TimelineView(.everyMinute) { context in
-                    HStack(spacing: 6) {
-                        if role == .source, let ladder = controller.ladder {
-                            markView(Self.mark(ladder))
-                        }
-                        Text(Self.words(role: role, ladder: controller.ladder, now: context.date))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+        // "9:45 PM" becomes "yesterday, 9:45 PM" after midnight.
+        TimelineView(.everyMinute) { context in
+            if let verdict = controller.compareVerdict(counts: counts, total: total, comparedAt: comparedAt,
+                                                       now: context.date) {
+                row(verdict)
+            }
+        }
+    }
+
+    private func row(_ verdict: OneWaySyncCompareVerdict) -> some View {
+        HStack(spacing: 10) {
+            Button { controller.open(.overview, from: .main) } label: {
+                HStack(spacing: 6) {
+                    OneWaySyncCompareMark(mark: verdict.mark)
+                    Text(verdict.head)
+                        .scaledFont(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .layoutPriority(1)
+                    if let detail = verdict.detail {
+                        Text("· " + detail)
+                            .scaledFont(.system(size: 12))
+                            .foregroundStyle(.secondary)
                     }
                 }
-                .scaledFont(.system(size: 11))
-                .foregroundStyle(.secondary)
-                Spacer(minLength: 4)
-                HoverChevron()
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 3)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .help("Show the sync: how it stands, Sync Now and Pause")
+            .accessibilityLabel("One-way sync: " + verdict.head + (verdict.detail.map { ", " + $0 } ?? ""))
+            .accessibilityHint("Shows the sync")
+            ForEach(verdict.chips(counts), id: \.self) { group in
+                countButton(group)
+            }
+            Spacer(minLength: 8)
+            if let age {
+                Text(age)
+                    .scaledFont(.system(size: 11))
+                    .monospacedDigit()
+                    .foregroundStyle(ageIsStale ? SemanticCapsuleStyle.of(.attention, colorScheme).content : Color.secondary)
+                    .padding(.horizontal, ageIsStale ? 6 : 0)
+                    .padding(.vertical, ageIsStale ? 2 : 0)
+                    .background(Capsule().fill(ageIsStale ? SemanticCapsuleStyle.of(.attention, colorScheme).fill : .clear))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .help(ageHelp ?? "")
+            }
+            if let action = verdict.action {
+                actionButton(action, prominent: action == .syncNow)
+            }
+            if total == 0, verdict.action != .scanAgain {
+                actionButton(.scanAgain, prominent: false)
+            }
         }
-        .buttonStyle(.hoverAffordance(.row))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .help("Show the sync: how it stands, Sync Now and Pause")
-        .accessibilityLabel(role == .source
-            ? "One-way sync, changes made here: \(Self.words(role: role, ladder: controller.ladder, now: Date()))"
-            : "One-way sync, kept as a copy of iCloud")
-        .accessibilityHint("Shows the sync")
+        .frame(height: ActionBarMetrics.height)
+    }
+
+    /// "7 only in Dropbox": a click opens the list at those rows.
+    private func countButton(_ group: OneWaySyncDifferenceGroup) -> some View {
+        let count = counts[group, default: 0]
+        let tint = group == .changedInDropbox ? OneWaySyncPalette.hold : OneWaySyncPalette.copy
+        return Button { onShow(group) } label: {
+            HStack(spacing: 4) {
+                Text(count.formatted()).fontWeight(.semibold).monospacedDigit()
+                Text(group.countLabel)
+            }
+            .scaledFont(.system(size: 11))
+            .foregroundStyle(.primary)
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(tint.opacity(0.14)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help(group.help + " Click to show them.")
+        .accessibilityLabel("\(count.formatted()) \(group.countLabel)")
+        .accessibilityHint("Shows them in the list")
+    }
+
+    /// Each branch builds its own `Button`, so the prominent tint hangs off the button it fills
+    /// (`AccentFillScanTests`, rule 7).
+    @ViewBuilder
+    private func actionButton(_ action: OneWaySyncCompareVerdict.Action, prominent: Bool) -> some View {
+        let refused = action == .syncNow && controller.syncNowRefusal != nil
+        if prominent {
+            Button { perform(action) } label: { actionLabel(action) }
+                .buttonStyle(.borderedProminent).accentedProminent(hue)
+                .controlSize(.small)
+                .disabled(refused)
+                .help(help(action))
+        } else {
+            Button { perform(action) } label: { actionLabel(action) }
+                .controlSize(.small)
+                .disabled(refused)
+                .help(help(action))
+                .chromeHover()
+        }
+    }
+
+    private func perform(_ action: OneWaySyncCompareVerdict.Action) {
+        switch action {
+        case .syncNow: controller.syncNow()
+        case .review, .showSync: controller.open(.overview, from: .main)
+        case .resume: Task { await controller.confirmResume() }
+        case .scanAgain: onScanAgain()
+        }
     }
 
     @ViewBuilder
-    private func markView(_ mark: Mark) -> some View {
-        switch mark {
-        case .spinner: ProgressView().controlSize(.mini)
-        case .ok: Circle().fill(OneWaySyncPalette.ok).frame(width: 6, height: 6)
-        case .hold: Circle().fill(OneWaySyncPalette.hold).frame(width: 6, height: 6)
-        case .accent: Circle().fill((LiquidGlassHue(rawValue: hueRaw) ?? .blue).accentFillColor).frame(width: 6, height: 6)
-        case .quiet: Circle().fill(OneWaySyncPalette.copy).frame(width: 6, height: 6)
+    private func actionLabel(_ action: OneWaySyncCompareVerdict.Action) -> some View {
+        if action == .scanAgain {
+            Label(action.title, systemImage: "arrow.clockwise")
+        } else {
+            Text(action.title)
+        }
+    }
+
+    private func help(_ action: OneWaySyncCompareVerdict.Action) -> String {
+        switch action {
+        case .syncNow: return controller.syncNowRefusal ?? "Sync the changes in iCloud to Dropbox now: every synced folder, not only the ones on screen"
+        case .review: return "Show what needs you"
+        case .showSync: return "Show the sync: why it stopped, and what to do"
+        case .resume: return "Resume syncing"
+        case .scanAgain: return "Scan both panes’ folders again and compare them"
+        }
+    }
+}
+
+/// The sync's pill in the open list's header, while the panes show its two sides: the bar's
+/// verdict in the pill's words ("3 changes to sync · Sync Now"), so the open and closed list say
+/// the same. A click opens the sync, as the status pill's does.
+public struct OneWaySyncComparePill: View {
+    @ObservedObject var controller: OneWaySyncController
+    @ObservedObject var center: ActivityCenter
+    @ObservedObject var syncManager: FileSyncManager
+    @AppStorage(LiquidGlass.hueKey) private var hueRaw: String = LiquidGlassHue.blue.rawValue
+
+    public init(controller: OneWaySyncController = .shared, center: ActivityCenter = .shared, syncManager: FileSyncManager) {
+        self.controller = controller
+        self.center = center
+        self.syncManager = syncManager
+    }
+
+    /// The verdict for the rows on screen, or nil when they don't compare the sync's two sides.
+    @MainActor static func verdict(controller: OneWaySyncController, syncManager: FileSyncManager,
+                                   now: Date = Date()) -> OneWaySyncCompareVerdict? {
+        guard let groups = controller.differenceGroups(syncManager.differences) else { return nil }
+        return controller.compareVerdict(counts: groups.counts, total: groups.total,
+                                         comparedAt: syncManager.lastScanReadAt ?? syncManager.lastScanDate, now: now)
+    }
+
+    /// What the header reserves for the pill: its words, the mark and the capsule.
+    @MainActor public static func width(controller: OneWaySyncController = .shared, syncManager: FileSyncManager,
+                                        scale: CGFloat) -> CGFloat {
+        guard let verdict = verdict(controller: controller, syncManager: syncManager) else { return 0 }
+        let words = LabelMetrics.width(of: verdict.pillTitle, font: OneWaySyncStatusPill.font, scale: scale)
+        return min(words + OneWaySyncStatusPill.chrome * scale, OneWaySyncStatusPill.maxWidth * scale).rounded(.up)
+    }
+
+    public var body: some View {
+        TimelineView(.everyMinute) { context in
+            if let verdict = Self.verdict(controller: controller, syncManager: syncManager, now: context.date) {
+                let color = OneWaySyncCompareMark.color(verdict.mark, hue: LiquidGlassHue(rawValue: hueRaw) ?? .blue)
+                Button { controller.open(.overview, from: .main) } label: {
+                    HStack(spacing: 6) {
+                        if verdict.mark == .spinner {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Circle().fill(color).frame(width: 7, height: 7)
+                        }
+                        Text(verdict.pillTitle).lineLimit(1).truncationMode(.tail)
+                    }
+                    .scaledFont(OneWaySyncStatusPill.font)
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(color.opacity(0.14)))
+                }
+                .buttonStyle(.plain)
+                .help("\(verdict.pillTitle) — one-way sync, iCloud to Dropbox: what it’s doing, Sync Now and Pause")
+                .accessibilityLabel("One-way sync: \(verdict.pillTitle)")
+            }
         }
     }
 }

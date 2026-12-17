@@ -13,7 +13,8 @@ import Design
     private static let width: CGFloat = 900
     private static let height: CGFloat = 60
 
-    private func bar(summary: String, showsCompare: Bool = true) -> some View {
+    private func bar(summary: String, showsCompare: Bool = true,
+                     synced: PaneActionBar.SyncedFromICloud? = nil) -> some View {
         PaneActionBar(
             summaryText: summary,
             showsCompare: showsCompare,
@@ -21,6 +22,7 @@ import Design
             moveTitle: "Move to OneDrive",
             copySymbol: TransferGlyph.copy,
             moveSymbol: TransferGlyph.move(toRight: true),
+            syncedFromICloud: synced,
             onCompare: {}, onCopy: {}, onMove: {}, onDelete: {}, onClear: {}
         )
         // `.content`, not the bar itself: the glass capsule renders empty offscreen and takes its
@@ -92,5 +94,36 @@ import Design
         for summary in ["1 selected", "1 selected · 972.2 MB", "128 selected · 1.2 GB", "3 selected · 999 bytes"] {
             #expect(width(summary) <= width(reference), "\(summary) would truncate")
         }
+        // A synced selection's summary has a reference of its own, up to the most the host checks.
+        let synced = PaneActionBar.syncedSummaryWidthReference
+        for summary in ["1 selected · synced from iCloud", "200 selected · synced from iCloud"] {
+            #expect(width(summary) <= width(synced), "\(summary) would truncate")
+        }
+    }
+
+    /// True when every sampled pixel of a horizontal slice is the same colour: nothing drawn there.
+    private func regionIsBlank(_ rep: NSBitmapImageRep, from: Double, to: Double) -> Bool {
+        let x0 = Int(Double(rep.pixelsWide) * from), x1 = Int(Double(rep.pixelsWide) * to)
+        let blank = rep.colorAt(x: x0, y: 0)
+        for y in stride(from: 0, to: rep.pixelsHigh, by: 2) {
+            for x in stride(from: x0, to: x1, by: 2) where rep.colorAt(x: x, y: y) != blank { return false }
+        }
+        return true
+    }
+
+    /// VW16: a copy one-way sync keeps of iCloud loses Move and Delete, which would be refused,
+    /// and gains Show in iCloud for one item. Rendered, since the buttons are the claim. Delete
+    /// stands just before ✕ at the trailing edge, so that stretch is empty once it goes, and is
+    /// not in the full bar (the guard on the guard); Show in iCloud draws something of its own.
+    @Test(.machinePinned(.pixelSampling)) func aSyncedSelectionTradesMoveAndDeleteForShowInICloud() {
+        let full = render(bar(summary: "1 selected", showsCompare: false))
+        let synced = render(bar(summary: "1 selected", showsCompare: false,
+                                synced: PaneActionBar.SyncedFromICloud(onShowInICloud: nil)))
+        let showing = render(bar(summary: "1 selected", showsCompare: false,
+                                 synced: PaneActionBar.SyncedFromICloud(onShowInICloud: {})))
+        #expect(!regionIsBlank(full, from: 0.6, to: 0.95), "the full bar draws no Delete there; the check is vacuous")
+        #expect(regionIsBlank(synced, from: 0.6, to: 0.95), "Delete still draws")
+        #expect(regionIsBlank(showing, from: 0.6, to: 0.95), "Move or Delete came back with Show in iCloud")
+        #expect(!regionMatches(synced, showing, from: 0.2, to: 0.6), "Show in iCloud draws nothing")
     }
 }

@@ -107,6 +107,10 @@ public struct DifferencesView: View {
     /// and the widest it may draw, which the header's ladder prices.
     private let accessory: AnyView?
     private let accessoryWidth: CGFloat
+    /// One-way sync, while the panes show its two sides: the closed list's bar becomes the sync's
+    /// verdict with Compare's count split by what the sync does (VW14b), and the open list groups
+    /// by the same split (VW15). Nil for every other pair.
+    private let oneWaySync: OneWaySyncCompareHookup?
     /// True while the host has a destination pick in flight: its overlay blocks the mouse from
     /// this header, so the menu chords published below go quiet too. Same rule as
     /// `ShortcutValuePublisher.suspended`.
@@ -144,8 +148,9 @@ public struct DifferencesView: View {
     ///   - onOpenInEditor: Hands a file path to the Edit workspace (one "Open in Edit" per side
     ///     holding a text file), via `handOffToEditor`, leaving the left pane where it is;
     ///     `nil` hides the items.
-    public init(syncManager: FileSyncManager, reviewStore: ReviewSessionStore, paneNames: PaneProviderNames = .leftRight, paneRules: PaneProviderRules = .strictest, onQuickLook: ((URL) -> Void)? = nil, onGetInfo: @escaping (String) -> Void = { _ in }, onOpenInEditor: ((String) -> Void)? = nil, isCollapsed: Binding<Bool>? = nil, shortcutsSuspended: Bool = false, onCompareFilePair: @escaping (DifferencePair) -> Void = { _ in }, session: DifferencesSession? = nil, accessory: AnyView? = nil, accessoryWidth: CGFloat = 0, askClaude: DifferencesAskClaude? = nil) {
+    public init(syncManager: FileSyncManager, reviewStore: ReviewSessionStore, paneNames: PaneProviderNames = .leftRight, paneRules: PaneProviderRules = .strictest, onQuickLook: ((URL) -> Void)? = nil, onGetInfo: @escaping (String) -> Void = { _ in }, onOpenInEditor: ((String) -> Void)? = nil, isCollapsed: Binding<Bool>? = nil, shortcutsSuspended: Bool = false, onCompareFilePair: @escaping (DifferencePair) -> Void = { _ in }, session: DifferencesSession? = nil, accessory: AnyView? = nil, accessoryWidth: CGFloat = 0, oneWaySync: OneWaySyncCompareHookup? = nil, askClaude: DifferencesAskClaude? = nil) {
         self.askClaude = askClaude
+        self.oneWaySync = oneWaySync
         self.accessory = accessory
         self.accessoryWidth = accessory == nil ? 0 : accessoryWidth
         self.syncManager = syncManager
@@ -253,7 +258,8 @@ public struct DifferencesView: View {
         let targets = DifferenceActionTargets(filtered: filtered, selection: selection)
         // Derived once per render and passed down: the table draws it and the filter menu's
         // eager builder (`filterMenu`) reads it, so a computed property would group twice.
-        let sections = groupedSections(sorted)
+        let syncGroups = oneWaySync?.controller.differenceGroups(syncManager.differences)
+        let sections = groupedSections(sorted, syncGroups: syncGroups)
 
         // Spacing 0: in Cards each card insets itself by half a gutter, so the gap is already
         // `cardGutter`. In Unified the two are one area (`columnRegionFrame`), table flush under.
@@ -263,7 +269,11 @@ public struct DifferencesView: View {
                 if collapsed {
                     // Collapsed to a thin bar: the count and the expand chevron only.
                     HStack(spacing: 10) {
-                        collapsedHeader
+                        if let oneWaySync, let syncGroups {
+                            syncBar(oneWaySync, syncGroups)
+                        } else {
+                            collapsedHeader
+                        }
                         collapseToggle
                     }
                 } else if let session = reviewStore.session {
@@ -482,6 +492,9 @@ public struct DifferencesView: View {
         let spokenDetail: String?
         /// The exact timestamp, appended to the pill's tooltip, since the age buckets are coarse.
         let help: String?
+        /// Old, or changed on disk since: what `detailStyle`'s terracotta says, for the sync's
+        /// bar, which draws the age on its own.
+        var isStale: Bool = false
     }
 
     /// The dressing for `now`. The capsule is the accent in all four states; only the age run
@@ -542,7 +555,8 @@ public struct DifferencesView: View {
                                  spokenDetail: freshness.spoken,
                                  help: freshness.changedOnDisk
                                      ? "Files have changed since this comparison — last scanned \(stamp)"
-                                     : "This comparison may be out of date — last scanned \(stamp)")
+                                     : "This comparison may be out of date — last scanned \(stamp)",
+                                 isStale: true)
     }
 
     /// Runs `content` again only when the dressing can change, without polling:
@@ -601,6 +615,31 @@ public struct DifferencesView: View {
         }
         accessoryView
         Spacer()
+    }
+
+    /// The closed list's bar while the panes show the sync's two sides (VW14b): the sync's verdict
+    /// and Compare's count split by what the sync does, with the scan's age the count pill wore.
+    private func syncBar(_ hookup: OneWaySyncCompareHookup, _ groups: OneWaySyncDifferenceGroups) -> some View {
+        withScanFreshness { dressing in
+            OneWaySyncCompareBar(
+                controller: hookup.controller, center: hookup.center,
+                counts: groups.counts, total: groups.total,
+                comparedAt: syncManager.lastScanReadAt ?? syncManager.lastScanDate,
+                age: dressing.detail.map { $0 == "scanning…" ? $0 : "scanned " + $0 },
+                ageIsStale: dressing.isStale, ageHelp: dressing.help,
+                onShow: { showSyncGroup($0) },
+                // The bar is the all-clear only with no rows, and then the host draws it.
+                onScanAgain: {})
+        }
+    }
+
+    /// A count in the sync's bar: the list opens at its rows, the other sections folded, and any
+    /// filter or search that would hide them cleared.
+    private func showSyncGroup(_ group: OneWaySyncDifferenceGroup) {
+        selectedFilter = .all
+        session.searchText = ""
+        collapsedSections = Set(OneWaySyncDifferenceGroup.allCases.filter { $0 != group }.map(\.sectionKey))
+        isCollapsed?.wrappedValue = false
     }
 
     /// The host's status pill, no wider than the ladder priced it.
@@ -979,7 +1018,10 @@ public struct DifferencesView: View {
             Divider()
             // Grouping lives here, not in chrome of its own: it is a scope decision like the
             // filter, and the header has no width to spare.
-            Toggle("Group by Folder", isOn: $groupByFolder)
+            // Not while the list groups by what one-way sync does: it would change nothing.
+            if sections.first?.syncGroup == nil {
+                Toggle("Group by Folder", isOn: $groupByFolder)
+            }
             if !sections.isEmpty {
                 // Judged against the sections on screen (`collapsedOnScreen`, also read by the
                 // master toggle), so the menu and the button agree on what is folded.
@@ -1412,10 +1454,13 @@ public struct DifferencesView: View {
                             isCollapsed: isCollapsed,
                             // Only the collapsed form shows this O(rows) tally; for expanded
                             // sections it would walk the whole diff on every render.
-                            directionSummary: isCollapsed
+                            // A sync section's rows go one way, which its note says.
+                            directionSummary: isCollapsed && section.syncGroup == nil
                                 ? section.directionSummary(leftName: paneNames.left,
                                                            rightName: paneNames.right)
                                 : "",
+                            symbol: section.syncGroup?.symbol ?? "folder.fill",
+                            note: section.syncGroup?.note ?? "",
                             onToggleCollapse: { toggleCollapse(section, allSections: sections) },
                             onSelect: { selectSection(section) })
                     }
@@ -1532,7 +1577,10 @@ public struct DifferencesView: View {
     ///
     /// The one derivation, so the rows builder and the Expand/Collapse All items fold the same
     /// folders. "Not worth grouping" returns empty here, so no caller can forget that gate.
-    private func groupedSections(_ sorted: [FileDifference]) -> [DifferenceGrouping.Section] {
+    private func groupedSections(_ sorted: [FileDifference],
+                                 syncGroups: OneWaySyncDifferenceGroups?) -> [DifferenceGrouping.Section] {
+        // The sync's two sides group by what the sync does, whatever Group by Folder says (VW15).
+        if let syncGroups { return DifferenceGrouping.syncSections(sorted, groups: syncGroups) }
         guard groupByFolder else { return [] }
         let sections = DifferenceGrouping.sections(sorted)
         return DifferenceGrouping.isWorthGrouping(sections) ? sections : []
@@ -2225,6 +2273,10 @@ struct DifferenceSectionHeader: View {
     var isCollapsed: Bool = false
     /// Shown only while collapsed — "11 → Dropbox · 2 → iCloud". Empty hides it.
     var directionSummary: String = ""
+    /// The glyph before the name: a folder's, or what one-way sync does with the section's rows.
+    var symbol: String = "folder.fill"
+    /// After the count, quieter: what one-way sync does with these rows. Empty hides it.
+    var note: String = ""
     /// Toggles this section's disclosure. ⌥-click is handled by the caller (collapse/expand all).
     var onToggleCollapse: () -> Void = {}
     /// Selects this section. The caller reads ⌘ at click time to decide add vs replace.
@@ -2247,7 +2299,7 @@ struct DifferenceSectionHeader: View {
                               : "Collapse this folder · ⌥-click to collapse every folder")
             .accessibilityLabel(isCollapsed ? "Expand \(folder)" : "Collapse \(folder)")
 
-            Image(systemName: "folder.fill")
+            Image(systemName: symbol)
                 .scaledFont(.system(size: 10))
                 .foregroundStyle(accent)
             Text(folder)
@@ -2258,6 +2310,13 @@ struct DifferenceSectionHeader: View {
                 .scaledFont(.system(size: 11))
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
+            if !note.isEmpty {
+                Text("· " + note)
+                    .scaledFont(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
 
             if isCollapsed, !directionSummary.isEmpty {
                 Spacer(minLength: 12)
@@ -2287,7 +2346,8 @@ struct DifferenceSectionHeader: View {
         )
         .help(isFullySelected
               ? "\(folder) — click to reselect, ⌘-click to deselect"
-              : "Select this folder’s differences · ⌘-click to add to the selection")
+              : (symbol == "folder.fill" ? "Select this folder’s differences" : "Select these differences")
+                + " · ⌘-click to add to the selection")
         // One element: VoiceOver reads "Immigration, 6 differences, selected", not four fragments.
         //
         // `children: .ignore` hides the disclosure Button from VoiceOver, so the named action below
@@ -2296,7 +2356,7 @@ struct DifferenceSectionHeader: View {
         .accessibilityLabel("\(folder), \(count.formatted()) difference\(count == 1 ? "" : "s")")
         .accessibilityValue([isFullySelected ? "selected" : "",
                              isCollapsed ? "collapsed" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
-        .accessibilityHint("Selects this folder’s differences")
+        .accessibilityHint(symbol == "folder.fill" ? "Selects this folder’s differences" : "Selects these differences")
         .accessibilityAddTraits(isFullySelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(named: isCollapsed ? "Expand" : "Collapse", onToggleCollapse)
     }
