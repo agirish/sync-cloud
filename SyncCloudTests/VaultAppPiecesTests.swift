@@ -11,7 +11,8 @@ import Testing
 /// which window's use counts, and what Read Documents leaves unread. Every number is made up; the
 /// clipboard tests use a pasteboard of their own, never the user's. Serialized: there is one copy
 /// waiting to be cleared at a time on each pasteboard, and a later copy takes the place of an
-/// earlier one.
+/// earlier one. A lock anywhere in the process clears them all
+/// (``untilNoLockCame(sourceLocation:_:)``).
 @MainActor
 @Suite(.serialized) struct VaultAppPiecesTests {
 
@@ -26,28 +27,59 @@ import Testing
 
     static func pasteboard() -> NSPasteboard { NSPasteboard(name: .init("vault-tests-\(UUID().uuidString)")) }
 
+    /// Runs `body`, a test that waits for a copy's timed clear, until it runs with no lock in its
+    /// wait.
+    ///
+    /// A lock anywhere in this process clears the copy still waiting on every pasteboard
+    /// (``VaultPasteboard/clearPending()``): another suite's test calls it, and so does a
+    /// `VaultHost` another test left mounted, when the display turns off. `.serialized` orders this
+    /// suite alone, and a wait lets the rest in. A lock there clears a copy `body` needs kept, or
+    /// does the clear it waits for. So a witness is copied first, with a clear only a lock brings:
+    /// `body` is handed whether it is gone, and returns false when it was, to run again.
+    static func untilNoLockCame(sourceLocation: SourceLocation = #_sourceLocation,
+                                _ body: (_ lockCame: () -> Bool) async throws -> Bool) async rethrows {
+        let tries = 5
+        for _ in 1...tries {
+            let witness = pasteboard()
+            defer { witness.releaseGlobally() }
+            VaultPasteboard.copyConcealed("W0000007", on: witness, after: .seconds(3600))
+            let ran = try await body { witness.string(forType: .string) == nil }
+            VaultPasteboard.clearPending()   // the witness's own clear, before its pasteboard goes
+            if ran { return }
+        }
+        Issue.record("a lock came in the wait of each of \(tries) tries: the timed clear takes every copy, or the Vault locks that often",
+                     sourceLocation: sourceLocation)
+    }
+
     @Test func aCopyIsMarkedConcealedAndClearedOnceItsTimeIsUp() async throws {
-        let board = Self.pasteboard()
-        defer { board.releaseGlobally() }
-        VaultPasteboard.copyConcealed("Z0000009", on: board, after: .milliseconds(100))
-        let types = board.types ?? []
-        #expect(types.contains(.init("org.nspasteboard.ConcealedType")) && types.contains(.init("org.nspasteboard.TransientType")),
-                "clipboard-history apps skip it only when it is marked")
-        #expect(board.string(forType: .string) == "Z0000009")
-        await waitUntil("the copy was cleared") { board.string(forType: .string) == nil }
+        await Self.untilNoLockCame { lockCame in
+            let board = Self.pasteboard()
+            defer { board.releaseGlobally() }
+            VaultPasteboard.copyConcealed("Z0000009", on: board, after: .milliseconds(100))
+            let types = board.types ?? []
+            #expect(types.contains(.init("org.nspasteboard.ConcealedType")) && types.contains(.init("org.nspasteboard.TransientType")),
+                    "clipboard-history apps skip it only when it is marked")
+            #expect(board.string(forType: .string) == "Z0000009")
+            await waitUntil("the copy was cleared") { board.string(forType: .string) == nil }
+            return !lockCame()   // a lock clears it too: then its own clear was never seen
+        }
     }
 
     /// A copy on another pasteboard keeps its own clear: the second review's Cut test and this
     /// suite took the one pending clear from each other (the third review).
     @Test func aCopyOnAnotherPasteboardLeavesThisOnesClear() async throws {
-        let board = Self.pasteboard(), other = Self.pasteboard()
-        defer { board.releaseGlobally(); other.releaseGlobally() }
-        VaultPasteboard.copyConcealed("Z0000009", on: board, after: .milliseconds(100))
-        VaultPasteboard.copyConcealed("Y0000008", on: other, after: .seconds(3600))
-        await waitUntil("the first copy was cleared") { board.string(forType: .string) == nil }
-        #expect(other.string(forType: .string) == "Y0000008")
-        VaultPasteboard.clearPending()
-        #expect(other.string(forType: .string) == nil, "the other copy outlived a lock")
+        await Self.untilNoLockCame { lockCame in
+            let board = Self.pasteboard(), other = Self.pasteboard()
+            defer { board.releaseGlobally(); other.releaseGlobally() }
+            VaultPasteboard.copyConcealed("Z0000009", on: board, after: .milliseconds(100))
+            VaultPasteboard.copyConcealed("Y0000008", on: other, after: .seconds(3600))
+            await waitUntil("the first copy was cleared") { board.string(forType: .string) == nil }
+            guard !lockCame() else { return false }   // it cleared the other copy too
+            #expect(other.string(forType: .string) == "Y0000008")
+            VaultPasteboard.clearPending()
+            #expect(other.string(forType: .string) == nil, "the other copy outlived a lock")
+            return true
+        }
     }
 
     @Test func somethingCopiedSinceIsNeverCleared() async throws {

@@ -112,6 +112,7 @@ machine state at all.
 | A local full **Sync** run with dozens of `a park reservation … waited out 60.0 seconds … N more are queued`, across `Unanswered*`, `DifferenceResolution`, `ScanSupersedence` and other gated suites; the test process near one core; green on hosted CI | The same [cfprefsd agent](flaky-tests.md#56-a-cfprefsd-agent-that-has-cached-every-scratch-suite-makes-each-defaults-wipe-a-quarter-second-wait) | The give-up's "never gave it back" is wrong here: the holders are waiting on `cfprefsd`. Time one flush; a red last tag means the machine, not the commit |
 | A local single-process **Sync** run red at `Time limit was exceeded: 60.000 seconds` in a `@MainActor` test that passes alone in seconds; many unrelated tests in the same run end at the same duration | [A park budget's give-up counted seconds while its queue waited for the main actor](flaky-tests.md#67-a-park-budgets-give-up-counted-seconds-while-its-queue-waited-for-the-main-actor--fixed), its `DocumentSurveyVerbsTests` sighting | Look up the test's time in a green full run. Near the limit already: the limit measures the run, so make it a two-minute hang guard |
 | A **Sync** test red at a seconds-only wait for work it started with `Task { … }` from a `@MainActor` test, in a local single-process full run only; green there at tens of seconds, 2–5 s alone | [A read started from a main-actor test waited for its first turn past the test's wait for it](flaky-tests.md#69-a-read-started-from-a-main-actor-test-waited-for-its-first-turn-past-the-tests-wait-for-it--fixed) — **fixed 2026-12-15** | `Task { … }` inherits the main actor. A `Thread.sleep` queued on the main queue just before it makes it red every time; take the test off the main actor |
+| A **Vault copy** test (`VaultAppPiecesTests`) red at a copy it expected kept, `nil`, in a full app run only; green alone in 0.1 s | [A lock elsewhere in the run cleared every Vault copy still waiting, on every pasteboard](flaky-tests.md#70-a-lock-elsewhere-in-the-run-cleared-every-vault-copy-still-waiting-on-every-pasteboard--fixed) — **fixed 2026-12-16** | `clearPending()` clears every pasteboard's copy. The display turned off mid-run, and a `VaultHost` left mounted by `VaultHostPeopleTests` locked. A test that waits for a timed clear copies a witness and runs again when a lock took it (`untilNoLockCame`) |
 | A **Sync** `@MainActor` test red at a premise that a real-time window was still open ("the restart below tests nothing"), in a local single-process full run only; green there at 11–37 s, 10.2 s alone | [Tests racing a real-time window](flaky-tests.md#5-tests-racing-a-real-time-window), its `FolderWatcherLiveTests` sighting — **fixed 2026-12-15** | The test acted on the window's event on its next main-actor turn, seconds late. Act where the event is delivered, off the main actor; a `Thread.sleep` queued on the main queue makes the old shape red |
 | A **Sync** test red at a park or signal bound (`!gateTimedOut.value`, `releasedByTimeout`, `awaitSignal`), with the whole package slow | [A park's bound counted seconds while its release waited for scheduler turns](flaky-tests.md#40-a-parks-bound-counted-seconds-while-its-release-waited-for-scheduler-turns--fixed) — **fixed 2026-10-25** | Read the turns in the message: hundreds means the release really never came; a handful means the 300 s ceiling ended a wedged main thread |
 | A **Sync** main-queue rendezvous red at `rendezvousExpired … == false`, its gate-expiry evidence naming `TailSampler` (a tail-lock test: "a main-actor sample never ran") or `SamplerObservedTrash` (`noUndoGroupIsEverOpenWhileTheMergeIsSuspended`, `duringTrash != nil` red beside it), early in a local single-process full run (`TailSampler`'s two: about 75 s in); the tail-lock tests green there at 56–336 s, 2–7 s alone | [A park's bound counted seconds while its release waited for scheduler turns](flaky-tests.md#40-a-parks-bound-counted-seconds-while-its-release-waited-for-scheduler-turns--fixed), its `RunTailLockTests` sighting — **`TailSampler` fixed 2026-12-15**; `SamplerObservedTrash` was never red this way, and was converted the same day ahead of time ([The control that stops an absence being vacuous is itself load-dependent](flaky-tests.md#17-the-control-that-stops-an-absence-being-vacuous-is-itself-load-dependent--fixed)) | The sample waited for the main queue behind other tests' work. Since the fix the wait is in turns too; an expiry now at 300 s with a handful of turns means a wedged main thread |
@@ -166,7 +167,7 @@ machine state* and calling the difference a regression.
 
 ## The silent half — read before writing any absence assertion
 
-**Seven mechanisms here can leave an assertion passing having examined nothing.** A false failure is
+**Nine mechanisms here can leave an assertion passing having examined nothing.** A false failure is
 noisy and costs you a day; a vacuous pass is silent and permanent, so it costs you nothing to notice
 and everything to miss.
 
@@ -192,6 +193,9 @@ and everything to miss.
 - [26](flaky-tests.md#26-a-log-line-hopped-to-the-main-actor-so-the-captures-flush-marker-finishes-without-it--fixed)
   — an absence read from a capture before the line under test was even enqueued. A flush marker
   vouches only for what was queued before it; a line sent through `Task { @MainActor in … }` is not.
+- [A lock elsewhere in the run cleared every Vault copy still waiting](flaky-tests.md#70-a-lock-elsewhere-in-the-run-cleared-every-vault-copy-still-waiting-on-every-pasteboard--fixed)
+  — a wait for a timed clear that a lock elsewhere in the process does first. Check something only
+  the clear under test could have done, or that no lock came (a witness copy).
 
 The first three are visible in the test's own source, as are the fifth and sixth. The fourth fires
 on the volume of unrelated suites, so the same test is honest or vacuous depending on what else was
@@ -199,6 +203,8 @@ scheduled beside it — and the sixth, though visible, is armed by the machine's
 is visible only as a harness that reads `nsImage` or `cgImage`, and it is armed by test order: the
 same blank reads blank or painted depending on whether a same-sized render was freed just before it.
 The eighth is visible in the code under test, not in the test, as a hop around its log call.
+The ninth, like the fourth, depends on what else was going on beside it: a lock anywhere in the
+process, the display turning off included.
 
 ---
 

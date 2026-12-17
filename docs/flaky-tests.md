@@ -6479,3 +6479,68 @@ With `launch` mutated never to run a listing, every wait in the suite still fail
 **Tell.** In a `@MainActor` test, a seconds-only wait for work started by `Task { … }`, red only in
 a single-process full run, with the test's green time there far over its time alone. `Task { … }`
 inherits the main actor; a nonisolated test, or `Task.detached`, does not.
+
+### 70. A lock elsewhere in the run cleared every Vault copy still waiting, on every pasteboard — FIXED
+
+**Seen.** `VaultAppPiecesTests.aCopyOnAnotherPasteboardLeavesThisOnesClear` red at
+`VaultAppPiecesTests.swift:48`, `other.string(forType: .string) == "Y0000008"` with `nil`, after
+8.4 s, in a local full app run during a landing gate on 2026-12-16 (2,195 tests in 129 s, the seven
+packages' runs going beside it). The suite passed 13/13 alone. Of the 82 full app runs whose logs
+survived in sessions' scratchpads from 12-11 on, it is the only red. The 81 green ones took it
+1.4–12.9 s (median 5.7 s); alone it takes 0.1 s.
+
+**Mechanism.** `VaultPasteboard.clearPending()` clears the copy still waiting on *every* pasteboard
+it holds one for: `pendingClears` is one process-wide table, keyed by pasteboard name since the
+third review. That is the product's lock, for quitting, Lock Now, the Mac sleeping and closing the
+Vault. In a test run it means a lock in any suite clears every test pasteboard's copy too.
+`VaultAppPiecesTests` is `.serialized`, which orders only its own tests. The test copies to `board`
+(cleared in 100 ms) and to `other` (cleared in an hour), waits for `board`'s clear, and expects
+`other` kept. That wait is its one suspension point, seconds long in a loaded run, and another
+suite's lock inside it clears `other`.
+
+**Who locked: the display turning off.** `pmset -g log` has "Display is turned off" at 22:26:39,
+inside the red test's 8.4 s. `xcodebuild` holds the Mac awake while it tests, not the display.
+`VaultHostPeopleTests` passed just before the red test started. It mounts the app's `VaultHost` in
+a window it orders out and never closes, and the host was still listening: on
+`screensDidSleepNotification` it calls `lockForTheMac()`, and that calls `clearPending()`. It is
+the only test that mounts one. `VaultWindowPrivacyTests.copyInTheEditorsNumberFieldIsConcealed`
+calls `clearPending()` itself, but not this time: in the red run's log it passed before the red
+test started. A traced full app run with the display on (2,197 tests) saw that one call, before
+the copy tests' waits, and no other.
+
+The same window let `aCopyIsMarkedConcealedAndClearedOnceItsTimeIsUp` pass having checked nothing.
+It waits for its copy's timed clear, and a lock in the wait does that clear first.
+
+**Reproduced** in narrowed runs, with the old tests kept beside the new ones. A scratch hook posted
+`screensDidSleepNotification` once in each test's wait. Run after `VaultHostPeopleTests`, the post
+reached its host, `lockForTheMac()` cleared the copies (its stack in the trace), and the old
+"another pasteboard" test went red at `:48` with `nil`; the new one passed on its second try. With
+`VaultAppPiecesTests` alone the post cleared nothing, and both passed.
+
+For the rest, the hook queued one `clearPending()` on the main actor in the wait instead, and the
+mutations were in `VaultPasteboard`:
+
+| Condition | old "another pasteboard" | new | old "cleared once its time is up" | new |
+|---|---|---|---|---|
+| unchanged | green | green | green | green |
+| one lock in the wait | **red at `:48`, `nil`** — the CI shape | green, second try | green in 0.012 s, its clear never seen | green, second try |
+| the timed clear takes every copy | red at `:48` | red, a lock in all 5 tries | green | red, a lock in all 5 tries |
+| one pending clear for all pasteboards (before the third review) | red at the wait | red at the wait | green | green |
+| the timed clear never runs | red at the wait | red at the wait | red at the wait | red at the wait |
+| the timed clear never runs, and one lock in the wait | red at `:48` | red at the wait | **green in 0.013 s** | red at the wait |
+
+**Fix, 2026-12-16.** Both tests run inside `VaultAppPiecesTests.untilNoLockCame`. It first copies
+a witness to a pasteboard of its own, with an hour's clear, so only a lock can clear it. After its
+wait a test asks whether the witness is gone. If it is, a lock came, and the try proves nothing:
+it runs again, up to five times, and then fails, saying a lock came in every try. The wait is the
+only suspension point, so a lock cannot come between that check and the expectations after it.
+
+Serialising the suites that call `clearPending()` would not have covered it: the lock came from the
+Mac, through a host another test had left mounted. Closing that window would take away this host,
+not the direct callers, so the check stays with the tests that wait.
+
+**Tell.** A Vault copy test red at a copy it expected kept, `nil`, in a full app run only, green
+alone, and "Display is turned off" in `pmset -g log` at that time. More generally: any test that
+waits for a timed clear of a `VaultPasteboard` copy shares its wait with every lock in the process,
+the Mac's own included. Copy a witness beside it and look at it after the wait. For a run you leave
+going, `caffeinate -d` keeps the display on (see "A run left going while the Mac slept").
