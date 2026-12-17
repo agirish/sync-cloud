@@ -3298,7 +3298,7 @@ struct FoldAllDifferencesCommand: View {
     var body: some View {
         // Title from the same `FoldAllAction` the header's toggle resolved, so the item and the
         // toggle can never describe different clicks; menu-cased here, where menus live.
-        Button(fold?.action == .expand ? "Expand All Folders" : "Collapse All Folders") {
+        Button((fold?.action == .expand ? "Expand All " : "Collapse All ") + (fold?.groups == true ? "Groups" : "Folders")) {
             fold?.run()
         }
         .keyboardShortcut(AppChord.foldAllDifferences.key, modifiers: AppChord.foldAllDifferences.modifiers)

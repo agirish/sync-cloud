@@ -150,7 +150,18 @@ public final class OneWaySyncController: ObservableObject {
     public static let shared = OneWaySyncController()
 
     @Published public private(set) var record: OneWaySyncRecord? {
-        didSet { savedEdits &+= 1; if record != oldValue { dropboxKeys = nil; compareMemo = nil; scopeMade = nil; judgeChangesAgain(); listsShown = [:] } }
+        didSet {
+            savedEdits &+= 1
+            if record != oldValue {
+                dropboxKeys = nil
+                syncedCopies = [:]
+                compareCarry = compareMemo?.byID ?? compareCarry
+                compareMemo = nil
+                scopeMade = nil
+                judgeChangesAgain()
+                listsShown = [:]
+            }
+        }
     }
     /// Counts every change of what a reload reads (the record, its first run and state, the
     /// files you stopped syncing), so a read made off the main thread can tell it was overtaken.
@@ -162,14 +173,24 @@ public final class OneWaySyncController: ObservableObject {
     private var dropboxKeys: OneWaySyncDropboxKeys?
     /// How many times `dropboxKeys` was built, for the tests that pin when it is.
     private(set) var dropboxKeyBuilds = 0
+    /// `isSyncedCopy`'s answers by path, until the record changes.
+    private var syncedCopies: [String: Bool] = [:]
     /// Compare's rows sorted by what the sync does with them (`differenceGroups`); nil once the
     /// record or the files stopped change.
     var compareMemo: OneWaySyncCompareMemo?
+    /// The rows sorted before the record last changed, which a scan older than the last sync keeps
+    /// (`differenceGroups`); nil once a scan is newer.
+    var compareCarry: [UUID: OneWaySyncDifferenceGroup]?
+    /// How many times `differenceGroups` built a sorter, for the tests that pin when it does.
+    var compareSorterBuilds = 0
     @Published public private(set) var state: OneWaySyncSavedState? { didSet { savedEdits &+= 1 } }
     /// Choose Folders opened from the loose files' row (*Add to Sync…*): their row starts ticked.
     @Published public var chooseFoldersForLooseFiles = false
     @Published public private(set) var exclusions = OneWaySyncExclusions() {
-        didSet { savedEdits &+= 1; if exclusions != oldValue { compareMemo = nil; scopeMade = nil; judgeChangesAgain() } }
+        didSet {
+            savedEdits &+= 1
+            if exclusions != oldValue { compareMemo = nil; compareCarry = nil; scopeMade = nil; judgeChangesAgain() }
+        }
     }
     @Published public private(set) var firstRun: UUID? { didSet { savedEdits &+= 1 } }
     /// What stops the whole sync now, from the last pass or start check.
@@ -1598,6 +1619,26 @@ public final class OneWaySyncController: ObservableObject {
         dropboxKeys = keys
         dropboxKeyBuilds += 1
         return keys
+    }
+
+    /// Whether a Dropbox item is one of the sync's copies of iCloud: a synced file or folder, or a
+    /// folder holding synced files, below the Dropbox parent. Not the parent or a folder above it,
+    /// which hold the copies without being one, nor a Dropbox-only item beside them. Remembered by
+    /// path until the record changes, since the selection bar asks of every item it shows.
+    public func isSyncedCopy(_ path: String) -> Bool {
+        guard let record else { return false }
+        if let known = syncedCopies[path] { return known }
+        let base = places(for: record).dropboxParent.path + "/"
+        let canonical = OneWaySyncDisk.canonicalPath(URL(fileURLWithPath: path))
+        var answer = false
+        if canonical.hasPrefix(base) {
+            let key = OneWaySyncSide.dropbox.nameKey(String(canonical.dropFirst(base.count)))
+            let keys = foldedDropboxKeys(record)
+            answer = keys.folders[key] != nil || keys.files[key] != nil || keys.holders.contains(key)
+        }
+        if syncedCopies.count >= 10_000 { syncedCopies = [:] }
+        syncedCopies[path] = answer
+        return answer
     }
 
     /// Why a rename, move or delete in the Dropbox pane may not touch `paths`: a synced file, or a

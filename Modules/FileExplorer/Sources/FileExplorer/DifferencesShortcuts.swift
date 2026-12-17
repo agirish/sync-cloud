@@ -16,10 +16,13 @@ import Sync
 /// toggle does.
 public struct FoldAllShortcut {
     public let action: FoldAllAction
+    /// The sections are one-way sync's groups, not folders (VW15): the item names them so.
+    public let groups: Bool
     public let run: () -> Void
 
-    public init(action: FoldAllAction, run: @escaping () -> Void) {
+    public init(action: FoldAllAction, groups: Bool = false, run: @escaping () -> Void) {
         self.action = action
+        self.groups = groups
         self.run = run
     }
 }

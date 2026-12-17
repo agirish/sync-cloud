@@ -13,33 +13,41 @@ import Testing
     static let iCloud = "/Scratch/iCloud"
     static let dropbox = "/Scratch/Dropbox"
 
-    /// Finance syncs; Will.pdf was synced at 3 bytes and second 1,000; Stopped.pdf the user stopped
-    /// syncing; Refused.pdf Dropbox refused. Other isn't synced.
-    static func record() -> OneWaySyncRecord {
+    /// Finance syncs; Will.pdf was synced at 3 bytes and second 1,000; Matched.pdf was matched at
+    /// setup, Dropbox's copy keeping its own date, second 5,000; Deck.key is a package, recorded as
+    /// one file; Stopped.pdf the user stopped syncing; Refused.pdf Dropbox refused. Other isn't
+    /// synced.
+    static func record(firstRun: Bool = false) -> OneWaySyncRecord {
         var record = OneWaySyncRecord(
             binding: OneWaySyncBinding(hardwareID: "HW", iCloudAccount: "A", dropboxAccountFolder: "/Scratch", dataVolumeUUID: "V"),
             iCloudParent: OneWaySyncParentRecord(path: iCloud), dropboxParent: OneWaySyncParentRecord(path: dropbox))
-        record.syncedFolders = [OneWaySyncFolderRecord(key: 1, iCloudPath: "Finance", dropboxPath: "Finance", firstRunCompleted: true)]
+        record.syncedFolders = [OneWaySyncFolderRecord(key: 1, iCloudPath: "Finance", dropboxPath: "Finance",
+                                                       firstRunCompleted: !firstRun)]
         record.subfolders = [OneWaySyncFolderRecord(key: 2, iCloudPath: "Finance/2026", dropboxPath: "Finance/2026", firstRunCompleted: true)]
         record.files = [OneWaySyncFileRecord(key: 3, iCloudPath: "Finance/Will.pdf", dropboxPath: "Finance/Will.pdf",
                                              iCloudID: 10, dropboxID: 20, size: 3, modified: 1_000),
                         OneWaySyncFileRecord(key: 4, iCloudPath: "Finance/2026/W-2.pdf", dropboxPath: "Finance/2026/W-2.pdf",
-                                             iCloudID: 11, dropboxID: 21, size: 5, modified: 2_000)]
+                                             iCloudID: 11, dropboxID: 21, size: 5, modified: 2_000),
+                        OneWaySyncFileRecord(key: 5, iCloudPath: "Finance/Matched.pdf", dropboxPath: "Finance/Matched.pdf",
+                                             iCloudID: 13, dropboxID: 23, size: 3, modified: 1_000, dropboxModified: 5_000),
+                        OneWaySyncFileRecord(key: 6, iCloudPath: "Finance/Deck.key", dropboxPath: "Finance/Deck.key",
+                                             iCloudID: 14, dropboxID: 24, size: 100, modified: 3_000)]
         record.refused = [OneWaySyncRefusedFile(iCloudPath: "Finance/Refused.pdf", iCloudID: 12, size: 1, modified: 1, changed: nil,
                                                 dropboxPath: "Finance/Refused.pdf", record: nil, why: "too big", refusedAt: 1)]
-        record.nextKey = 5
+        record.nextKey = 7
         return record
     }
 
     static func sorter(settings: OneWaySyncSettings = OneWaySyncSettings(), left: String = OneWaySyncCompareTests.iCloud,
                        right: String = OneWaySyncCompareTests.dropbox,
-                       looseFiles: Bool = false) -> OneWaySyncDifferenceSorter? {
-        var record = record()
+                       looseFiles: Bool = false, firstRun: Bool = false) -> OneWaySyncDifferenceSorter? {
+        var record = record(firstRun: firstRun)
         if looseFiles { record.looseFiles = OneWaySyncLooseFiles(key: 9, firstRunCompleted: true) }
         let exclusions = OneWaySyncExclusions(files: [OneWaySyncExclusion(iCloudPath: "Finance/Stopped.pdf",
                                                                            dropboxPath: "Finance/Stopped.pdf", stoppedAt: 1)])
         let index = OneWaySyncCompareIndex(record: record, exclusions: exclusions, settings: settings)
-        return OneWaySyncDifferenceSorter(index: index, iCloudParent: iCloud, dropboxParent: dropbox, leftRoot: left, rightRoot: right)
+        return OneWaySyncDifferenceSorter(index: index, iCloudParent: iCloud, dropboxParent: dropbox, leftRoot: left, rightRoot: right,
+                                          rowRoots: (left, right))
     }
 
     /// A row as Compare makes it, iCloud on the left unless `iCloudLeft` is false. Sizes and
@@ -75,6 +83,8 @@ import Testing
         let loose = try #require(Self.sorter(looseFiles: true))
         #expect(loose.group(of: Self.row("Loose.pdf", .missingOnRight, iCloud: (4, 5))) == .toSync,
                 "a file in the parent, once those sync")
+        // A synced folder gone from Dropbox, renamed or moved there, waits as a whole.
+        #expect(sorter.group(of: Self.row("Finance", .missingOnRight, folder: true)) == .changedInDropbox)
     }
 
     /// Dropbox's names ignore case, as the sync's record lookup does.
@@ -87,6 +97,24 @@ import Testing
         #expect(sorter.group(of: Self.row("Finance/Mine.pdf", .missingOnLeft, dropbox: (3, 1_000))) == .onlyInDropbox)
         #expect(sorter.group(of: Self.row("Other/Mine.pdf", .missingOnLeft, dropbox: (3, 1_000))) == .onlyInDropbox)
         #expect(sorter.group(of: Self.row("Scans", .missingOnLeft, folder: true)) == .onlyInDropbox)
+        // A synced folder gone from iCloud, renamed or moved there, waits as a whole.
+        #expect(sorter.group(of: Self.row("Finance", .missingOnLeft, folder: true)) == .changedInDropbox)
+        // A conflicted copy Dropbox made of a synced file waits as an edit; of a file of its own,
+        // it is its own.
+        #expect(sorter.group(of: Self.row("Finance/Will (Ann’s conflicted copy 2026-10-30).pdf", .missingOnLeft,
+                                          dropbox: (3, 1_000))) == .changedInDropbox)
+        #expect(sorter.group(of: Self.row("Finance/Mine (Ann’s conflicted copy 2026-10-30).pdf", .missingOnLeft,
+                                          dropbox: (3, 1_000))) == .onlyInDropbox)
+    }
+
+    /// Deleted in iCloud and edited in Dropbox since: the *Edited* setting decides, as the planner
+    /// does. Removed only once it has been gone 30 minutes, which the bar's tooltip says.
+    @Test func aFileDeletedInICloudButEditedInDropboxWaitsWhileTheSettingsAsk() throws {
+        let edited = Self.row("Finance/Will.pdf", .missingOnLeft, dropbox: (4, 5_000))
+        #expect(try #require(Self.sorter()).group(of: edited) == .changedInDropbox)
+        let useICloud = try #require(Self.sorter(settings: OneWaySyncSettings(whenEdited: .useICloud)))
+        #expect(useICloud.group(of: edited) == .toSync)
+        #expect(OneWaySyncDifferenceGroup.toSync.help.contains("30 minutes"))
     }
 
     /// Edited in Dropbox since the record, whatever iCloud did, waits for the user while the
@@ -97,12 +125,57 @@ import Testing
         #expect(sorter.group(of: editedInDropbox) == .changedInDropbox)
         let editedOnBoth = Self.row("Finance/Will.pdf", .differentDates, iCloud: (9, 6_000), dropbox: (4, 5_000))
         #expect(sorter.group(of: editedOnBoth) == .changedInDropbox)
-        let editedInICloud = Self.row("Finance/Will.pdf", .differentDates, iCloud: (9, 6_000), dropbox: (3, 1_001))
-        #expect(sorter.group(of: editedInICloud) == .toSync, "Dropbox's copy is the one recorded, a second off")
+        let editedInICloud = Self.row("Finance/Will.pdf", .differentDates, iCloud: (9, 6_000), dropbox: (3, 1_000))
+        #expect(sorter.group(of: editedInICloud) == .toSync, "Dropbox's copy is the one recorded")
+        let aSecondOff = Self.row("Finance/Will.pdf", .differentDates, iCloud: (9, 6_000), dropbox: (3, 1_001))
+        #expect(sorter.group(of: aSecondOff) == .changedInDropbox, "the planner reads any other second as an edit")
         let useICloud = try #require(Self.sorter(settings: OneWaySyncSettings(whenEdited: .useICloud)))
         #expect(useICloud.group(of: editedInDropbox) == .toSync)
-        // A file both sides have that the record doesn't: the sync settles it as it copies.
-        #expect(sorter.group(of: Self.row("Finance/Both.pdf", .differentDates, iCloud: (1, 1), dropbox: (2, 2))) == .toSync)
+    }
+
+    /// Matched at setup, Dropbox's copy keeping its own date, and changed on neither side since:
+    /// Compare lists the two dates, and the sync leaves the pair. Sync Now would never clear it.
+    @Test func aSyncedFileChangedOnNeitherSideIsAlreadySynced() throws {
+        let sorter = try #require(Self.sorter())
+        #expect(sorter.group(of: Self.row("Finance/Matched.pdf", .differentDates, iCloud: (3, 1_000), dropbox: (3, 5_000)))
+                == .alreadySynced)
+        #expect(sorter.group(of: Self.row("Finance/Matched.pdf", .differentDates, iCloud: (4, 1_500), dropbox: (3, 5_000)))
+                == .toSync, "edited in iCloud")
+        #expect(sorter.group(of: Self.row("Finance/Matched.pdf", .differentDates, iCloud: (3, 1_000), dropbox: (4, 5_500)))
+                == .changedInDropbox, "edited in Dropbox")
+    }
+
+    /// A file both sides have that the record doesn't. The same size, the sync reads both and
+    /// matches them if they're one file. Otherwise Dropbox's is never overwritten and waits, but
+    /// before the folder's first run finishes the newer goes, as the planner decides it.
+    @Test func aFileOnBothSidesTheRecordLacksWaitsUnlessTheSyncCanSettleIt() throws {
+        let sorter = try #require(Self.sorter())
+        #expect(sorter.group(of: Self.row("Finance/Both.pdf", .differentDates, iCloud: (2, 1), dropbox: (2, 2))) == .toSync)
+        #expect(sorter.group(of: Self.row("Finance/Both.pdf", .differentDates, iCloud: (1, 9), dropbox: (2, 2)))
+                == .changedInDropbox)
+        let first = try #require(Self.sorter(firstRun: true))
+        #expect(first.group(of: Self.row("Finance/Both.pdf", .differentDates, iCloud: (1, 9), dropbox: (2, 2))) == .toSync,
+                "iCloud's is newer on a first run")
+        #expect(first.group(of: Self.row("Finance/Both.pdf", .differentDates, iCloud: (1, 2), dropbox: (2, 9)))
+                == .changedInDropbox, "Dropbox's is newer on a first run")
+    }
+
+    /// The sync records a package as one file, and Compare lists what is inside it: a row there goes
+    /// by the package. A side changed it when its file is newer than its recorded date, or when it
+    /// lacks a file the other side kept as it was.
+    @Test func aFileInsideASyncedPackageGoesByThePackage() throws {
+        let sorter = try #require(Self.sorter())
+        func inside(_ type: FileDifference.DifferenceType, iCloud: (Int, Int64)? = nil, dropbox: (Int, Int64)? = nil) -> OneWaySyncDifferenceGroup {
+            sorter.group(of: Self.row("Finance/Deck.key/Index.zip", type, iCloud: iCloud, dropbox: dropbox))
+        }
+        #expect(inside(.differentDates, iCloud: (5, 3_500), dropbox: (5, 2_000)) == .toSync, "edited in iCloud")
+        #expect(inside(.differentDates, iCloud: (5, 2_000), dropbox: (6, 3_600)) == .changedInDropbox, "edited in Dropbox")
+        #expect(inside(.differentDates, iCloud: (5, 2_000), dropbox: (6, 2_500)) == .alreadySynced, "neither")
+        #expect(inside(.missingOnLeft, dropbox: (1, 3_700)) == .changedInDropbox, "added in Dropbox's copy")
+        #expect(inside(.missingOnRight, iCloud: (1, 3_800)) == .toSync, "added in iCloud's")
+        #expect(inside(.missingOnLeft, dropbox: (1, 2_000)) == .toSync, "removed from iCloud's")
+        #expect(sorter.group(of: Self.row("Finance/Deck.key", .missingOnRight, folder: true)) == .toSync,
+                "the whole package deleted in Dropbox is put back")
     }
 
     @Test func aSyncedFileDeletedInDropboxIsPutBackUnlessTheSettingsAsk() throws {
@@ -112,6 +185,10 @@ import Testing
         #expect(ask.group(of: deleted) == .changedInDropbox)
         #expect(ask.group(of: Self.row("Finance/New.pdf", .missingOnRight, iCloud: (4, 5))) == .toSync,
                 "never synced: nothing was deleted")
+        // A folder holding synced files, deleted in Dropbox: each of them is.
+        let folder = Self.row("Finance/2026", .missingOnRight, folder: true)
+        #expect(try #require(Self.sorter()).group(of: folder) == .toSync)
+        #expect(ask.group(of: folder) == .changedInDropbox)
     }
 
     /// Either pane may be iCloud's, and either may show a folder inside its parent.
@@ -129,10 +206,29 @@ import Testing
                                           leftRoot: Self.iCloud + "/Finance", rightRoot: Self.dropbox + "/Finance")) == .changedInDropbox)
     }
 
+    /// Compare pairs names that differ only in letter case and lists the row in the left pane's
+    /// spelling; iCloud's names keep their case, so each side's name is read off its own path.
+    @Test func eachSidesNameIsReadInItsOwnSpelling() throws {
+        let swapped = try #require(Self.sorter(left: Self.dropbox, right: Self.iCloud))
+        let row = FileDifference(relativePath: "finance/will.pdf", leftItemPath: Self.dropbox + "/finance/will.pdf",
+                                 rightItemPath: Self.iCloud + "/Finance/Will.pdf", type: .differentDates,
+                                 action: .copyToRight, description: "",
+                                 leftFileSize: 4, leftModified: Date(timeIntervalSince1970: 5_000),
+                                 rightFileSize: 3, rightModified: Date(timeIntervalSince1970: 1_000))
+        #expect(swapped.group(of: row) == .changedInDropbox)
+    }
+
     @Test func onlyTheSyncsTwoSidesAreSorted() {
         #expect(Self.sorter(left: Self.iCloud, right: "/Scratch/OneDrive") == nil)
         #expect(Self.sorter(left: Self.iCloud, right: Self.iCloud + "/Finance") == nil, "iCloud twice")
         #expect(Self.sorter(left: Self.iCloud + "x", right: Self.dropbox) == nil, "a name that merely starts like the parent")
+        // Only the same place on both sides: a row's path must name one item on both.
+        #expect(Self.sorter(left: Self.iCloud + "/Finance", right: Self.dropbox + "/Finance/2026") == nil,
+                "a synced folder against a folder inside its copy")
+        #expect(Self.sorter(left: Self.iCloud + "/Finance", right: Self.dropbox) == nil, "a synced folder against the parent")
+        #expect(Self.sorter(left: Self.iCloud + "/Other", right: Self.dropbox + "/Other") == nil, "a folder the sync leaves")
+        #expect(Self.sorter(left: Self.iCloud + "/Finance/2026", right: Self.dropbox + "/finance/2026") != nil,
+                "Dropbox's names ignore case")
     }
 
     @Test func theRootsAreReadOffTheRows() throws {
@@ -167,6 +263,86 @@ import Testing
         #expect(controller.differenceGroups([Self.row("A.pdf", .missingOnRight)]) == nil, "rows of other folders")
     }
 
+    /// A sync writes the record; Compare scans again only once it has. Meanwhile the rows read
+    /// before it keep the groups they had: against the new record, an edit the sync just copied
+    /// would read as one made in Dropbox. The next scan's rows are sorted afresh.
+    @Test func rowsReadBeforeTheLastSyncKeepTheirGroups() throws {
+        let scratch = try OneWaySyncControllerTests.Scratch()
+        let synced: Int64 = 1_789_990_000
+        let (controller, _) = scratch.controller(state: OneWaySyncSavedState(lastSyncAt: synced))
+        func rows() -> [FileDifference] {
+            [Self.row("Legal/Will.pdf", .missingOnLeft, dropbox: (3, 0),
+                      leftRoot: scratch.iCloud.path, rightRoot: scratch.dropbox.path)]
+        }
+        let read = rows()
+        let readAt = Date(timeIntervalSince1970: TimeInterval(synced + 10))
+        #expect(controller.differenceGroups(read, scannedAt: readAt)?.byID[read[0].id] == .toSync)
+
+        var record = scratch.record
+        record.files = []
+        controller.adopt(record, state: OneWaySyncSavedState(lastSyncAt: synced + 100))
+        #expect(controller.differenceGroups(read, scannedAt: readAt)?.byID[read[0].id] == .toSync,
+                "a row read before the sync was sorted against what it wrote")
+        let again = rows()
+        let later = Date(timeIntervalSince1970: TimeInterval(synced + 200))
+        #expect(controller.differenceGroups(again, scannedAt: later)?.byID[again[0].id] == .onlyInDropbox,
+                "the next scan's rows kept the old groups")
+        #expect(controller.differenceGroups(read, scannedAt: later)?.byID[read[0].id] == .onlyInDropbox,
+                "a newer scan left the carried groups in place")
+    }
+
+    /// The sorter is built once for a record, the files stopped, the settings and the folders
+    /// compared, and again when any of them changes; its answers are remembered by row.
+    @Test func theSorterIsBuiltAgainOnlyWhenWhatItReadsChanges() throws {
+        let scratch = try OneWaySyncControllerTests.Scratch()
+        let (controller, _) = scratch.controller(state: OneWaySyncSavedState(lastSyncAt: 1_789_990_000))
+        let rows = [Self.row("Legal/Will.pdf", .differentDates, iCloud: (3, 0), dropbox: (4, 9),
+                             leftRoot: scratch.iCloud.path, rightRoot: scratch.dropbox.path)]
+        #expect(controller.differenceGroups(rows)?.byID[rows[0].id] == .changedInDropbox)
+        #expect(controller.differenceGroups(rows) != nil)
+        #expect(controller.compareSorterBuilds == 1, "a render built the sorter again")
+
+        var settings = OneWaySyncSettings()
+        settings.whenEdited = .useICloud
+        controller.adopt(scratch.record, state: OneWaySyncSavedState(settings: settings, lastSyncAt: 1_789_990_000))
+        #expect(controller.differenceGroups(rows)?.byID[rows[0].id] == .toSync, "new settings kept the old answers")
+        #expect(controller.compareSorterBuilds == 2)
+
+        try controller.save(OneWaySyncExclusions(files: [OneWaySyncExclusion(iCloudPath: "Legal/Will.pdf",
+                                                                             dropboxPath: "Legal/Will.pdf", stoppedAt: 1)]))
+        #expect(controller.differenceGroups(rows)?.byID[rows[0].id] == .notSynced, "a file stopped kept its old answer")
+        #expect(controller.compareSorterBuilds == 3)
+    }
+
+    /// Two folders are the sync's pair only at the same place on both sides, either way round.
+    @Test func thePairIsTheSamePlaceOnBothSides() throws {
+        let scratch = try OneWaySyncControllerTests.Scratch()
+        let (controller, _) = scratch.controller()
+        let iCloud = scratch.iCloud.path, dropbox = scratch.dropbox.path
+        #expect(controller.showsCounterparts(iCloud, dropbox))
+        #expect(controller.showsCounterparts(dropbox + "/Legal", iCloud + "/Legal"))
+        #expect(controller.showsCounterparts(iCloud + "/Legal/Wills", dropbox + "/legal/wills"))
+        #expect(!controller.showsCounterparts(iCloud + "/Legal", dropbox), "a synced folder against the parent")
+        #expect(!controller.showsCounterparts(iCloud + "/Legal", dropbox + "/Legal/Wills"))
+        #expect(!controller.showsCounterparts(iCloud, iCloud), "iCloud twice")
+    }
+
+    /// The selection bar's "synced from iCloud" is for the sync's copies: not the Dropbox folder
+    /// that holds them, nor a folder above it, nor a Dropbox-only file, though the sync refuses to
+    /// move the first two as well.
+    @Test func aSyncedCopyIsACopyNotWhatHoldsOne() throws {
+        let scratch = try OneWaySyncControllerTests.Scratch()
+        let (controller, _) = scratch.controller()
+        let dropbox = scratch.dropbox
+        #expect(controller.isSyncedCopy(dropbox.appendingPathComponent("Legal/Will.pdf").path))
+        #expect(controller.isSyncedCopy(dropbox.appendingPathComponent("legal").path))
+        #expect(!controller.isSyncedCopy(dropbox.path), "the Dropbox parent")
+        #expect(controller.refusal(forChanging: [dropbox.path]) != nil, "the guard on the guard")
+        #expect(!controller.isSyncedCopy(dropbox.deletingLastPathComponent().path), "a folder above it")
+        #expect(!controller.isSyncedCopy(dropbox.appendingPathComponent("Legal/Mine.pdf").path), "Dropbox's own")
+        #expect(!controller.isSyncedCopy(scratch.iCloud.appendingPathComponent("Legal/Will.pdf").path), "iCloud's side")
+    }
+
     // MARK: What the bar says
 
     static let now = Date(timeIntervalSince1970: 1_790_000_000)
@@ -195,12 +371,16 @@ import Testing
     }
 
     /// Compare scans again after the sync writes, so a scan older than the last sync is a
-    /// moment's gap: its rows to sync aren't claimed, and the sync's own words stand.
+    /// moment's gap: its rows to sync aren't claimed, nor counted beside the sync's own words,
+    /// where "3 to sync" would contradict "Dropbox is up to date".
     @Test func aScanOlderThanTheLastSyncClaimsNothingToSync() {
         let older = Self.synced.addingTimeInterval(-60)
-        let verdict = Self.verdict(.upToDate(asOf: Self.synced, skipped: 0), counts: [.toSync: 3], comparedAt: older)
+        let counts: [OneWaySyncDifferenceGroup: Int] = [.toSync: 3, .onlyInDropbox: 2]
+        let verdict = Self.verdict(.upToDate(asOf: Self.synced, skipped: 0), counts: counts, comparedAt: older)
         #expect(verdict.head == "Dropbox is up to date")
-        #expect(verdict.chips([.toSync: 3]) == [.toSync])
+        #expect(verdict.chips(counts) == [.onlyInDropbox])
+        let changes = Self.verdict(.changes(2, since: Self.synced), counts: counts, comparedAt: older)
+        #expect(changes.action == .syncNow && changes.chips(counts) == [.onlyInDropbox])
     }
 
     @Test func nothingToSyncSaysDropboxIsUpToDateOrBothMatch() {
@@ -252,6 +432,9 @@ import Testing
                                                 counts: [.onlyInDropbox: 1, .toSync: 2, .notSynced: 1])
         let sections = DifferenceGrouping.syncSections(rows, groups: groups)
         #expect(sections.map(\.syncGroup) == [.toSync, .onlyInDropbox, .notSynced])
+        #expect(DifferencesView.sectionsFolded(showing: .onlyInDropbox)
+                == Set([OneWaySyncDifferenceGroup.toSync, .changedInDropbox, .alreadySynced, .notSynced].map(\.sectionKey)),
+                "a count's click folds every other group")
         #expect(sections.map(\.title) == ["To sync", "Only in Dropbox", "Not synced"])
         #expect(sections[0].rows.map(\.id) == [rows[1].id, rows[3].id])
         #expect(DifferenceGrouping.sections(rows).allSatisfy { $0.syncGroup == nil }, "a folder's section")

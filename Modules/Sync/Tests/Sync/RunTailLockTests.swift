@@ -61,7 +61,16 @@ import EventsTestSupport
 
         override func trashItem(at url: URL, resultingItemURL: AutoreleasingUnsafeMutablePointer<NSURL?>?) throws {
             if let stop = beforeTrash.withLock({ $0 }) {
-                DispatchQueue.main.sync { MainActor.assumeIsolated { stop() } }
+                // Bounded, as the sample below is: an unbounded `DispatchQueue.main.sync` would hang
+                // the run if the main queue never came free. Running out leaves the Stop unpressed,
+                // which each test's premise on the stopped title reports.
+                let stopped = DispatchSemaphore(value: 0)
+                DispatchQueue.main.async { MainActor.assumeIsolated { stop() }; stopped.signal() }
+                let deadline = TurnDeadline(seconds: 10, turns: signalTurnFloor)
+                if !stopped.wait(until: deadline) {
+                    GateExpiryEvidence.capture("TailSampler.beforeTrash", test: test, spent: deadline.spent)
+                    rendezvousExpired.withLock { $0 = true }
+                }
             }
             try trash.trashItem(at: url, resultingItemURL: trashReportsNoLocation ? nil : resultingItemURL)
             trashedAt.withLock { $0 = $0 ?? Date() }
@@ -197,7 +206,7 @@ import EventsTestSupport
     /// permanently". The fold's undo is still withheld (no restore can be registered for that
     /// copy), and the line says why.
     @MainActor
-    @Test func aCopyTrashedWithoutALocationIsNotLoggedAsDeleted() async throws {
+    @Test(.parksAThread) func aCopyTrashedWithoutALocationIsNotLoggedAsDeleted() async throws {
         let log = LogCapture()
         let base = try makeCanonicalTempRoot(prefix: "MergeNoLocation")
         defer { try? FileManager.default.removeItem(at: base) }
@@ -302,7 +311,7 @@ import EventsTestSupport
     /// the trash leaves it; the merge ends as a stop the reader asked for, says so, and keeps the
     /// ⌘Z its folds have.
     @MainActor
-    @Test func aStopThatLeavesACopyUntrashedEndsTheMergeAsAStop() async throws {
+    @Test(.parksAThread) func aStopThatLeavesACopyUntrashedEndsTheMergeAsAStop() async throws {
         let base = try makeCanonicalTempRoot(prefix: "MergeTrashStop")
         defer { try? FileManager.default.removeItem(at: base) }
         let fixture = try makeGroup(base, name: "Stop-\(UUID().uuidString)", count: 2)
@@ -330,7 +339,7 @@ import EventsTestSupport
     /// it changes nothing (the copy goes, the merge completes), and the merge must end as a
     /// completed one, not filed in Activity as a run the reader stopped.
     @MainActor
-    @Test func aStopDuringTheLastCopysTrashLeavesTheMergeCompleted() async throws {
+    @Test(.parksAThread) func aStopDuringTheLastCopysTrashLeavesTheMergeCompleted() async throws {
         let base = try makeCanonicalTempRoot(prefix: "MergeLateStop")
         defer { try? FileManager.default.removeItem(at: base) }
         let fixture = try makeGroup(base, name: "Late-\(UUID().uuidString)", count: 1)

@@ -4526,10 +4526,12 @@ struct ContentView: View {
     }
 
     /// Whether Compare compares one-way sync's two sides, one pane each (VW5), where its bar
-    /// speaks for the sync (VW14b). In Compare alone (VW1): the panes themselves say nothing of
-    /// the sync (VW13).
-    static func comparesOneWaySyncPair(in workspace: Workspace, paneRoles: [OneWaySyncPaneRole?]) -> Bool {
-        workspace == .compare && OneWaySyncPaneRole.panesShowBothSides(paneRoles)
+    /// speaks for the sync (VW14b): the same place on both, so a row's path is one item on both
+    /// sides (`counterparts`). In Compare alone (VW1): the panes themselves say nothing of the
+    /// sync (VW13).
+    static func comparesOneWaySyncPair(in workspace: Workspace, paneRoles: [OneWaySyncPaneRole?],
+                                       counterparts: Bool) -> Bool {
+        workspace == .compare && OneWaySyncPaneRole.panesShowBothSides(paneRoles) && counterparts
     }
 
     /// Which side of one-way sync each pane's folder is on, left then right.
@@ -4541,13 +4543,19 @@ struct ContentView: View {
     /// folder's role.
     var comparesOneWaySyncPair: Bool {
         guard selectedWorkspace == .compare else { return false }
-        return Self.comparesOneWaySyncPair(in: selectedWorkspace, paneRoles: oneWaySyncPaneRoles)
+        let roles = oneWaySyncPaneRoles
+        // Asked only of the sync's two sides: it reads both folders' real paths.
+        return Self.comparesOneWaySyncPair(
+            in: selectedWorkspace, paneRoles: roles,
+            counterparts: OneWaySyncPaneRole.panesShowBothSides(roles)
+                && oneWaySync.showsCounterparts(shownFolder(isLeft: true), shownFolder(isLeft: false)))
     }
 
     /// The same, and the rows on screen compare those two sides too: the sync's pill gives way to
     /// its verdict only then. Rows from folders the panes have left fall back to the status pill.
     var comparesOneWaySyncPairRows: Bool {
-        comparesOneWaySyncPair && oneWaySync.differenceGroups(syncManager.differences) != nil
+        comparesOneWaySyncPair && oneWaySync.differenceGroups(
+            syncManager.differences, scannedAt: syncManager.lastScanReadAt ?? syncManager.lastScanDate) != nil
     }
 
     @ViewBuilder
@@ -4843,24 +4851,22 @@ struct ContentView: View {
         // `duplicateReviewBanner` is mounted directly above.
     }
 
-    /// Compare's all-clear (VW4), at the collapsed differences bar's height. Over the sync's two
-    /// sides it is the sync's bar with nothing to count (VW14b): "iCloud and Dropbox match ·
-    /// synced 9:45 PM", or what the sync is doing. Over any other pair it names the two sides in
-    /// the same mark and type, with the scan's age (VW10b): "iCloud and OneDrive match · scanned
-    /// 2m ago", or "Both folders match" on one source. Not "in sync": only the sync's pair syncs.
+    /// Compare's all-clear (VW4), at the collapsed differences bar's height, with the scan's age
+    /// (VW10b). Over the sync's two sides it is the sync's bar with nothing to count (VW14b):
+    /// "iCloud and Dropbox match · synced 9:45 PM", or what the sync is doing. Over any other pair
+    /// it names the two sides in the same mark and type: "iCloud and OneDrive match · scanned 2m
+    /// ago", or "Both folders match" on one source, beside the sync's status pill when it has
+    /// stopped or needs him, as the differences bar would show it. Not "in sync": only the sync's
+    /// pair syncs.
     var compareAllClearStrip: some View {
-        Group {
-            if comparesOneWaySyncPair {
-                OneWaySyncCompareBar(counts: [:], total: 0,
-                                     comparedAt: syncManager.lastScanReadAt ?? syncManager.lastScanDate,
-                                     onScanAgain: { forceRefreshAction() })
-            } else {
-                CompareAllClearBar(syncManager: syncManager,
-                                   leftName: providerDisplayName(leftProviderId),
-                                   rightName: providerDisplayName(rightProviderId),
-                                   onScanAgain: { forceRefreshAction() })
-            }
-        }
+        let syncPair = comparesOneWaySyncPair
+        return CompareAllClearBar(syncManager: syncManager,
+                                  leftName: providerDisplayName(leftProviderId),
+                                  rightName: providerDisplayName(rightProviderId),
+                                  syncPair: syncPair,
+                                  accessory: !syncPair && oneWaySyncStatusPillIsShown
+                                      ? AnyView(OneWaySyncStatusPill(onSetUp: { openOneWaySyncSetup() })) : nil,
+                                  onScanAgain: { forceRefreshAction() })
         // The differences bar's padding around the bars' own fixed height, so the strip is the
         // collapsed bar's height and the panes stand where they would over a collapsed list. A
         // `minHeight` here would be a second one beside the window's, which `HelpCardSizeTests`
@@ -4868,6 +4874,14 @@ struct ContentView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Whether the sync's status pill belongs beside Compare's count: the panes show its two sides,
+    /// or it has stopped or needs him whatever they show (VW6).
+    var oneWaySyncStatusPillIsShown: Bool {
+        OneWaySyncStatusPill.isShown(controller: oneWaySync, paneTypes: [true, false].map { isLeft in
+            settings.availableProviders.first { $0.id == (isLeft ? leftProviderId : rightProviderId) }?.type
+        }, paneRoles: oneWaySyncPaneRoles)
     }
 
     /// A pane's source as its chip names it, or nil for one that no longer resolves.
@@ -5007,9 +5021,7 @@ struct ContentView: View {
                             // sync's sides (VW6), or whatever they compare when it needs him. Over
                             // its two sides it says the bar's verdict (VW14b).
                             accessory: pairRows ? AnyView(OneWaySyncComparePill(syncManager: syncManager))
-                                : OneWaySyncStatusPill.isShown(controller: oneWaySync, paneTypes: [true, false].map { isLeft in
-                                settings.availableProviders.first { $0.id == (isLeft ? leftProviderId : rightProviderId) }?.type
-                            }, paneRoles: oneWaySyncPaneRoles) ? AnyView(OneWaySyncStatusPill(onSetUp: { openOneWaySyncSetup() })) : nil,
+                                : oneWaySyncStatusPillIsShown ? AnyView(OneWaySyncStatusPill(onSetUp: { openOneWaySyncSetup() })) : nil,
                             accessoryWidth: pairRows
                                 ? OneWaySyncComparePill.width(controller: oneWaySync, syncManager: syncManager, scale: appFontScale)
                                 : OneWaySyncStatusPill.width(controller: oneWaySync, scale: appFontScale),

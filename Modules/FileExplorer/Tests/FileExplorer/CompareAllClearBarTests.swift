@@ -71,6 +71,18 @@ import Design
                          help: "Scanning for changes…", isStale: false))
     }
 
+    /// A bar says the age away from the count, so it says what the age is of: "scanned 2m ago".
+    /// A scan under way is "scanning…" alone.
+    @Test func aBarSaysTheAgeAsTheScans() {
+        func barAge(_ manager: FileSyncManager) -> String? {
+            DifferencesView(syncManager: manager, reviewStore: ReviewSessionStore()).countPillDressing(at: Self.now).barAge
+        }
+        let fresh = Self.now.addingTimeInterval(-125)
+        #expect(barAge(manager(completed: fresh)) == "scanned 2m ago")
+        #expect(barAge(manager(completed: fresh, scanShown: true)) == "scanning…")
+        #expect(barAge(manager(completed: nil)) == nil)
+    }
+
     // MARK: The head
 
     /// Two sources are named; one source twice, or one without a name, is "Both folders match".
@@ -119,6 +131,9 @@ import Design
     @Test(.machinePinned(.pixelSampling)) func theAgeDrawsBesideTheHeadAndTurnsStale() {
         let fresh = render(manager(completed: Date().addingTimeInterval(-125)))
         let stale = render(manager(completed: Date().addingTimeInterval(-7_300)))
+        // The same words, "scanned 2m ago": only staleness can tell these two apart.
+        let changed = render(manager(completed: Date().addingTimeInterval(-125), changedOnDisk: true))
+        #expect(!regionMatches(fresh, changed, from: 0.30, to: 0.60), "a scan overtaken on disk draws as a fresh one")
         let both = render(manager(completed: Date().addingTimeInterval(-125)), right: "iCloud")
         #expect(!regionMatches(fresh, both, from: 0.03, to: 0.30),
                 "the head drew the same for two names as for one source; the slice is blind")

@@ -749,6 +749,8 @@ public struct OneWaySyncCompareBar: View {
     let age: String?
     let ageIsStale: Bool
     let ageHelp: String?
+    /// What VoiceOver says for the age: "scanned 2 minutes ago, may be out of date".
+    let ageSpoken: String?
     let onShow: (OneWaySyncDifferenceGroup) -> Void
     let onScanAgain: () -> Void
     @AppStorage(LiquidGlass.hueKey) private var hueRaw: String = LiquidGlassHue.blue.rawValue
@@ -756,7 +758,7 @@ public struct OneWaySyncCompareBar: View {
 
     public init(controller: OneWaySyncController = .shared, center: ActivityCenter = .shared,
                 counts: [OneWaySyncDifferenceGroup: Int], total: Int, comparedAt: Date?,
-                age: String? = nil, ageIsStale: Bool = false, ageHelp: String? = nil,
+                age: String? = nil, ageIsStale: Bool = false, ageHelp: String? = nil, ageSpoken: String? = nil,
                 onShow: @escaping (OneWaySyncDifferenceGroup) -> Void = { _ in },
                 onScanAgain: @escaping () -> Void) {
         self.controller = controller
@@ -767,6 +769,7 @@ public struct OneWaySyncCompareBar: View {
         self.age = age
         self.ageIsStale = ageIsStale
         self.ageHelp = ageHelp
+        self.ageSpoken = ageSpoken
         self.onShow = onShow
         self.onScanAgain = onScanAgain
     }
@@ -821,6 +824,7 @@ public struct OneWaySyncCompareBar: View {
                     .lineLimit(1)
                     .fixedSize()
                     .help(ageHelp ?? "")
+                    .accessibilityLabel(ageSpoken ?? age)
             }
             if let action = verdict.action {
                 actionButton(action, prominent: action == .syncNow)
@@ -923,9 +927,9 @@ public struct OneWaySyncComparePill: View {
     /// The verdict for the rows on screen, or nil when they don't compare the sync's two sides.
     @MainActor static func verdict(controller: OneWaySyncController, syncManager: FileSyncManager,
                                    now: Date = Date()) -> OneWaySyncCompareVerdict? {
-        guard let groups = controller.differenceGroups(syncManager.differences) else { return nil }
-        return controller.compareVerdict(counts: groups.counts, total: groups.total,
-                                         comparedAt: syncManager.lastScanReadAt ?? syncManager.lastScanDate, now: now)
+        let comparedAt = syncManager.lastScanReadAt ?? syncManager.lastScanDate
+        guard let groups = controller.differenceGroups(syncManager.differences, scannedAt: comparedAt) else { return nil }
+        return controller.compareVerdict(counts: groups.counts, total: groups.total, comparedAt: comparedAt, now: now)
     }
 
     /// What the header reserves for the pill: its words, the mark and the capsule.

@@ -31,9 +31,11 @@ import Testing
         var returned: Int { lock.lock(); defer { lock.unlock() }; return returnedCount }
     }
 
-    /// A listing whose provider answers only once the test signals `hold`, or after 30 s.
+    /// A listing whose provider answers only once the test signals `hold`, or after 30 s and
+    /// `parkTurnFloor` scheduler turns: on a loaded Mac 30 s alone could run out before the test
+    /// releases it, and a listing that gave up early would read as one that came back too soon.
     static func listing(_ counts: Counts, _ hold: DispatchSemaphore) -> @Sendable () -> Bool {
-        { counts.start(); let answered = hold.wait(timeout: .now() + 30) == .success; counts.end(); return answered }
+        { counts.start(); let answered = hold.wait(until: TurnDeadline(seconds: 30, turns: parkTurnFloor)); counts.end(); return answered }
     }
 
     /// Polls off the main actor: what it waits for is a pool turn and a dispatch thread, never a

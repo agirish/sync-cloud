@@ -290,7 +290,7 @@ public struct OneWaySyncFileRecord: Codable, Equatable, Sendable {
     func id(on side: OneWaySyncSide) -> UInt64? { side == .iCloud ? iCloudID : dropboxID }
 
     /// The date the copy on `side` had when the two last agreed.
-    func modified(on side: OneWaySyncSide) -> Int64 { side == .iCloud ? modified : dropboxModified ?? modified }
+    public func modified(on side: OneWaySyncSide) -> Int64 { side == .iCloud ? modified : dropboxModified ?? modified }
 
     /// Whether `item`, on `side`, differs from the file as recorded: by size or date, or by a hash
     /// both have. The planner and the record keeper ask the same question.

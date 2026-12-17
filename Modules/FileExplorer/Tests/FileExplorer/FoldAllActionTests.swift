@@ -66,10 +66,14 @@ import Testing
         #expect(FoldAllAction.collapse.systemImage != FoldAllAction.expand.systemImage)
     }
 
-    /// The label names the click, not the current state, and says "folders" so it can never be
-    /// read as the pane toggle's "Hide the differences list".
+    /// The label names the click, not the current state, and names what it folds so it can never
+    /// be read as the pane toggle's "Hide the differences list": folders, or the sync's groups when
+    /// the list is grouped by what the sync does.
     @Test func theTitleNamesTheActionAndItsSubject() {
         #expect(FoldAllAction.collapse.title == "Collapse all folders")
         #expect(FoldAllAction.expand.title == "Expand all folders")
+        #expect(FoldAllAction.collapse.title(groups: false) == FoldAllAction.collapse.title)
+        #expect(FoldAllAction.collapse.title(groups: true) == "Collapse all groups")
+        #expect(FoldAllAction.expand.title(groups: true) == "Expand all groups")
     }
 }

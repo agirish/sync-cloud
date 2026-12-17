@@ -3,16 +3,21 @@ import SwiftUI
 import Design
 import Sync
 
-/// Compare's all-clear for any pair but the sync's two sides (VW10b), at the collapsed differences
-/// bar's height. It names the two sides as the sync's all-clear does ("iCloud and Dropbox match"),
-/// with that bar's mark and type, so the two read as one feature. It also says how old the scan is,
-/// in the count pill's words: terracotta once stale, so an all-clear from hours ago doesn't read
-/// as one from just now. The tooltip keeps the narrower claim: the two panes' folders match, not
-/// the whole of either source.
+/// Compare's all-clear (VW10b), at the collapsed differences bar's height. Over the sync's two
+/// sides it is the sync's bar with nothing to count ("iCloud and Dropbox match · synced 9:45 PM").
+/// Over any other pair it names the two sides the same way, with that bar's mark and type, so the
+/// two read as one feature. Either way it says how old the scan is, in the count pill's words:
+/// terracotta once stale, so an all-clear from hours ago doesn't read as one from just now. The
+/// tooltip keeps the narrower claim: the two panes' folders match, not the whole of either source.
 public struct CompareAllClearBar: View {
     @ObservedObject var syncManager: FileSyncManager
     let leftName: String?
     let rightName: String?
+    /// The panes show the sync's two sides: the sync's bar speaks.
+    let syncPair: Bool
+    /// What the differences bar would show beside its count, such as the sync's status pill when
+    /// the sync has stopped or needs the user; nil for nothing.
+    let accessory: AnyView?
     let onScanAgain: () -> Void
 
     @AppStorage(LiquidGlass.hueKey) private var hueRaw: String = LiquidGlassHue.blue.rawValue
@@ -21,11 +26,13 @@ public struct CompareAllClearBar: View {
 
     /// `leftName` and `rightName` are the panes' sources as their chips name them, or nil for a
     /// source that has none.
-    public init(syncManager: FileSyncManager, leftName: String?, rightName: String?,
-                onScanAgain: @escaping () -> Void) {
+    public init(syncManager: FileSyncManager, leftName: String?, rightName: String?, syncPair: Bool = false,
+                accessory: AnyView? = nil, onScanAgain: @escaping () -> Void) {
         self.syncManager = syncManager
         self.leftName = leftName
         self.rightName = rightName
+        self.syncPair = syncPair
+        self.accessory = accessory
         self.onScanAgain = onScanAgain
     }
 
@@ -53,12 +60,24 @@ public struct CompareAllClearBar: View {
         }
     }
 
+    @ViewBuilder
     private func row(at now: Date) -> some View {
         let dressing = DifferencesView.countPillDressing(
             syncManager: syncManager, glassHue: LiquidGlassHue(rawValue: hueRaw) ?? .blue,
             colorScheme: colorScheme, at: now)
+        let age = dressing.barAge
+        if syncPair {
+            OneWaySyncCompareBar(counts: [:], total: 0,
+                                 comparedAt: syncManager.lastScanReadAt ?? syncManager.lastScanDate,
+                                 age: age, ageIsStale: dressing.isStale, ageHelp: dressing.help,
+                                 ageSpoken: dressing.spokenDetail, onScanAgain: onScanAgain)
+        } else {
+            pairRow(dressing, age: age)
+        }
+    }
+
+    private func pairRow(_ dressing: DifferencesView.CountPillDressing, age: String?) -> some View {
         let head = Self.head(left: leftName, right: rightName)
-        let age = dressing.detail.map { $0 == "scanning…" ? $0 : "scanned " + $0 }
         return HStack(spacing: 10) {
             HStack(spacing: 6) {
                 OneWaySyncCompareMark(mark: .ok)
@@ -75,6 +94,7 @@ public struct CompareAllClearBar: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(head + (dressing.spokenDetail.map { ", " + $0 } ?? ""))
+            if let accessory { accessory.fixedSize() }
             Spacer(minLength: 8)
             Button { onScanAgain() } label: {
                 Label("Scan Again", systemImage: "arrow.clockwise")

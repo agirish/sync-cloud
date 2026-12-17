@@ -106,8 +106,7 @@ extension ContentView {
         // and Delete stood, and offers the way to it.
         let synced = syncedFromICloud(selectionNodes)
         PaneActionBar(
-            summaryText: synced == nil ? SelectionSummary.text(for: selectionNodes)
-                : "\(selectionNodes.count.formatted()) selected · synced from iCloud",
+            summaryText: Self.selectionSummary(selectionNodes, synced: synced != nil),
             showsCompare: compareOffer != nil,
             compareTitle: compareOffer?.buttonTitle ?? "Compare",
             copyTitle: copyTarget.map { "Copy to \($0)" } ?? "Copy",
@@ -157,17 +156,34 @@ extension ContentView {
         )
     }
 
-    /// The selection bar's synced mode (VW16): set when one-way sync refuses to move or delete the
-    /// selection, which it does for its copies of iCloud files. The refusal reads each path's real
-    /// location, so a selection of hundreds stops asking; Move and Delete then show, and a click
-    /// is refused with the reason, as before.
+    /// The selection bar's synced mode (VW16): set when every item selected is one of one-way
+    /// sync's copies of iCloud, which it refuses to move or delete. Not for the Dropbox folder
+    /// that holds the copies, or a folder above it, nor a selection with a Dropbox-only item: the
+    /// sync refuses those too, but "synced from iCloud" would be untrue, so Move and Delete stay
+    /// and a click is refused with the reason. Each path's real location is read once and
+    /// remembered; a selection of hundreds stops asking.
     func syncedFromICloud(_ nodes: [FileNode]) -> PaneActionBar.SyncedFromICloud? {
         guard oneWaySync.isSetUp, !nodes.isEmpty, nodes.count <= Self.syncedSelectionCheckLimit,
-              oneWaySync.refusal(forChanging: nodes.map(\.id)) != nil else { return nil }
+              nodes.allSatisfy({ oneWaySync.isSyncedCopy($0.id) }) else { return nil }
         let iCloud = nodes.count == 1 ? oneWaySync.iCloudFile(forDropbox: nodes[0].id) : nil
         return PaneActionBar.SyncedFromICloud(onShowInICloud: iCloud.map { path in
-            { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+            { NSWorkspace.shared.activateFileViewerSelecting([Self.nearestExisting(path)]) }
         })
+    }
+
+    /// The item at `path`, or the nearest folder above it that is still there: Show in iCloud on
+    /// a file gone from iCloud since the last sync opens where it was.
+    nonisolated static func nearestExisting(_ path: String) -> URL {
+        var url = URL(fileURLWithPath: path)
+        while url.path != "/", !FileManager.default.fileExists(atPath: url.path) {
+            url.deleteLastPathComponent()
+        }
+        return url
+    }
+
+    /// The selection bar's summary: its size, or in the synced mode what it is (VW16).
+    static func selectionSummary(_ nodes: [FileNode], synced: Bool) -> String {
+        synced ? "\(nodes.count.formatted()) selected · synced from iCloud" : SelectionSummary.text(for: nodes)
     }
 
     /// The most items `syncedFromICloud` checks.

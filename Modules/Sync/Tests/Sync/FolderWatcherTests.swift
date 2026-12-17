@@ -330,8 +330,10 @@ import Testing
         let marker = FolderWatcher(history: .inMemory(), latency: 0.05, quiet: 0.05, maxDelay: 1) { batch in
             guard batch.events.contains(where: { $0.path.hasSuffix("/marker.txt") }),
                   callbacksBeforeTheAdd.withLock({ $0 == nil }) else { return }
-            let callbacks = watcher.callbackCount
             watcher.watch([FolderWatchRoot(path: first), FolderWatchRoot(path: second)], replay: .none)
+            // Read once the add has returned: none by then means none before it either, where a
+            // count read first would miss a delivery landing between the read and the add.
+            let callbacks = watcher.callbackCount
             callbacksBeforeTheAdd.withLock { $0 = callbacks }
         }
         defer { marker.stop() }

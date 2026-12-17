@@ -1195,6 +1195,10 @@ after the write and the first stream at 0 callbacks. With `watch` mutated to res
 it keeps, replaying from what each last delivered, it fails in 1.1 s at "our write came back as
 someone else's: [(false, true)]", its premise holding.
 
+Since 2026-12-16 the handler reads that count once the add has returned rather than just before
+it: 0 then means none before the add either, where a count read first would miss a delivery landing
+between the read and the add.
+
 ### 6. Load-scaled benchmarks
 
 **Symptom.** A timing assertion fails on a busy machine and passes on an idle one.
@@ -4939,18 +4943,19 @@ not the continuation contract.
 spent. "Gave up after 10.0 s and 400+ turns" was disproved. A count far below its floor means the
 300 s ceiling ended it, so something stopped the main actor.
 
-**Still seconds-only, and not swept here:** the gates private to their suites —
-`ProgressAccountingTests`' semaphore, `MergeUndoGroupingAndGateTests`' rendezvous,
-`BulkSyncCancellationAndReservationTests`' barrier — and the park budget's own give-up. Each one is a
-one-line change to `wait(until: TurnDeadline(…))` if it goes red the same way.
+**Still seconds-only, and not swept here:** two gates private to their suites,
+`ProgressAccountingTests`' semaphore and `BulkSyncCancellationAndReservationTests`' barrier. Each is
+a one-line change to `wait(until: TurnDeadline(…))` if it goes red the same way. The list once also
+held the park budget's own give-up and `MergeUndoGroupingAndGateTests`' rendezvous; both are
+converted now, as follows.
 
-The park budget's give-up did, and is converted (2026-11-27): "A park budget's give-up counted
+The park budget's give-up went red this way, and is converted (2026-11-27): "A park budget's give-up counted
 seconds while its queue waited for the main actor". So did `RunTailLockTests`' `TailSampler`, a
 later copy of the `MergeUndoGroupingAndGateTests` rendezvous, converted 2026-12-15 (its sighting
 below). The rendezvous it copies was converted the same day without a red of its own ("The control
 that stops an absence being vacuous is itself load-dependent").
 
-Two of that list did, and are converted (2026-10-27). `FirstAttributesGate`
+Two gates from an earlier version of that list did too, and are converted (2026-10-27). `FirstAttributesGate`
 (`DeepFolderIdentityTests.anUndoInvokedBeforeTheIdentityWalkResolvesWaitsForItInsteadOfNoOping`):
 `!fm.releasedByTimeout` after 16.4 s in CI run 40621816945, the package at 43 s against 28 s; the
 undo had waited and then removed the copy, so only the release, behind a ⌘Z and a `waitUntil`,
@@ -5020,6 +5025,12 @@ being armed", in 2.4 s.
 80 runs (its one red, at 207 s, was the 12-14 run with the lid closed). It waits on the same queue,
 though, and was converted the same way the same day ("The control that stops an absence being
 vacuous is itself load-dependent").
+
+`TailSampler`'s other hop to the main queue, the Stop its trash presses for the two Stop tests, was
+an unbounded `DispatchQueue.main.sync`. Since 2026-12-16 it is the same rendezvous, 10 s and
+`signalTurnFloor` turns, recording its expiry; an expiry leaves the Stop unpressed, which each
+test's premise on the stopped title reports. `TailSampler` is in `ParkBudgetTests`'
+`threadBlockingGates` now, so every test that builds one declares `.parksAThread`.
 
 **Tell.** `rendezvousExpired` red in a `@MainActor` test that samples through the main queue, in a
 single-process full run only, with the failure about 75 s into the run. Since the fix, read the
@@ -6449,10 +6460,15 @@ step 3).
 
 **Fix, 2026-12-15.** The test is no longer `@MainActor`. It builds its `LogCapture` with
 `await LogCapture()` before anything starts, so the reads start on the pool and the test resumes
-there. Only the log checks, unbounded awaits, still wait for the main actor. With both blocks
-queued, 47 s of main thread, it passed in 47.7 s; in the probe's full run it passed in 45.2 s.
+there. Two things still wait for the main actor: that `await LogCapture()` itself, harmless with
+nothing started yet, and the log checks, unbounded awaits. With both blocks queued, 47 s of main
+thread, it passed in 47.7 s; in the probe's full run it passed in 45.2 s.
 With `launch`'s cap mutated to `maxReadsOut + 1`, it still fails at the cap check and both log
 checks, in 1.7 s. The suite's other two tests were never on the main actor.
+
+The listings' hold, which the test releases, was seconds-only: 30 s, which a loaded run could
+spend before the release, and a listing that gave up early reads as one that came back too soon.
+Since 2026-12-16 it is 30 s and `parkTurnFloor` turns (`wait(until: TurnDeadline(…))`).
 
 `waitFor` is now bounded as `waitUntil` is, by 50 polls and a `TurnDeadline` (10 s and 50
 scheduler turns) rather than 10 s alone, since a pool turn came 5.6 s late in the probe's first

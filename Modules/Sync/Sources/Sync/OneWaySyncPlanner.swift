@@ -256,6 +256,20 @@ public enum OneWaySyncPlanner {
     /// SyncCloud's temporary names in Dropbox start with this; the lister skips them.
     public static let temporaryNamePrefix = ".SyncCloud-"
 
+    /// The path a Dropbox conflicted copy was made from: "Report (Ann's conflicted copy
+    /// 2026-10-30).pdf" → "Report.pdf", in the same folder.
+    public static func conflictedCopyOriginal(_ path: String) -> String? {
+        let name = OneWaySyncPath.name(path) as NSString
+        let ext = name.pathExtension
+        let stem = name.deletingPathExtension
+        guard stem.hasSuffix(")"), let open = stem.range(of: " (", options: .backwards) else { return nil }
+        let inside = stem[open.upperBound..<stem.index(before: stem.endIndex)]
+        guard inside.range(of: "conflicted copy", options: .caseInsensitive) != nil else { return nil }
+        let base = String(stem[..<open.lowerBound])
+        let original = ext.isEmpty ? base : base + "." + ext
+        return OneWaySyncPath.join(OneWaySyncPath.parent(path), original)
+    }
+
     /// The name a swap of names parked as `.SyncCloud-swap-<n>-<name>` had before, or nil for any
     /// other name.
     public static func parkedOriginal(_ name: String) -> String? {
@@ -1038,7 +1052,7 @@ private struct PlanBuilder {
         }
         var listed: [String] = []
         for item in matches.dropbox.unclaimed where !isHeld(dropboxPath: item.path) && !refusalDropbox.contains(dKey(item.path)) {
-            if let original = Self.conflictedCopyOriginal(item.path), let file = recorded[dKey(original)] {
+            if let original = OneWaySyncPlanner.conflictedCopyOriginal(item.path), let file = recorded[dKey(original)] {
                 waits.append(OneWaySyncWait(
                     subject: .file(iCloudPath: file.iCloudPath, dropboxPath: item.path),
                     reason: .conflictedCopy(of: file.dropboxPath)))
@@ -1047,20 +1061,6 @@ private struct PlanBuilder {
             }
         }
         return listed
-    }
-
-    /// The path a Dropbox conflicted copy was made from: "Report (Ann's conflicted copy
-    /// 2026-10-30).pdf" → "Report.pdf", in the same folder.
-    static func conflictedCopyOriginal(_ path: String) -> String? {
-        let name = OneWaySyncPath.name(path) as NSString
-        let ext = name.pathExtension
-        let stem = name.deletingPathExtension
-        guard stem.hasSuffix(")"), let open = stem.range(of: " (", options: .backwards) else { return nil }
-        let inside = stem[open.upperBound..<stem.index(before: stem.endIndex)]
-        guard inside.range(of: "conflicted copy", options: .caseInsensitive) != nil else { return nil }
-        let base = String(stem[..<open.lowerBound])
-        let original = ext.isEmpty ? base : base + "." + ext
-        return OneWaySyncPath.join(OneWaySyncPath.parent(path), original)
     }
 
     /// The synced folders' iCloud names (name keys), as recorded and as found this pass.

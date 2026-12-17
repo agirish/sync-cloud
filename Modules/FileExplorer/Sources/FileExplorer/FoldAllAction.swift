@@ -45,10 +45,14 @@ public enum FoldAllAction: Equatable {
 
     /// Names the action, not the state, like the count pill's chevron. Used for the tooltip and the
     /// accessible name, since a tooltip is not announced.
-    var title: String {
+    var title: String { title(groups: false) }
+
+    /// The same, over one-way sync's groups (VW15), whose sections aren't folders.
+    func title(groups: Bool) -> String {
+        let what = groups ? "groups" : "folders"
         switch self {
-        case .collapse: return "Collapse all folders"
-        case .expand: return "Expand all folders"
+        case .collapse: return "Collapse all " + what
+        case .expand: return "Expand all " + what
         }
     }
 }

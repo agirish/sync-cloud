@@ -258,7 +258,8 @@ public struct DifferencesView: View {
         let targets = DifferenceActionTargets(filtered: filtered, selection: selection)
         // Derived once per render and passed down: the table draws it and the filter menu's
         // eager builder (`filterMenu`) reads it, so a computed property would group twice.
-        let syncGroups = oneWaySync?.controller.differenceGroups(syncManager.differences)
+        let syncGroups = oneWaySync?.controller.differenceGroups(
+            syncManager.differences, scannedAt: syncManager.lastScanReadAt ?? syncManager.lastScanDate)
         let sections = groupedSections(sorted, syncGroups: syncGroups)
 
         // Spacing 0: in Cards each card insets itself by half a gutter, so the gap is already
@@ -495,6 +496,9 @@ public struct DifferencesView: View {
         /// Old, or changed on disk since: what `detailStyle`'s terracotta says, for the sync's
         /// bar, which draws the age on its own.
         var isStale: Bool = false
+
+        /// The age as a bar says it, away from the count: "scanned 2m ago", or "scanning…".
+        var barAge: String? { detail.map { $0 == "scanning…" ? $0 : "scanned " + $0 } }
     }
 
     /// The dressing for `now`. The capsule is the accent in all four states; only the age run
@@ -632,8 +636,8 @@ public struct DifferencesView: View {
                 controller: hookup.controller, center: hookup.center,
                 counts: groups.counts, total: groups.total,
                 comparedAt: syncManager.lastScanReadAt ?? syncManager.lastScanDate,
-                age: dressing.detail.map { $0 == "scanning…" ? $0 : "scanned " + $0 },
-                ageIsStale: dressing.isStale, ageHelp: dressing.help,
+                age: dressing.barAge, ageIsStale: dressing.isStale, ageHelp: dressing.help,
+                ageSpoken: dressing.spokenDetail,
                 onShow: { showSyncGroup($0) },
                 // The bar is the all-clear only with no rows, and then the host draws it.
                 onScanAgain: {})
@@ -645,8 +649,13 @@ public struct DifferencesView: View {
     private func showSyncGroup(_ group: OneWaySyncDifferenceGroup) {
         selectedFilter = .all
         session.searchText = ""
-        collapsedSections = Set(OneWaySyncDifferenceGroup.allCases.filter { $0 != group }.map(\.sectionKey))
+        collapsedSections = Self.sectionsFolded(showing: group)
         isCollapsed?.wrappedValue = false
+    }
+
+    /// The sections a count's click folds: every sync group but its own.
+    static func sectionsFolded(showing group: OneWaySyncDifferenceGroup) -> Set<String> {
+        Set(OneWaySyncDifferenceGroup.allCases.filter { $0 != group }.map(\.sectionKey))
     }
 
     /// The host's status pill, no wider than the ladder priced it.
@@ -963,8 +972,9 @@ public struct DifferencesView: View {
             .chromeGlassGlyphButton(tint: glassHue.accentColor, outset: 2)
             .shortcutKeycap(AppChord.foldAllDifferences.display)
             // Both from `action`, so the tooltip and spoken name describe the same click.
-            .help(ShortcutHint.tooltip(action.title, AppChord.foldAllDifferences.display))
-            .accessibilityLabel(action.title)
+            .help(ShortcutHint.tooltip(action.title(groups: sections.first?.syncGroup != nil),
+                                       AppChord.foldAllDifferences.display))
+            .accessibilityLabel(action.title(groups: sections.first?.syncGroup != nil))
         }
     }
 
@@ -980,7 +990,7 @@ public struct DifferencesView: View {
                                                      suspended: shortcutsSuspended) else { return nil }
         let action = FoldAllAction.next(collapsedOnScreen: collapsedOnScreen(sections),
                                         sectionCount: sections.count)
-        return FoldAllShortcut(action: action) {
+        return FoldAllShortcut(action: action, groups: sections.first?.syncGroup != nil) {
             switch action {
             case .collapse: collapseAll(sections)
             case .expand: collapsedSections.removeAll()
@@ -1025,8 +1035,9 @@ public struct DifferencesView: View {
             Divider()
             // Grouping lives here, not in chrome of its own: it is a scope decision like the
             // filter, and the header has no width to spare.
-            // Not while the list groups by what one-way sync does: it would change nothing.
-            if sections.first?.syncGroup == nil {
+            // Not while the list groups by what one-way sync does: it would change nothing. Its
+            // groups still apply while a search hides every row, which leaves no section to ask.
+            if oneWaySync == nil || sections.first.map({ $0.syncGroup == nil }) == true {
                 Toggle("Group by Folder", isOn: $groupByFolder)
             }
             if !sections.isEmpty {
@@ -2286,6 +2297,15 @@ struct DifferenceSectionHeader: View {
     var note: String = ""
     /// Toggles this section's disclosure. ⌥-click is handled by the caller (collapse/expand all).
     var onToggleCollapse: () -> Void = {}
+
+    /// A folder's section, not one of one-way sync's groups.
+    var isFolder: Bool { symbol == "folder.fill" }
+
+    /// The triangle's tooltip: a folder's, or a sync group's (VW15).
+    static func disclosureHelp(isCollapsed: Bool, isFolder: Bool) -> String {
+        let (one, every) = isFolder ? ("this folder", "every folder") : ("this group", "every group")
+        return isCollapsed ? "Expand \(one) · ⌥-click to expand \(every)" : "Collapse \(one) · ⌥-click to collapse \(every)"
+    }
     /// Selects this section. The caller reads ⌘ at click time to decide add vs replace.
     var onSelect: () -> Void = {}
 
@@ -2302,8 +2322,7 @@ struct DifferenceSectionHeader: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(isCollapsed ? "Expand this folder · ⌥-click to expand every folder"
-                              : "Collapse this folder · ⌥-click to collapse every folder")
+            .help(Self.disclosureHelp(isCollapsed: isCollapsed, isFolder: isFolder))
             .accessibilityLabel(isCollapsed ? "Expand \(folder)" : "Collapse \(folder)")
 
             Image(systemName: symbol)
@@ -2353,17 +2372,18 @@ struct DifferenceSectionHeader: View {
         )
         .help(isFullySelected
               ? "\(folder) — click to reselect, ⌘-click to deselect"
-              : (symbol == "folder.fill" ? "Select this folder’s differences" : "Select these differences")
+              : (isFolder ? "Select this folder’s differences" : "Select these differences")
                 + " · ⌘-click to add to the selection")
         // One element: VoiceOver reads "Immigration, 6 differences, selected", not four fragments.
         //
         // `children: .ignore` hides the disclosure Button from VoiceOver, so the named action below
         // puts it back as a rotor action.
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(folder), \(count.formatted()) difference\(count == 1 ? "" : "s")")
+        .accessibilityLabel("\(folder), \(count.formatted()) difference\(count == 1 ? "" : "s")"
+                            + (note.isEmpty ? "" : ", " + note))
         .accessibilityValue([isFullySelected ? "selected" : "",
                              isCollapsed ? "collapsed" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
-        .accessibilityHint(symbol == "folder.fill" ? "Selects this folder’s differences" : "Selects these differences")
+        .accessibilityHint(isFolder ? "Selects this folder’s differences" : "Selects these differences")
         .accessibilityAddTraits(isFullySelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(named: isCollapsed ? "Expand" : "Collapse", onToggleCollapse)
     }

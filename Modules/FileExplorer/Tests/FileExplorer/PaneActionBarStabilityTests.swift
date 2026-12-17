@@ -14,12 +14,13 @@ import Design
     private static let height: CGFloat = 60
 
     private func bar(summary: String, showsCompare: Bool = true,
-                     synced: PaneActionBar.SyncedFromICloud? = nil) -> some View {
+                     synced: PaneActionBar.SyncedFromICloud? = nil,
+                     moveTitle: String = "Move to OneDrive") -> some View {
         PaneActionBar(
             summaryText: summary,
             showsCompare: showsCompare,
             copyTitle: "Copy to OneDrive",
-            moveTitle: "Move to OneDrive",
+            moveTitle: moveTitle,
             copySymbol: TransferGlyph.copy,
             moveSymbol: TransferGlyph.move(toRight: true),
             syncedFromICloud: synced,
@@ -114,7 +115,9 @@ import Design
     /// VW16: a copy one-way sync keeps of iCloud loses Move and Delete, which would be refused,
     /// and gains Show in iCloud for one item. Rendered, since the buttons are the claim. Delete
     /// stands just before ✕ at the trailing edge, so that stretch is empty once it goes, and is
-    /// not in the full bar (the guard on the guard); Show in iCloud draws something of its own.
+    /// not in the full bar (the guard on the guard). Move is seen by its title: two bars that
+    /// differ only there render alike once Move is gone, and apart while it shows. Show in iCloud
+    /// draws something of its own.
     @Test(.machinePinned(.pixelSampling)) func aSyncedSelectionTradesMoveAndDeleteForShowInICloud() {
         let full = render(bar(summary: "1 selected", showsCompare: false))
         let synced = render(bar(summary: "1 selected", showsCompare: false,
@@ -125,5 +128,16 @@ import Design
         #expect(regionIsBlank(synced, from: 0.6, to: 0.95), "Delete still draws")
         #expect(regionIsBlank(showing, from: 0.6, to: 0.95), "Move or Delete came back with Show in iCloud")
         #expect(!regionMatches(synced, showing, from: 0.2, to: 0.6), "Show in iCloud draws nothing")
+
+        let renamed = "Move Somewhere Else Entirely"
+        #expect(!regionMatches(full, render(bar(summary: "1 selected", showsCompare: false, moveTitle: renamed)),
+                               from: 0, to: 1), "Move's title draws nothing in the full bar; the check is vacuous")
+        for show in [nil, {}] as [(() -> Void)?] {
+            let a = render(bar(summary: "1 selected", showsCompare: false,
+                               synced: PaneActionBar.SyncedFromICloud(onShowInICloud: show)))
+            let b = render(bar(summary: "1 selected", showsCompare: false,
+                               synced: PaneActionBar.SyncedFromICloud(onShowInICloud: show), moveTitle: renamed))
+            #expect(regionMatches(a, b, from: 0, to: 1), "Move still draws in a synced selection")
+        }
     }
 }

@@ -205,7 +205,7 @@ import Testing
     private static let threadBlockingGates = [
         "ParkGate", "FirstStatGate", "FirstOpGate",
         "GatedFileManager", "GateFileManager", "DestinationStatGate", "BarrierCancelGate",
-        "GatedWalkFileManager", "GatingFileManager", "SamplerObservedTrash", "LeftStatGate",
+        "GatedWalkFileManager", "GatingFileManager", "SamplerObservedTrash", "LeftStatGate", "TailSampler",
     ]
 
     /// Rot #1: a new gated test that forgets the trait. It would pass on its own and cost the whole
@@ -297,9 +297,10 @@ import Testing
             // records its expiry, and its test declares `.parksAThread`.
             "MergeUndoGroupingAndGateTests.swift": ["if !sampled.wait(until: deadline) {"],
             // `TailSampler`'s rendezvous, the same shape: an off-main read blocks its pool thread
-            // until the main-actor sample it enqueued signals back. Bounded in seconds and turns,
-            // records its expiry; the three tests that reach it declare `.parksAThread`.
-            "RunTailLockTests.swift": ["if !done.wait(until: deadline) {"],
+            // until the main-actor sample it enqueued signals back, and its trash blocks until the
+            // Stop it enqueued has run. Bounded in seconds and turns, each records its expiry, and
+            // every test that builds one declares `.parksAThread`.
+            "RunTailLockTests.swift": ["if !done.wait(until: deadline) {", "if !stopped.wait(until: deadline) {"],
             // The MAIN thread, on purpose: holding the main actor is what that test measures. Not a
             // pool thread, so no reservation; bounded, and running out is the failure it records.
             "ColdScanStartsOffTheMainActorTests.swift": ["semaphore.wait(timeout: .now() + timeout)"],
@@ -338,9 +339,9 @@ import Testing
             ],
             // A listing whose provider doesn't answer, for `DatalessFolderReads`' threads: it runs
             // on the reads' own dispatch thread, never the cooperative pool or GCD's global one;
-            // bounded at 30 s and released by the test.
+            // bounded at 30 s and `parkTurnFloor` turns, and released by the test.
             "DatalessFolderReadThreadsTests.swift": [
-                "{ counts.start(); let answered = hold.wait(timeout: .now() + 30) == .success; counts.end(); return answered }",
+                "{ counts.start(); let answered = hold.wait(until: TurnDeadline(seconds: 30, turns: parkTurnFloor)); counts.end(); return answered }",
             ],
             // `OneThreadExecutor`'s wait for its probe job: on a serial queue of its own, neither
             // the cooperative pool nor GCD's global one, so nothing starts it late; bounded at 5 s.
