@@ -46,12 +46,15 @@ import Testing
     }
 
     /// Over the sync's two sides, the all-clear is the sync's bar with nothing to count; every
-    /// other pair keeps "No differences".
+    /// other pair names its two sides by the panes' sources (VW10b).
     @Test func theAllClearSpeaksForTheSyncOverItsTwoSides() throws {
         let strip = try declarationBody(of: "var compareAllClearStrip: some View {", in: try macAppFile("ContentView.swift"))
         #expect(strip.contains("if comparesOneWaySyncPair {"))
         #expect(strip.contains("OneWaySyncCompareBar(counts: [:], total: 0,"))
-        #expect(strip.contains("compareAllClearLine"))
+        #expect(strip.contains("CompareAllClearBar(syncManager: syncManager,"))
+        #expect(strip.contains("leftName: providerDisplayName(leftProviderId),"))
+        #expect(strip.contains("rightName: providerDisplayName(rightProviderId),"))
+        #expect(!strip.contains("No differences between"), "the old line's words are back")
     }
 
     /// VW16: the selection bar asks the sync's refusal, the one the operations ask, and says so

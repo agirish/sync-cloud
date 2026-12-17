@@ -4845,50 +4845,34 @@ struct ContentView: View {
 
     /// Compare's all-clear (VW4), at the collapsed differences bar's height. Over the sync's two
     /// sides it is the sync's bar with nothing to count (VW14b): "iCloud and Dropbox match ·
-    /// synced 9:45 PM", or what the sync is doing. Elsewhere "No differences", not "in sync": it
-    /// says only that the two panes' folders match.
-    @ViewBuilder
+    /// synced 9:45 PM", or what the sync is doing. Over any other pair it names the two sides in
+    /// the same mark and type, with the scan's age (VW10b): "iCloud and OneDrive match · scanned
+    /// 2m ago", or "Both folders match" on one source. Not "in sync": only the sync's pair syncs.
     var compareAllClearStrip: some View {
-        if comparesOneWaySyncPair {
-            OneWaySyncCompareBar(counts: [:], total: 0,
-                                 comparedAt: syncManager.lastScanReadAt ?? syncManager.lastScanDate,
-                                 onScanAgain: { forceRefreshAction() })
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-            compareAllClearLine
-        }
-    }
-
-    /// The all-clear for any other pair.
-    private var compareAllClearLine: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "checkmark.seal.fill")
-                .scaledFont(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.green)
-                .symbolRenderingMode(.hierarchical)
-                .accessibilityHidden(true)
-            Text("No differences between the two panes’ folders")
-                .scaledFont(.system(size: 12, weight: .semibold))
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 12)
-            Button { forceRefreshAction() } label: {
-                Label("Scan Again", systemImage: "arrow.clockwise")
+        Group {
+            if comparesOneWaySyncPair {
+                OneWaySyncCompareBar(counts: [:], total: 0,
+                                     comparedAt: syncManager.lastScanReadAt ?? syncManager.lastScanDate,
+                                     onScanAgain: { forceRefreshAction() })
+            } else {
+                CompareAllClearBar(syncManager: syncManager,
+                                   leftName: providerDisplayName(leftProviderId),
+                                   rightName: providerDisplayName(rightProviderId),
+                                   onScanAgain: { forceRefreshAction() })
             }
-            .chromeHover()
-            .controlSize(.small)
-            .help("Scan both panes’ folders again and compare them")
         }
-        // The differences bar's padding and its capsules' height, so the strip is the collapsed
-        // bar's height and the panes stand where they would over a collapsed list. A fixed height,
-        // as the bar's own row is: a `minHeight` here would be a second one beside the window's,
-        // which `HelpCardSizeTests` and `GoToResultsPanelFitTests` read as the floor.
-        .frame(height: ActionBarMetrics.height)
+        // The differences bar's padding around the bars' own fixed height, so the strip is the
+        // collapsed bar's height and the panes stand where they would over a collapsed list. A
+        // `minHeight` here would be a second one beside the window's, which `HelpCardSizeTests`
+        // and `GoToResultsPanelFitTests` read as the floor.
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A pane's source as its chip names it, or nil for one that no longer resolves.
+    private func providerDisplayName(_ id: String) -> String? {
+        settings.availableProviders.first(where: { $0.id == id })?.displayName
     }
 
     var bottomPaneView: some View {

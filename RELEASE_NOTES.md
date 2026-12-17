@@ -204,10 +204,12 @@ Requires **macOS 26**, unchanged from v7.2.
   Unix folders at the top of the disk, `~/Library`, and Word's `~$` lock files. Hidden Files (⇧⌘.)
   shows them all again. Compare's differences, the folder list in Edit and the folder menu on the
   path follow the same switch.
-- **Compare's all-clear is one line.** When a scan finds no differences, "No differences between
-  the two panes' folders" and Scan Again sit in one line under the panes, which keep the height,
-  rather than a panel titled "Everything is in sync". Over the sync's two sides, the line is the
-  sync's: "iCloud and Dropbox match · synced 9:45 PM".
+- **Compare's all-clear is one line.** When a scan finds no differences, one line under the panes
+  names the two sides, "iCloud and OneDrive match · scanned 2m ago", with Scan Again, and the panes
+  keep the height, rather than a panel titled "Everything is in sync". Two folders on one source
+  say "Both folders match". The age turns terracotta once the scan is an hour old or a folder has
+  changed since. Over the sync's two sides, the line is the sync's: "iCloud and Dropbox match ·
+  synced 9:45 PM".
 - **Cloud-only folders under load.** On a busy Mac, a scan could give up on a cloud-only folder
   that answered at once, and enough folders whose provider never answers could stall every later
   read for good. Each folder's listing now has a thread of its own.

@@ -515,6 +515,13 @@ public struct DifferencesView: View {
     /// change signal should add to these, never replace them: missing a change under-warns, which
     /// is worse than over-warning.
     func countPillDressing(at now: Date) -> CountPillDressing {
+        Self.countPillDressing(syncManager: syncManager, glassHue: glassHue, colorScheme: colorScheme, at: now)
+    }
+
+    /// The same dressing for a view that isn't the list, so the scan's age reads the same wherever
+    /// it shows: Compare's all-clear for any pair but the sync's says it in these words (VW10b).
+    static func countPillDressing(syncManager: FileSyncManager, glassHue: LiquidGlassHue,
+                                  colorScheme: ColorScheme, at now: Date) -> CountPillDressing {
         let accent = SemanticCapsuleStyle.onAccent(fill: glassHue.accentFillColor,
                                                    label: glassHue.onAccentLabelColor)
         // The comparison's age, not the scan's (`lastScanReadAt`): a scan from cached trees
