@@ -30,9 +30,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>7.3</string>
+	<string>7.4-dev</string>
 	<key>CFBundleVersion</key>
-	<string>703</string>
+	<string>704</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2024. All rights reserved.</string>
 	<key>NSMicrophoneUsageDescription</key>
