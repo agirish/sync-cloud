@@ -173,7 +173,16 @@ import Testing
         let root = try Self.scratch()
         let profiles = try Self.scratch()
         defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: profiles) }
-        for path in MissingStatementsTests.monthly(Self.power, Self.m(2024, 1), Self.m(2026, 10), except: [Self.m(2025, 3)]) {
+        // A choice and its undo read the real clock, so the files run up to last month and the first
+        // check is dated now. A fixed end month counts every month since as missing.
+        let now = Date()
+        let calendar = Calendar.current
+        func month(of date: Date) -> MissingStatements.Month {
+            Self.m(calendar.component(.year, from: date), calendar.component(.month, from: date))
+        }
+        let monthStart = try #require(calendar.dateInterval(of: .month, for: now)).start
+        let lastMonth = month(of: monthStart.addingTimeInterval(-1))
+        for path in MissingStatementsTests.monthly(Self.power, Self.m(2024, 1), lastMonth, except: [Self.m(2025, 3)]) {
             let file = root.appendingPathComponent(path)
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data().write(to: file)
@@ -192,10 +201,10 @@ import Testing
         #expect(manager.missingChoices(for: profiles) == Choices())
 
         await manager.findMissingStatements(root: root, choices: manager.missingChoices(for: root),
-                                            now: MissingStatementsTests.now, calendar: MissingStatementsTests.utc)
+                                            now: now, calendar: calendar)
         #expect(manager.missingChoicesAreKept)
         // The first check is dated once, in the ledger.
-        #expect(store.missing.firstChecked == Self.m(2026, 11))
+        #expect(store.missing.firstChecked == month(of: now))
         #expect(manager.missingReport?.counted == 1)
 
         undo.beginUndoGrouping()
