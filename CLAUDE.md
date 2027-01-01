@@ -25,7 +25,7 @@ bump.
 
 | Branch | Carries | Marker at tip |
 |---|---|---|
-| `main` | the **v7 line** — where the next release is built | `7.3-dev` / `703` |
+| `main` | the **v7 line** — where the next release is built | `7.3` / `703` |
 
 - The marker must match `project.yml` — check with the script in `RELEASE.md` §2.
 - **There are no maintenance lines and no backporting.** `v2.x`–`v6.x` were retired on

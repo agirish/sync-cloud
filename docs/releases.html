@@ -135,8 +135,8 @@
 
 <div class="timeline">
 
-  <article class="rel draft">
-    <div class="rel-head"><span class="v">v7.3</span><span class="tag draft">In development</span></div>
+  <article class="rel">
+    <div class="rel-head"><span class="v">v7.3</span><span class="tag latest">Latest</span></div>
     <p class="lede"><b>Finder's file verbs, and safer moves, deletes and undo.</b> v7.3 adds the verbs Finder has on a file's right-click menu that SyncCloud lacked: Open, Open With, Duplicate, Compress, Expand and Share…. The right-click menu is regrouped into short sections. A move the system refuses no longer deletes the original, a permanent delete is offered only where there is no Trash, and one-way sync's Stop reaches a copy waiting for a download. Requires <b>macOS 26</b>, unchanged from v7.2.</p>
     <div class="grp">
       <h3>Before you update</h3>
@@ -164,7 +164,7 @@
         <li><span class="ic">&#8630;</span><span><b>A refused move never deletes the original.</b> A move on one disk that the system refused, for permission or because the item was in use, fell back to copying it and then deleting the original for good. It now fails and leaves the item where it was. A move across disks whose original the Trash refuses is put back.</span></li>
         <li><span class="ic">&#8630;</span><span><b>A permanent delete is offered only on a disk with no Trash.</b> v7.2 offered one after any Trash failure it didn't recognize, such as a cloud provider's own error, where trying again would have trashed the file. Those failures can now be tried again instead.</span></li>
         <li><span class="ic">&#8630;</span><span><b>Undoing a large sync is one operation.</b> ⌘Z reversed it file by file, with a refresh of both panes and log lines for each file; it now refreshes once.</span></li>
-        <li><span class="ic">&#8630;</span><span><b>⌘Z waits while a reorganization is being applied.</b> Every undo whose change the reorganization reads, the Ask Claude PDF card's Undo among them, is refused with a banner until it is done, rather than racing its moves. The Undo buttons in Activity, Sync History, Organize's Lens and a plan card wait too; they used up their step and did nothing.</span></li>
+        <li><span class="ic">&#8630;</span><span><b>⌘Z waits while a reorganization is being applied.</b> Every undo whose change the reorganization reads, the Ask Claude PDF card's Undo among them, is refused with a banner until it is done, rather than racing its moves. The Undo buttons in Activity, Sync History, Organize's Lens and a plan card wait too.</span></li>
         <li><span class="ic">&#8630;</span><span><b>⌘Z of a reorganization settles it.</b> It put the files back, but the card still said Applied, the folder survey described the reorganized folders, and Undo This Reorganization… then failed. ⌘Z now marks it undone and points the survey back, as the card's Undo does.</span></li>
         <li><span class="ic">&#8630;</span><span><b>A file that turns up where a reorganization is moving one comes back with ⌘Z.</b> The reorganization replaced it, and ⌘Z left it in the Trash.</span></li>
         <li><span class="ic">&#8630;</span><span><b>A reorganization that never finished recording says so on its card</b>, naming the file that lists each step that ran; the cards below it say why their Undo is gone.</span></li>
@@ -210,6 +210,8 @@
         <li><span class="ic">&#8644;</span><span><b>A second answer waits while one is writing.</b> Answering another row then could bring back a file you had just stopped syncing.</span></li>
         <li><span class="ic">&#8644;</span><span><b>The Dropbox folder, and every folder above the synced ones, can't be moved or deleted</b> while one-way sync uses them.</span></li>
         <li><span class="ic">&#8644;</span><span><b>A quit while a sync waits for Dropbox's uploads keeps the list</b>, so an upload Dropbox refuses is still reported at the next sync.</span></li>
+        <li><span class="ic">&#8644;</span><span><b>A quit or a crash while a sync writes keeps what it had done.</b> The sync recorded its changes only once all were written, so the next sync read again each file already copied to tell it was synced. It now records them every 30 seconds as it goes.</span></li>
+        <li><span class="ic">&#8644;</span><span><b>Launch and syncs no longer wait on the sync's record.</b> With thousands of files synced, reading it held the app up for a moment at every launch and every sync; it is now read in the background.</span></li>
         <li><span class="ic">&#8644;</span><span><b>Create in Dropbox &amp; Sync and Find Folder… watch the folder they set up</b>; the old one stayed watched.</span></li>
         <li><span class="ic">&#8644;</span><span><b>A Start Syncing that fails</b> shows the sync as it now is, not as it was.</span></li>
       </ul>
@@ -235,7 +237,7 @@
         <li><span class="ic">&#128274;</span><span><b>Each account number is read once.</b> A policy number with a word run onto it, or a phone bill's number joined to the next column's digits, no longer reads as a second account. A passport kept twice, scanned and compressed, is read from the original.</span></li>
         <li><span class="ic">&#128274;</span><span><b>A relative's card stays theirs.</b> A card was given to the one person in People who shared its surname or middle name. A name now belongs to someone only by a name of theirs, its initial, or a look-alike misreading of it. A name nobody in People has can be added in one click from Belongs To, and New Person… takes any name.</span></li>
         <li><span class="ic">&#128274;</span><span><b>Every tile in People can be clicked again</b>, and opens in the details pane. In v7.2 only a card's last line of IDs could be chosen, and Add Phone… and Add Email… did nothing.</span></li>
-        <li><span class="ic">&#128274;</span><span><b>A US visa shows its foil number</b>, the one printed in red, once two readings agree: two scans of the foil, or a scan and a DS-160 or Global Entry application that names it. A black-and-white copy, or a foil scanned once, even if saved twice, shows none; one typed with Add Field shows instead.</span></li>
+        <li><span class="ic">&#128274;</span><span><b>A US visa shows its foil number</b>, the one printed in red, once two readings agree: two scans of the foil, or a scan and a DS-160 or Global Entry application that names it. A black-and-white copy, or a foil scanned once, even if saved twice, shows none; one typed with Add a Field… shows instead.</span></li>
         <li><span class="ic">&#128274;</span><span><b>A document you refile is followed.</b> A saved ID whose document was moved within the folders the Vault reads, into an Archive folder, out of Health, Home, Vehicles and School, or beside a newer paper of its year, no longer says File not found after Discover More: the file is found by its size and date, which a move keeps, and the ID points to it there.</span></li>
       </ul>
     </div>
@@ -249,11 +251,11 @@
       </ul>
     </div>
     <p class="known"><b>Known limitations.</b> Compress zips items from one folder at a time. Expand opens .zip files only.</p>
-    <p class="chlog">Changes so far: <a href="https://github.com/agirish/sync-cloud/compare/v7.2...main">v7.2...main</a></p>
+    <p class="chlog">Full changelog: <a href="https://github.com/agirish/sync-cloud/compare/v7.2...v7.3">v7.2...v7.3</a></p>
   </article>
 
   <article class="rel">
-    <div class="rel-head"><span class="v">v7.2</span><span class="tag latest">Latest</span></div>
+    <div class="rel-head"><span class="v">v7.2</span><span class="tag">The Vault</span></div>
     <p class="lede"><b>The Vault, and statements filed by their account number.</b> v7.2 adds the Vault, a panel that reads the IDs you get asked for from your documents and keeps them sealed on this Mac behind Touch ID. To File reads a statement's account number and files it into that account's folder, by year, under one name style, and Organize ▸ Missing lists the statements each account folder lacks. Ask Claude sends your screen only with a question that needs it, the pane bar's buttons are bigger, and Settings is roomier, with a tenth tab for the Vault. Requires <b>macOS 26</b>, unchanged from v7.1. </p>
     <div class="grp">
       <h3>Before you update</h3>

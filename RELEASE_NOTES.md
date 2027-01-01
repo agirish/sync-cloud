@@ -5,10 +5,7 @@ User-facing changes, newest first. For the full commit history see the
 
 ---
 
-## v7.3 — DRAFT, not released
-
-> What is on `main` since v7.2. It may still change before v7.3 is cut, and nothing here is
-> installable from a release yet.
+## v7.3
 
 **Finder's file verbs, and safer moves, deletes and undo.** v7.3 adds the verbs Finder has on a
 file's right-click menu that SyncCloud lacked: Open, Open With, Duplicate, Compress, Expand and
@@ -68,7 +65,7 @@ Requires **macOS 26**, unchanged from v7.2.
 - **⌘Z waits while a reorganization is being applied.** Every undo whose change the reorganization
   reads, the Ask Claude PDF card's Undo among them, is refused with a banner until it is done,
   rather than racing its moves. The Undo buttons in Activity, Sync History, Organize's Lens and a
-  plan card wait too; they used up their step and did nothing.
+  plan card wait too.
 - **⌘Z of a reorganization settles it.** It put the files back, but the card still said Applied, the
   folder survey described the reorganized folders, and Undo This Reorganization… then failed. ⌘Z now
   marks it undone and points the survey back, as the card's Undo does.
@@ -190,6 +187,8 @@ Requires **macOS 26**, unchanged from v7.2.
 - **A quit or a crash while a sync writes keeps what it had done.** The sync recorded its changes
   only once all were written, so the next sync read again each file already copied to tell it was
   synced. It now records them every 30 seconds as it goes.
+- **Launch and syncs no longer wait on the sync's record.** With thousands of files synced, reading it
+  held the app up for a moment at every launch and every sync; it is now read in the background.
 - **Create in Dropbox & Sync and Find Folder… watch the folder they set up**; the old one stayed
   watched.
 - **A Start Syncing that fails** shows the sync as it now is, not as it was.
@@ -251,8 +250,8 @@ Requires **macOS 26**, unchanged from v7.2.
   card's last line of IDs could be chosen, and Add Phone… and Add Email… did nothing.
 - **A US visa shows its foil number**, the one printed in red, once two readings agree: two scans
   of the foil, or a scan and a DS-160 or Global Entry application that names it. A black-and-white
-  copy, or a foil scanned once, even if saved twice, shows none; one typed with Add Field shows
-  instead.
+  copy, or a foil scanned once, even if saved twice, shows none; one typed with Add a Field…
+  shows instead.
 - **A document you refile is followed.** A saved ID whose document was moved within the folders
   the Vault reads, into an Archive folder, out of Health, Home, Vehicles and School, or beside a
   newer paper of its year, no longer says File not found after Discover More: the file is found by
