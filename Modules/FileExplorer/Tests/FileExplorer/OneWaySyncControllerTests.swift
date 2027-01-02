@@ -285,17 +285,24 @@ import Testing
         #expect(await stopped.value == nil)
     }
 
-    /// Waits, bounded, for setup's check to end.
-    func checked(_ controller: OneWaySyncController) async throws -> OneWaySyncSetupCheck {
-        // A floor of polls as well as seconds: under a busy gate the check's pool work and these
-        // polls are both starved, and a seconds-only budget ran out first (docs/flaky-tests.md,
-        // "A seconds-only deadline in a test is a bet that the machine will not be busy").
+    /// Waits for `condition`, at least 30 s and 1,500 polls, and returns the polls it took.
+    /// A floor of polls as well as seconds: under a busy gate the work waited for and these polls
+    /// are both starved, and a seconds-only budget ran out first (docs/flaky-tests.md,
+    /// "A seconds-only deadline in a test is a bet that the machine will not be busy").
+    @discardableResult
+    func polling(until condition: () -> Bool) async throws -> Int {
         let deadline = Date().addingTimeInterval(30)
         var polls = 0
-        while controller.setupCheck?.checkedAt == nil, polls < 1500 || Date() < deadline {
+        while !condition(), polls < 1500 || Date() < deadline {
             polls += 1
             try await Task.sleep(for: .milliseconds(20))
         }
+        return polls
+    }
+
+    /// Waits, bounded, for setup's check to end.
+    func checked(_ controller: OneWaySyncController) async throws -> OneWaySyncSetupCheck {
+        try await polling { controller.setupCheck?.checkedAt != nil }
         return try #require(controller.setupCheck.flatMap { $0.checkedAt == nil ? nil : $0 })
     }
 
@@ -506,8 +513,7 @@ import Testing
         let look = await controller.preview(draft, folders: ["Legal"], settings: OneWaySyncSettings()) { reports.append($0) }
         #expect(look?.summary.same == 3)
         // Reports hop to the main actor after the look returns: wait for the last.
-        let deadline = Date().addingTimeInterval(10)
-        while reports.last.map({ $0.filesDone < 6 }) ?? true, Date() < deadline { await Task.yield(); try await Task.sleep(for: .milliseconds(10)) }
+        try await polling { (reports.last?.filesDone ?? 0) >= 6 }
         #expect(reports.first?.phase == .listing)
         #expect(reports.last?.filesDone == 6 && reports.last?.files == 6)
     }
@@ -532,14 +538,7 @@ import Testing
                                                        title: "1 file is only in Dropbox", buttons: [.showThem], raisedAt: Date()))
         controller.perform(.showThem, row: row)
         #expect(controller.finding == "ows:info:dropbox-only")
-        // Polls as well as seconds, as `checked(_:)` waits: the look starts and ends on main-actor
-        // turns, which a busy run hands out slowly.
-        let deadline = Date().addingTimeInterval(30)
-        var polls = 0
-        while controller.finding != nil, polls < 1500 || Date() < deadline {
-            polls += 1
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        let polls = try await polling { controller.finding == nil }
         #expect(controller.finding == nil, "still finding after \(polls) polls")
         #expect(controller.lastLook != nil)
         // Found, its list is open.

@@ -794,6 +794,22 @@ now 30 s and 1,500 polls, as the suite's `checked(_:)` has, and passed under the
 35.7 s. With the app mutated never to clear `finding`, it still fails, after 36.9 s, and names its
 polls.
 
+The suite's `setupsPreviewReportsItsProgressToTheEnd` had the same shape, a 10 s wait for reports
+that hop to the main actor, and was changed with it before it ever went red. With its reports
+delivered 12 s late the old wait failed and the new one passed in 12.0 s; with the last report
+dropped it still fails. Both, and `checked(_:)`, now share one `polling(until:)`.
+
+#### Seen: `TrashRetryParkCallSiteTests.aCopyUndoCountsAParkedCopyApartFromLeftInPlace`, 2027-01-01 — FIXED
+
+Red once on hosted CI at `9e9bfc419` (a wait in a FileExplorer test), run 53241267172 attempt 1:
+"the summary counted the parked copy as left in place, or not at all", after 4.8 s. Attempt 2
+passed. The wait was for the wrong event, not too short: it ended when the undo's alert went up,
+which is mid-undo, and the test then read the log for the summary line the undo writes at its end.
+
+It now waits for the alert and for `activeFileOperationsCount == 0`, which the undo reaches only
+after that line. With the line held back 1 s the old wait failed with the same message and the new
+one passed; with the parked count dropped from the line it still fails.
+
 ### 3. Process-wide state, and suites running in parallel
 
 **Symptom.** A suite fails only when a specific other suite runs; two suites pass alone and fail
@@ -1213,6 +1229,19 @@ someone else's: [(false, true)]", its premise holding.
 Since 2026-12-16 the handler reads that count once the add has returned rather than just before
 it: 0 then means none before the add either, where a count read first would miss a delivery landing
 between the read and the add.
+
+#### Seen: `ExternalOpenFetchTests.aReadThatNeverReturnsTimesOut`, 2027-01-01 — FIXED
+
+Red once on hosted CI, in the app target, in the same attempt as `TrashRetryParkCallSiteTests`
+("Fixed pumps and fixed sleeps"): a 200 ms timeout came back after 35.2 s, against a bound of 30 s.
+The bound has to stay under the 60 s default it exists to rule out, so there was little room to
+widen it.
+
+The test now starts a bare 200 ms timer beside the fetch and bounds the difference between the two,
+both counted from one start, so a stalled machine holds both back alike. With the Swift concurrency
+pool blocked from that start, both took 210 s: the old bound failed and the new one passed. With
+the app ignoring its timeout the fetch took 60.1 s against the timer's 0.2 s, and the test fails.
+Its time limit went from 1 to 5 minutes, or the limit would be the next thing to run out.
 
 ### 6. Load-scaled benchmarks
 

@@ -105,7 +105,10 @@ import Foundation
 
         fm.strand = copy.path
         m.undoManager?.undo()
-        await waitUntil("the copy-undo reported the park") { m.currentError != nil }
+        // The alert goes up mid-undo and the summary is logged at its end, so wait for both.
+        await waitUntil("the copy-undo reported the park and ended") {
+            m.currentError != nil && m.activeFileOperationsCount == 0
+        }
 
         let parkedCopy = try #require(parked(beside: copy), "the copy wasn't parked")
         #expect(m.currentError?.title == "Renamed, Not Deleted")
