@@ -85,6 +85,8 @@ import Testing
             "modal sheet: Cancel/Choose pair, plus ⇧⌘N (a chord, not a bare key)",
         "OneWaySyncSheets.swift":
             "modal sheets: each primary carries .defaultAction, Later/Cancel .cancelAction",
+        "OneWaySyncReviewSheet.swift":
+            "modal sheet: Review's Later (.cancelAction) and Remove N (.defaultAction)",
         "RestructurePlanSheet.swift":
             "modal sheet: Export plan carries .defaultAction beside Close/Cancel",
         "RestructureRemovalSheet.swift":

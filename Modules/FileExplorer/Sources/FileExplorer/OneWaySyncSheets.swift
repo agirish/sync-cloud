@@ -1023,17 +1023,22 @@ struct OneWaySyncOverviewSheet: View {
     }
 
     /// Changes are known to wait, or may: Sync Now is the thing to press.
-    static func changesWait(_ ladder: OneWaySyncLadder?) -> Bool {
+    static func changesWait(_ ladder: OneWaySyncLadder?, now: Date = Date()) -> Bool {
         switch ladder {
+        case .deletions(_, let after)?: return now >= after
         case .changes?, .changesMayBeWaiting?, .notYetSynced?: return true
         default: return false
         }
     }
 
     /// How syncs run, under the state: nothing runs on its own.
-    static func howSyncsRun(_ ladder: OneWaySyncLadder?, paused: Bool) -> String {
+    static func howSyncsRun(_ ladder: OneWaySyncLadder?, paused: Bool, now: Date = Date()) -> String {
         if paused { return "Paused: Sync Now waits until you resume. Nothing syncs on its own either way." }
-        if changesWait(ladder) { return "They go to Dropbox when you press Sync Now; nothing syncs on its own." }
+        if case .deletions(_, let after)? = ladder {
+            return now >= after ? "Sync Now moves Dropbox’s copies to SyncCloud Removed; nothing syncs on its own."
+                : "SyncCloud waits 30 minutes before it removes a copy, in case the file comes back to iCloud. Press Sync Now after that."
+        }
+        if changesWait(ladder, now: now) { return "They go to Dropbox when you press Sync Now; nothing syncs on its own. A deletion goes 30 minutes after a sync first finds it." }
         return "Syncs run when you press Sync Now. Until then SyncCloud watches iCloud and shows what’s waiting here, and in Compare beside its Dropbox copy."
     }
 
@@ -1044,104 +1049,6 @@ struct OneWaySyncOverviewSheet: View {
                 .lineLimit(2).truncationMode(.middle)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-// MARK: - Review removals
-
-/// *Review…* for the removal limit: each removal and replacement waiting, ticked to go ahead.
-struct OneWaySyncReviewSheet: View {
-    @ObservedObject var controller: OneWaySyncController
-    let folder: String?
-    @Environment(\.dismiss) private var dismiss
-    @State private var look: OneWaySyncLook?
-    @State private var pending: [OneWaySyncPendingRemoval] = []
-    @State private var ticked: Set<UInt64> = []
-    @State private var problem: String?
-
-    /// "Legal: 31 removals", "Legal: 1 replacement", "Legal: 3 removals and replacements".
-    static func title(folder: String?, pending: [OneWaySyncPendingRemoval], loaded: Bool) -> String {
-        let prefix = folder.map { "\($0): " } ?? ""
-        guard loaded else { return prefix + "Review" }
-        let replacements = pending.filter { $0.kind == .replaced }.count
-        let what = replacements == 0 ? (pending.count == 1 ? "removal" : "removals")
-            : replacements == pending.count ? (pending.count == 1 ? "replacement" : "replacements") : "removals and replacements"
-        return prefix + "\(pending.count.formatted()) \(what)"
-    }
-
-    var body: some View {
-        OneWaySyncSheetFrame(title: Self.title(folder: folder.map { $0 == OneWaySyncLister.looseFilesName
-                                                                     ? "Files directly in \(controller.record.map(OneWaySyncRows.parentName) ?? "Documents")" : $0 },
-                                               pending: pending, loaded: look != nil), width: 560) {
-            VStack(alignment: .leading, spacing: 10) {
-                if look == nil {
-                    ProgressView().controlSize(.small)
-                } else if pending.isEmpty {
-                    Text("Nothing waits on the removal limit now.").foregroundStyle(.secondary)
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            ForEach(pending) { item in
-                                HStack {
-                                    Toggle(isOn: Binding(get: { ticked.contains(item.record) },
-                                                         set: { if $0 { ticked.insert(item.record) } else { ticked.remove(item.record) } })) {
-                                        Text(item.iCloudPath).scaledFont(.system(size: 11, design: .monospaced))
-                                            .lineLimit(1).truncationMode(.middle)
-                                    }
-                                    Spacer()
-                                    Text(describe(item.kind)).foregroundStyle(.secondary).scaledFont(.system(size: 11))
-                                }
-                                .padding(.vertical, 3)
-                                Divider()
-                            }
-                        }
-                    }
-                    .frame(maxHeight: 280)
-                }
-                Text("Ticked files go ahead; Dropbox’s copies go to SyncCloud Removed. Unticked removals stay in Dropbox as Dropbox-only files; unticked replacements keep Dropbox’s version and are listed as files you stopped syncing. What you confirm here doesn’t count toward the limit.")
-                    .scaledFont(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let problem { Text(problem).foregroundStyle(OneWaySyncPalette.hold).scaledFont(.system(size: 12)) }
-            }
-        } actions: {
-            Button("Later") { dismiss() }.keyboardShortcut(.cancelAction)
-            Button("Keep All in Dropbox") {
-                guard let look else { return dismiss() }
-                apply(controller.applyReview(go: [], keep: pending, look: look))
-            }
-            .disabled(pending.isEmpty || controller.isRunning || controller.isAnswering || controller.answerRefusal(for: .review) != nil)
-            .help(controller.answerRefusal(for: .review) ?? "")
-            Button("Apply \(ticked.count)") {
-                guard let look else { return dismiss() }
-                apply(controller.applyReview(go: pending.filter { ticked.contains($0.record) },
-                                             keep: pending.filter { !ticked.contains($0.record) }, look: look))
-            }
-            .keyboardShortcut(.defaultAction)
-                .accentedProminent()
-            .disabled(pending.isEmpty || controller.isRunning || controller.isAnswering || controller.answerRefusal(for: .review) != nil)
-            .help(controller.answerRefusal(for: .review) ?? "")
-        }
-        .task {
-            look = await controller.freshLook()
-            if let look { pending = OneWaySyncAnswers.pendingRemovals(in: look, folder: folder) }
-            ticked = Set(pending.map(\.record))
-        }
-    }
-
-    /// Closes on an answer that went through; one that didn't stays open saying why.
-    func apply(_ failure: String?) {
-        if let failure { problem = failure } else { dismiss() }
-    }
-
-    func describe(_ kind: OneWaySyncPendingRemoval.Kind) -> String {
-        switch kind {
-        case .deleted: return "deleted"
-        case .movedOut(let to):
-            // Up to the parent itself: name the parent, not the file.
-            return "moved to \(OneWaySyncPath.isLoose(to) ? controller.record.map(OneWaySyncRows.parentName) ?? "Documents" : OneWaySyncPath.top(to))"
-        case .replaced: return "edited · replace"
-        }
     }
 }
 
@@ -1341,7 +1248,9 @@ struct OneWaySyncReverseSheet: View {
             entry = controller.store?.history.entry(entryID)
             if let entry, controller.reversible(entry), let look = await controller.freshLook() {
                 let removed = await controller.removedItems()
-                reversals = OneWaySyncAnswers.reversals(of: entry, look: look, removed: removed)
+                reversals = await Task.detached(priority: .userInitiated) {
+                    OneWaySyncAnswers.reversals(of: entry, look: look, removed: removed)
+                }.value
             }
             loaded = true
         }

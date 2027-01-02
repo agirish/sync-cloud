@@ -370,6 +370,40 @@ import Testing
         #expect(Self.verdict(.changes(1, since: Self.synced), counts: [.toSync: 1]).head == "1 change to sync")
     }
 
+    /// A deletion inside its 30 minutes isn't something Sync Now carries: it leaves the count, and
+    /// alone, the sync's own words say when it can go.
+    @Test func deletionsNotDueAreNotOfferedToSync() {
+        let counts: [OneWaySyncDifferenceGroup: Int] = [.toSync: 3, .onlyInDropbox: 2]
+        func verdict(_ ladder: OneWaySyncLadder, notDue: Int) -> OneWaySyncCompareVerdict {
+            OneWaySyncCompareVerdict.make(ladder: ladder, firstNeedsYou: nil, progress: nil, counts: counts, total: 5, notDue: notDue,
+                                          comparedAt: Self.now, lastSyncAt: Self.synced, now: Self.now)
+        }
+        #expect(verdict(.upToDate(asOf: Self.synced, skipped: 0), notDue: 1).head == "2 changes to sync")
+        let after = Self.now.addingTimeInterval(600)
+        let waiting = verdict(.deletions(3, after: after), notDue: 3)
+        #expect(waiting.head == "3 deletions can sync after \(OneWaySyncLadder.clock(after, now: Self.now))")
+        #expect(waiting.action == nil)
+        #expect(waiting.chips(counts) == [.onlyInDropbox])
+        #expect(verdict(.deletions(3, after: Self.now), notDue: 3).action == .syncNow)
+    }
+
+    /// When a row in Dropbox alone can go: once a sync saw it gone, a folder by its last file.
+    @Test func aRowGoneFromICloudKnowsWhenItCanGo() throws {
+        var record = Self.record()
+        record.files[0].iCloudGoneSince = 10_000
+        record.files[1].iCloudGoneSince = 20_000
+        let index = OneWaySyncCompareIndex(record: record, exclusions: OneWaySyncExclusions(), settings: OneWaySyncSettings(),
+                                           shared: ["Finance/Songs"])
+        let sorter = try #require(OneWaySyncDifferenceSorter(index: index, iCloudParent: Self.iCloud, dropboxParent: Self.dropbox,
+                                                             leftRoot: Self.iCloud, rightRoot: Self.dropbox, rowRoots: (Self.iCloud, Self.dropbox)))
+        #expect(sorter.removalDue(Self.row("Finance/Will.pdf", .missingOnLeft, dropbox: (3, 1_000))) == Date(timeIntervalSince1970: 11_800))
+        #expect(sorter.removalDue(Self.row("Finance/2026", .missingOnLeft, dropbox: (0, 1), folder: true)) == Date(timeIntervalSince1970: 21_800))
+        #expect(sorter.removalDue(Self.row("Finance/Matched.pdf", .missingOnLeft, dropbox: (3, 5_000))) == nil)
+        // A folder shared in iCloud is never the sync's to carry.
+        #expect(sorter.group(of: Self.row("Finance/Songs/a.mp3", .missingOnRight, iCloud: (3, 1))) == .notSynced)
+        #expect(sorter.group(of: Self.row("Finance/Songs 2/a.mp3", .missingOnRight, iCloud: (3, 1))) == .toSync)
+    }
+
     /// Compare scans again after the sync writes, so a scan older than the last sync is a
     /// moment's gap: its rows to sync aren't claimed, nor counted beside the sync's own words,
     /// where "3 to sync" would contradict "Dropbox is up to date".

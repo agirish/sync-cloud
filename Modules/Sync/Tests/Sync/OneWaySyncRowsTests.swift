@@ -113,6 +113,93 @@ import Testing
         #expect(rows.first?.buttons == [.stopSyncing, .retry])
     }
 
+    /// A folder shared in iCloud below a synced one never syncs: listed as skipped, by name, and
+    /// Dropbox's copies of its files are not called only in Dropbox. A file really only there is.
+    @Test func aSharedFolderInsideASyncedOneIsSkippedByName() async throws {
+        let world = try OneWayDiskWorld()
+        defer { world.remove() }
+        for side in [OneWaySyncSide.iCloud, .dropbox] { try run.write(world, side, "Family/Songs/a.mp3", "a") }
+        try run.write(world, .dropbox, "Family/own.pdf", "own")
+        let sync = try Sync(world: world, folders: ["Family"])
+        let look = sharedLook(sync, sharing: "Family/Songs")
+        #expect(look.plan.steps.isEmpty)
+        #expect(look.plan.waits.isEmpty)
+        #expect(look.plan.dropboxOnly == ["Family/own.pdf"])
+        #expect(look.skipped == [OneWaySyncSkippedItem(path: "Family/Songs", reason: OneWaySyncSkippedItem.sharedFolder)])
+        let skipped = try #require(OneWaySyncRows.rows(for: look, knownUnsynced: [], at: sync.now).first { $0.id == "ows:info:skipped" })
+        #expect(skipped.detail == "Songs, a folder you share in iCloud · nothing else waits")
+    }
+
+    /// Sharing a folder that already synced keeps Dropbox's copies: it isn't a move out. Only its
+    /// record goes, renamed since or not; a file moved into it from elsewhere still leaves.
+    @Test(arguments: [nil, "Family/Shared songs"] as [String?])
+    func sharingASyncedSubfolderKeepsDropboxsCopies(renamedTo: String?) async throws {
+        let world = try OneWayDiskWorld()
+        defer { world.remove() }
+        try run.write(world, .iCloud, "Family/Songs/Old/a.mp3", "a")
+        try run.write(world, .iCloud, "Family/Songs/b.mp3", "bb")
+        try run.write(world, .iCloud, "Family/c.mp3", "ccc")
+        let sync = try Sync(world: world, folders: ["Family"])
+        try await sync.run()
+        let shared = renamedTo ?? "Family/Songs"
+        if let renamedTo { try run.move(world, .iCloud, "Family/Songs", renamedTo) }
+        try run.move(world, .iCloud, "Family/c.mp3", shared + "/c.mp3")
+        let look = sharedLook(sync, sharing: shared)
+        #expect(look.plan.steps.filter { if case .moveToRemoved = $0.action { return true } else { return false } }.map(\.action)
+            == [.moveToRemoved(dropboxPath: "Family/c.mp3", cause: .movedOutInICloud(to: shared + "/c.mp3"))])
+        #expect(look.plan.dropboxOnly.isEmpty)
+        let result = try await sync.apply(look)
+        #expect(world.read(.dropbox, "Family/Songs/Old/a.mp3") == "a")
+        #expect(world.read(.dropbox, "Family/Songs/b.mp3") == "bb")
+        #expect(world.read(.dropbox, "Family/c.mp3") == nil)
+        #expect(result.record.files.isEmpty)
+    }
+
+    /// Moved out of a folder before it was shared: still synced, so its copy follows it out.
+    @Test func aFileMovedOutOfAFolderThenSharedStillMoves() async throws {
+        let world = try OneWayDiskWorld()
+        defer { world.remove() }
+        for name in ["tax", "team"] {
+            chflags(try world.write(.iCloud, "Family/Team/\(name).pdf", name).path, UInt32(UF_TRACKED))
+        }
+        let sync = try Sync(world: world, folders: ["Family"])
+        try await sync.run()
+        try run.move(world, .iCloud, "Family/Team/tax.pdf", "Family/tax.pdf")
+        let look = sharedLook(sync, sharing: "Family/Team")
+        #expect(look.plan.waits.isEmpty)
+        try await sync.apply(look)
+        #expect(world.read(.dropbox, "Family/tax.pdf") == "tax")
+        #expect(world.read(.dropbox, "Family/Team/tax.pdf") == nil)
+        #expect(world.read(.dropbox, "Family/Team/team.pdf") == "team")
+    }
+
+    /// The same for a folder moved out first, whose file is known only by its name below it.
+    @Test func aFolderMovedOutOfAFolderThenSharedStillMoves() async throws {
+        let world = try OneWayDiskWorld()
+        defer { world.remove() }
+        // No document ID: found again through its folder.
+        try world.write(.iCloud, "Family/Team/Taxes/a.pdf", "tax")
+        try run.write(world, .iCloud, "Family/Team/team.pdf", "team")
+        let sync = try Sync(world: world, folders: ["Family"])
+        try await sync.run()
+        try run.move(world, .iCloud, "Family/Team/Taxes", "Family/Taxes")
+        let look = sharedLook(sync, sharing: "Family/Team")
+        #expect(look.plan.waits.isEmpty)
+        #expect(look.plan.steps.map(\.action) == [
+            .moveFolderInDropbox(from: "Family/Team/Taxes", to: "Family/Taxes"), .forget(dropboxPath: "Family/Team/team.pdf"),
+        ], "the shared folder's own file is no longer SyncCloud's")
+        let result = try await sync.apply(look)
+        #expect(result.notDone.isEmpty)
+        #expect(world.read(.dropbox, "Family/Taxes/a.pdf") == "tax")
+        #expect(world.read(.dropbox, "Family/Team/team.pdf") == "team")
+    }
+
+    private func sharedLook(_ sync: Sync, sharing path: String) -> OneWaySyncLook {
+        let shared = sync.world.iCloud.appendingPathComponent(path).path
+        return OneWaySyncRun.look(record: sync.record, state: sync.state, exclusions: OneWaySyncExclusions(), places: sync.world.places,
+                                  download: false, now: sync.now, isShared: { $0.path == shared })
+    }
+
     /// A whole-sync stop goes as soon as its cause clears, by the cloud app status; the others
     /// wait for a pass.
     @Test func stopsClearWhenTheirCauseDoes() {

@@ -267,6 +267,10 @@ public struct OneWaySyncSavedState: Codable, Equatable, Sendable, OneWaySyncEmpt
     /// waited on the other Mac, whose list this Mac can't see, so they are offered as one group to
     /// confirm. Nil otherwise.
     public var takenOverAt: Int64?
+    /// The folders shared in iCloud inside synced ones, as the last sync found them, from the
+    /// iCloud parent: Compare leaves them out of what there is to sync, after a relaunch too. Nil,
+    /// in a state saved before it, reads as none.
+    public var sharedFolders: [String]?
 
     public init(
         version: Int = OneWaySyncSavedState.currentVersion, settings: OneWaySyncSettings = OneWaySyncSettings(),

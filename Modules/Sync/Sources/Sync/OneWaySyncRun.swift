@@ -6,16 +6,34 @@
 import Darwin
 import Events
 import Foundation
+import os
 
 /// One look at both sides: the listings, the plan made from them, and what the lister skipped.
 /// What *Sync Now* applies, and what the first run's preview and the review sheets show.
 public struct OneWaySyncLook: Sendable {
-    public var pass: OneWaySyncPass
+    public var pass: OneWaySyncPass { didSet { itemsByKey = LazyItems() } }
     public var plan: OneWaySyncPlan
     public var iCloud: OneWaySyncSideListing
     public var dropbox: OneWaySyncSideListing
     /// Offloaded iCloud files whose contents a decision still needs: compared only once downloaded.
     public var contentsLeftUnread: [String]
+    /// iCloud's items by path, folded once, when first asked: Reverse asks about every step of a
+    /// sync, and folding the whole listing for each took a large one many seconds.
+    var itemsByKey = LazyItems()
+
+    final class LazyItems: Sendable {
+        private let items = OSAllocatedUnfairLock<[String: OneWaySyncItem]?>(initialState: nil)
+
+        func item(_ key: String, in listing: OneWaySyncListing) -> OneWaySyncItem? {
+            items.withLock { items in
+                if let items { return items[key] }
+                let folded = Dictionary(listing.items.map { (OneWaySyncSide.iCloud.nameKey($0.path), $0) },
+                                        uniquingKeysWith: { first, _ in first })
+                items = folded
+                return folded[key]
+            }
+        }
+    }
     /// Dropbox files in the sync that aren't on this Mac. Dropbox keeps every file here
     /// (measured), so one that isn't stops the whole sync as unsupported.
     ///
@@ -53,10 +71,29 @@ public struct OneWaySyncLook: Sendable {
         })).sorted()
     }
 
+    /// Files found gone from iCloud less than 30 minutes ago: no step removes them yet, and nothing
+    /// waits for you about them.
+    public var deletionsNotDue: Int {
+        let now = Int64(pass.now.timeIntervalSince1970)
+        let recent = plan.goneSince.filter { now - $0.value < OneWaySyncPlanner.deletionDelay }
+        guard !recent.isEmpty, !plan.waits.isEmpty else { return recent.count }
+        let key = OneWaySyncSide.dropbox.nameKey
+        var files = Set<String>(), folders = Set<String>()
+        for wait in plan.waits {
+            switch wait.subject {
+            case .file(let iCloudPath, let dropboxPath): files.formUnion([iCloudPath, dropboxPath].compactMap { $0.map(key) })
+            case .folder(let name): folders.insert(key(name))
+            }
+        }
+        return pass.record.files.filter { file in
+            recent[file.key] != nil && !files.contains(key(file.iCloudPath)) && !files.contains(key(file.dropboxPath))
+                && !folders.contains(key(OneWaySyncPath.scope(ofFile: file.iCloudPath)))
+        }.count
+    }
+
     /// The iCloud item at `path`, as listed.
     public func iCloudItem(_ path: String) -> OneWaySyncItem? {
-        let key = OneWaySyncSide.iCloud.nameKey(path)
-        return pass.iCloud.items.first { OneWaySyncSide.iCloud.nameKey($0.path) == key }
+        itemsByKey.item(OneWaySyncSide.iCloud.nameKey(path), in: pass.iCloud)
     }
 
     /// The Dropbox item at `path`, as listed.
@@ -134,6 +171,8 @@ public struct OneWaySyncRunResult: Sendable {
     public var refused: [OneWaySyncSkippedItem]
     /// Written, but Dropbox didn't report the upload in time.
     public var unconfirmed: [String]
+    /// The Dropbox folders removed because nothing was left in them.
+    public var emptiedFolders: [String] = []
     /// Dropbox reported the account full for a file this pass wrote: the sync stops.
     public var dropboxFull = false
 
@@ -310,6 +349,7 @@ public enum OneWaySyncRun {
         exclude(exclusions, from: &iCloud.listing, side: .iCloud)
         exclude(exclusions, from: &dropbox.listing, side: .dropbox)
         exclude(setAside(iCloud.skipped, record: record), from: &dropbox.listing, side: .dropbox)
+        setAsideShared(iCloud, record: record, from: &dropbox.listing)
         // The loose files' row counts what *Add to Sync…* would sync: not files you stopped syncing.
         if !exclusions.files.isEmpty {
             let key = OneWaySyncSide.iCloud.nameKey
@@ -368,6 +408,52 @@ public enum OneWaySyncRun {
             }
         }
         return OneWaySyncExclusions(files: files)
+    }
+
+    /// What Dropbox holds of a folder shared in iCloud below a synced one: never seen, so its
+    /// files aren't called only in Dropbox while iCloud has them too, and a folder shared after it
+    /// synced isn't read as moved out, which would remove Dropbox's copies. Their records are
+    /// dropped and the copies left as they are. A file moved from elsewhere into the shared folder
+    /// still reads as moved out: its record names a place outside it.
+    ///
+    /// The folder is known by the path its record has too, for one renamed since. A file moved out
+    /// of it first, and now in iCloud somewhere the sync reads, is none of this: its copy follows.
+    static func setAsideShared(_ iCloud: OneWaySyncSideListing, record: OneWaySyncRecord, from dropbox: inout OneWaySyncListing) {
+        let shared = iCloud.skipped.filter { $0.reason == OneWaySyncSkippedItem.sharedFolder }.map(\.path)
+        guard !shared.isEmpty else { return }
+        let iKey = OneWaySyncSide.iCloud.nameKey, dKey = OneWaySyncSide.dropbox.nameKey
+        let sharedKeys = Set(shared.map(iKey))
+        let inodes = Set(iCloud.listing.items.filter { $0.kind == .folder && sharedKeys.contains(iKey($0.path)) }
+            .flatMap { $0.folderID?.allKeys ?? [] })
+        var iCloudFolders = sharedKeys, dropboxFolders = Set(shared.map(dKey))
+        for folder in record.subfolders where sharedKeys.contains(iKey(folder.iCloudPath))
+            || (folder.iCloudID?.allKeys ?? []).contains(where: inodes.contains) {
+            iCloudFolders.insert(iKey(folder.iCloudPath))
+            dropboxFolders.insert(dKey(folder.dropboxPath))
+        }
+        func isInside(_ key: String, _ folders: Set<String>) -> Bool {
+            var parent = OneWaySyncPath.parent(key)
+            while !parent.isEmpty {
+                if folders.contains(parent) { return true }
+                parent = OneWaySyncPath.parent(parent)
+            }
+            return false
+        }
+        // As the planner will match them: by ID, or by name below a folder that moved.
+        let matches = OneWaySyncMatcher.matchSide(.iCloud, record: record, listing: iCloud.listing).files
+        let inFolder = record.files.filter { isInside(iKey($0.iCloudPath), iCloudFolders) }
+        func movedOut(_ file: OneWaySyncFileRecord) -> Bool {
+            if case .found? = matches[file.key] { return true } else { return false }
+        }
+        let recorded = inFolder.filter { !movedOut($0) }
+        let following = Set(inFolder.filter(movedOut).map { dKey($0.dropboxPath) })
+        let paths = Set(recorded.map { dKey($0.dropboxPath) }), ids = Set(recorded.compactMap(\.dropboxID))
+        dropbox.items.removeAll { item in
+            guard item.kind == .file else { return false }
+            let key = dKey(item.path)
+            if following.contains(key) { return false }
+            return paths.contains(key) || item.documentID.map(ids.contains) == true || isInside(key, dropboxFolders)
+        }
     }
 
     /// On a first run, files only content can pair: one of a size and type on each side, with
@@ -539,8 +625,22 @@ public enum OneWaySyncRun {
         }
         // Nothing counts as synced until Dropbox reports the upload: each write still unreported
         // is listed as a pending upload (FR61-B10), and a refusal Dropbox reports later is heard.
-        @Sendable func saveRecord(_ outcomes: [OneWaySyncStepOutcome], _ written: [Written]) throws -> OneWaySyncRecord {
+        @Sendable func saveRecord(_ outcomes: [OneWaySyncStepOutcome], _ written: [Written], isProgress: Bool = false) throws -> OneWaySyncRecord {
             var record = recordAfter(outcomes)
+            // Folders gone from iCloud, and those the steps took files out of, are recorded until the
+            // emptied ones are removed: cut short before that, the next pass still asks about them.
+            // The record forgets a folder as soon as iCloud has none, before its files are removed.
+            if isProgress {
+                let kept = Set(record.subfolders.map(\.key))
+                record.subfolders += look.pass.record.subfolders.filter { !kept.contains($0.key) }
+                let known = Set(record.subfolders.map { OneWaySyncSide.dropbox.nameKey($0.dropboxPath) })
+                for path in foldersTakenFrom(plan, outcomes: outcomes).sorted()
+                where OneWaySyncPath.depth(path) > 1 && !known.contains(OneWaySyncSide.dropbox.nameKey(path)) {
+                    record.subfolders.append(OneWaySyncFolderRecord(
+                        key: record.nextKey, iCloudPath: path, dropboxPath: path, iCloudID: nil, dropboxID: nil, firstRunCompleted: true))
+                    record.nextKey += 1
+                }
+            }
             record.pendingUploads = pendingUploads(after: written, outcomes: outcomes, plan: plan, record: record, now: now())
             try store.saveRecord(record, firstRun: firstRun)
             return record
@@ -549,13 +649,13 @@ public enum OneWaySyncRun {
         // did unrecorded, and the next pass read those files' contents again to tell they were synced.
         let applied = await onWriteQueue {
             writeSteps(look, writer: writer, history: history, entry: entry?.id, holdingBack: holdingBack, isCancelled: isCancelled,
-                       now: now, saveProgressEvery: saveProgressEvery, saveProgress: { _ = try saveRecord($0, $1) }, progress: progress)
+                       now: now, saveProgressEvery: saveProgressEvery, saveProgress: { _ = try saveRecord($0, $1, isProgress: true) }, progress: progress)
         }
         var outcomes = applied.outcomes
-        // Files moved one by one out of a folder iCloud no longer has (its rename couldn't be one
-        // move): the folder they left goes, once nothing at all is left in it.
+        // Files removed from a folder iCloud no longer has, or moved one by one out of it (its
+        // rename couldn't be one move): the folder goes, once nothing at all is left in it.
         let emptied = await onWriteQueue {
-            removeFoldersLeftEmpty(plan, outcomes: applied.outcomes, iCloud: look.pass.iCloud, dropboxParent: dropboxParent)
+            removeFoldersLeftEmpty(plan, outcomes: applied.outcomes, record: look.pass.record, iCloud: look.pass.iCloud, dropboxParent: dropboxParent)
         }
         for line in LogNames.lines("One-way sync: removed folders left empty in Dropbox", emptied) { Logger.shared.info(line) }
         var refused: [OneWaySyncSkippedItem] = []
@@ -637,11 +737,18 @@ public enum OneWaySyncRun {
         }
 
         let done = Set(plan.steps.indices.filter { outcomes[$0].counts }.compactMap { plan.steps[$0].record })
+        // An answer for a file since put back, or its edit undone, is over: kept, it would let a
+        // later deletion of that file past the limit unasked.
+        let planned = Set(plan.steps.compactMap(\.record))
+        let settled = Set(state.confirmed.filter { key in
+            guard !planned.contains(key), plan.goneSince[key] == nil, case .found? = plan.matches.iCloud.files[key] else { return false }
+            return plan.notFullyListed.isEmpty
+        })
         let finished = now()
         state.lastSyncAt = OneWaySyncHistoryStore.seconds(finished)
         let lastSyncAt = state.lastSyncAt
         try savingState {
-            $0.confirmed.removeAll(where: done.contains)
+            $0.confirmed.removeAll { done.contains($0) || settled.contains($0) }
             $0.lastSyncAt = lastSyncAt
         }
         if let entry { historyLog.attempt { try history.finish(entry.id, now: finished) } }
@@ -657,7 +764,7 @@ public enum OneWaySyncRun {
             }
         }
         return OneWaySyncRunResult(look: look, record: record, outcomes: outcomes, notDone: notDone, refused: refused,
-                                   unconfirmed: unconfirmed, dropboxFull: dropboxFull)
+                                   unconfirmed: unconfirmed, emptiedFolders: emptied, dropboxFull: dropboxFull)
     }
 
     /// The record's uploads still to hear about: those carried from before (whose files are still
@@ -968,39 +1075,89 @@ public enum OneWaySyncRun {
         return (putBack, left)
     }
 
-    /// Removes, in Dropbox, each folder a move this pass took the last file out of, when iCloud
-    /// has no folder there any more and it holds nothing but Finder's `.DS_Store`; then its parent,
+    /// Removes, in Dropbox, each folder a move or removal this pass took the last file out of, when iCloud
+    /// has no folder there any more and it holds nothing but Finder's `.DS_Store` and empty folders; then its parent,
     /// the same way, up to (never including) the synced folder. A folder holding anything stays.
-    static func removeFoldersLeftEmpty(_ plan: OneWaySyncPlan, outcomes: [OneWaySyncStepOutcome], iCloud: OneWaySyncListing,
-                                       dropboxParent: URL) -> [String] {
+    ///
+    /// So does each folder the record has that iCloud no longer does, emptied by an earlier pass, an
+    /// answer or by hand: after this pass the record forgets it, and nothing would ask again. Not
+    /// below a synced folder that couldn't be listed fully, that isn't in iCloud by its recorded
+    /// name or that waits as a whole (the record keeps those), nor below a folder whose move didn't
+    /// go through.
+    static func removeFoldersLeftEmpty(_ plan: OneWaySyncPlan, outcomes: [OneWaySyncStepOutcome], record: OneWaySyncRecord,
+                                       iCloud: OneWaySyncListing, dropboxParent: URL) -> [String] {
         // A Dropbox path is compared as Dropbox compares names: a synced folder "Family" in iCloud
         // may be "family" in Dropbox.
         let key = OneWaySyncSide.dropbox.nameKey
         let iCloudFolders = Set(iCloud.items.filter { $0.kind == .folder }.map { key($0.path) })
-        var left = Set<String>()
-        for (index, step) in plan.steps.enumerated() where outcomes[index].happened {
-            guard case .moveInDropbox(let from, let to) = step.action,
-                  OneWaySyncSide.dropbox.nameKey(OneWaySyncPath.parent(from)) != OneWaySyncSide.dropbox.nameKey(OneWaySyncPath.parent(to))
-            else { continue }
-            left.insert(OneWaySyncPath.parent(from))
+        var left = foldersTakenFrom(plan, outcomes: outcomes)
+        do {
+            var held = Set(plan.notFullyListed.map(key))
+            for wait in plan.waits { if case .folder(let name) = wait.subject { held.insert(key(name)) } }
+            let unmoved = plan.steps.indices.compactMap { index -> String? in
+                guard !outcomes[index].happened, case .moveFolderInDropbox(let from, _) = plan.steps[index].action else { return nil }
+                return key(from)
+            }
+            for folder in record.subfolders where !held.contains(key(OneWaySyncPath.top(folder.iCloudPath)))
+                && !held.contains(key(OneWaySyncPath.top(folder.dropboxPath)))
+                && !unmoved.contains(where: { OneWaySyncDisk.isWithin(key(folder.dropboxPath), $0) })
+                && iCloudFolders.contains(key(OneWaySyncPath.top(folder.iCloudPath)))
+                && !iCloudFolders.contains(key(folder.iCloudPath)) {
+                left.insert(folder.dropboxPath)
+            }
         }
         var removed: [String] = []
-        for start in left.sorted(by: { OneWaySyncPath.depth($0) > OneWaySyncPath.depth($1) }) {
+        nextFolder: for start in left.sorted(by: { OneWaySyncPath.depth($0) > OneWaySyncPath.depth($1) }) {
             var folder = start
             while OneWaySyncPath.depth(folder) > 1, !iCloudFolders.contains(key(folder)),
                   let url = try? OneWaySyncDisk.url(folder, in: dropboxParent), OneWaySyncDisk.kind(at: url.path) == .folder,
-                  let names = try? FileManager.default.contentsOfDirectory(atPath: url.path), names.allSatisfy({ $0 == ".DS_Store" }) {
-                unlink(url.appendingPathComponent(".DS_Store").path)
-                guard rmdir(url.path) == 0 else { break }
-                removed.append(folder)
+                  let below = emptyFolders(in: url.path) {
+                // Deepest first; each is removed only while it is empty.
+                for path in below + [""] {
+                    let full = path.isEmpty ? url.path : url.path + "/" + path
+                    unlink(full + "/.DS_Store")
+                    guard rmdir(full) == 0 else { continue nextFolder }
+                    removed.append(path.isEmpty ? folder : folder + "/" + path)
+                }
                 folder = OneWaySyncPath.parent(folder)
             }
         }
         return removed
     }
 
+    /// The Dropbox folders the steps that went through moved a file out of, or removed one from.
+    private static func foldersTakenFrom(_ plan: OneWaySyncPlan, outcomes: [OneWaySyncStepOutcome]) -> Set<String> {
+        let key = OneWaySyncSide.dropbox.nameKey
+        var left = Set<String>()
+        for (index, step) in plan.steps.enumerated() where outcomes[index].happened {
+            switch step.action {
+            case .moveInDropbox(let from, let to) where key(OneWaySyncPath.parent(from)) != key(OneWaySyncPath.parent(to)):
+                left.insert(OneWaySyncPath.parent(from))
+            case .moveToRemoved(let path, _), .forget(let path):
+                left.insert(OneWaySyncPath.parent(path))
+            default:
+                continue
+            }
+        }
+        return left
+    }
+
+    /// The folders inside the one at `path`, deepest first, when it holds nothing but them and
+    /// Finder's `.DS_Store`; nil when it holds anything else, a package included.
+    private static func emptyFolders(in path: String) -> [String]? {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: path) else { return nil }
+        var folders: [String] = []
+        for name in names where name != ".DS_Store" {
+            let full = path + "/" + name
+            guard OneWaySyncDisk.kind(at: full) == .folder, !OneWaySyncChangeCount.isPackage(name, at: full),
+                  let below = emptyFolders(in: full) else { return nil }
+            folders += below.map { name + "/" + $0 } + [name]
+        }
+        return folders
+    }
+
     /// The iCloud file a copy or replace writes from.
-    static func iCloudPath(of action: OneWaySyncAction) -> String? {
+    public static func iCloudPath(of action: OneWaySyncAction) -> String? {
         switch action {
         case .copy(let from, _, _): return from
         case .replace(_, let with, _, _): return with

@@ -349,7 +349,9 @@ extension OneWaySyncController {
                 return "SyncCloud couldn’t save which files stay in Dropbox: \(OneWaySyncRun.describe(error))"
             }
         }
-        if !go.isEmpty { saveState { $0.confirmed = Array(Set($0.confirmed).union(go.map(\.record))).sorted() } }
+        if !go.isEmpty, !saveState({ $0.confirmed = Array(Set($0.confirmed).union(go.map(\.record))).sorted() }) {
+            return "SyncCloud couldn’t save your answer, so nothing was removed. Try again."
+        }
         Logger.shared.info("One-way sync: \(go.count) removals confirmed, \(keep.count) kept in Dropbox")
         syncNow()
         return nil
@@ -533,7 +535,8 @@ extension OneWaySyncController {
         let look = await freshLook()
         let alert = NSAlert()
         alert.messageText = "Resume one-way sync?"
-        alert.informativeText = look.map { Self.resumeSummary($0.summary, waiting: $0.plan.waits.filter(\.reason.needsYou).count) }
+        alert.informativeText = look.map { Self.resumeSummary($0.summary, waiting: $0.plan.waits.filter(\.reason.needsYou).count,
+                                                                     deletionsLater: $0.deletionsNotDue) }
             ?? "SyncCloud couldn’t look at both sides just now; the next sync checks them first."
         alert.addButton(withTitle: "Resume and Sync Now")
         alert.addButton(withTitle: "Resume")
@@ -547,13 +550,17 @@ extension OneWaySyncController {
 
     /// "The next sync copies 12, replaces 3 with iCloud's newer version, renames or moves 2 and
     /// moves 1 to SyncCloud Removed; 1 waits for you."
-    nonisolated static func resumeSummary(_ summary: OneWaySyncSummary, waiting: Int) -> String {
+    nonisolated static func resumeSummary(_ summary: OneWaySyncSummary, waiting: Int, deletionsLater: Int = 0) -> String {
         var parts: [String] = []
         if summary.copies > 0 { parts.append("copies \(summary.copies.formatted())") }
         if summary.replaces > 0 { parts.append("replaces \(summary.replaces.formatted()) with iCloud’s newer version") }
         if summary.moves > 0 { parts.append("renames or moves \(summary.moves.formatted())") }
         if summary.removals > 0 { parts.append("moves \(summary.removals.formatted()) to SyncCloud Removed") }
         var text = parts.isEmpty ? "The next sync has nothing to copy." : "The next sync " + ListFormatter.localizedString(byJoining: parts) + "."
+        if deletionsLater > 0 {
+            text += deletionsLater == 1 ? " 1 file gone from iCloud is removed later, once it has been gone 30 minutes."
+                : " \(deletionsLater.formatted()) files gone from iCloud are removed later, once they have been gone 30 minutes."
+        }
         if waiting > 0 { text += waiting == 1 ? " 1 thing waits for you." : " \(waiting.formatted()) things wait for you." }
         return text
     }

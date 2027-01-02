@@ -103,6 +103,7 @@ public struct OneWaySyncStatusPill: View {
         case .changes(let count, let since):
             return (count == 1 ? "1 change" : "\(count.formatted()) changes") + " since \(day(since)) · Sync Now"
         case .changesMayBeWaiting: return "Changes may be waiting · Sync Now"
+        case .deletions(_, let after): return ladder.title() + (Date() >= after ? " · Sync Now" : "")
         case .notYetSynced: return "Not synced yet · Sync Now"
         case .needsYou: return ladder.title() + " · Review…"
         default: return ladder.title()
@@ -115,7 +116,7 @@ public struct OneWaySyncStatusPill: View {
         case .none: return OneWaySyncPalette.copy
         case .stopped?, .needsYou?: return OneWaySyncPalette.hold
         case .upToDate?: return OneWaySyncPalette.ok
-        case .changes?, .changesMayBeWaiting?: return (LiquidGlassHue(rawValue: hueRaw) ?? .blue).accentColor
+        case .changes?, .changesMayBeWaiting?, .deletions?: return (LiquidGlassHue(rawValue: hueRaw) ?? .blue).accentColor
         default: return OneWaySyncPalette.copy
         }
     }
@@ -196,7 +197,7 @@ public struct OneWaySyncSidebarSection: View {
                                     .scaledFont(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(OneWaySyncPalette.hold)
                                     .monospacedDigit()
-                            } else if case .changes(let count, _)? = controller.ladder {
+                            } else if let count = controller.ladder?.changeCount {
                                 // What changed since the last sync, in the accent: a suggestion, not a problem.
                                 Text(count.formatted())
                                     .scaledFont(.system(size: 11, weight: .semibold))
@@ -437,13 +438,27 @@ public struct OneWaySyncHistoryEntryRow: View {
         Date(timeIntervalSince1970: TimeInterval(entry.startedAt))
     }
 
-    /// "Synced 4 · 32 wait for you": the changes a sync made, never the files it found already the
-    /// same. The row's time stands beside it.
+    /// "Synced 4 · Removed 2 · 32 wait for you": the changes a sync made, what it took out of
+    /// Dropbox on its own, never the files it found already the same. The row's time stands beside it.
     public static func headline(_ entry: OneWaySyncHistoryEntry) -> String {
-        let done = changedSteps(entry).filter { $0.status == .confirmed }.count
+        let changed = changedSteps(entry)
+        let confirmed = changed.filter { $0.status == .confirmed }
+        let removed = confirmed.filter { if case .moveToRemoved = $0.step.action { return true } else { return false } }.count
+        let done = confirmed.count - removed
+        let failed = changed.filter {
+            switch $0.status {
+            case .failed, .skipped: return true
+            default: return false
+            }
+        }.count
+        let uploading = entry.finishedAt == nil ? 0 : changed.filter { $0.status == .applied }.count
         let held = entry.held.count
         var parts: [String] = []
-        if done > 0 || held == 0 { parts.append("Synced \(done.formatted())") }
+        if done > 0 || (held == 0 && removed == 0 && failed == 0 && uploading == 0) { parts.append("Synced \(done.formatted())") }
+        if removed > 0 { parts.append("Removed \(removed.formatted())") }
+        // What didn't make it is said, or a sync most of whose files failed reads as a small one.
+        if failed > 0 { parts.append("\(failed.formatted()) didn’t go through") }
+        if uploading > 0 { parts.append("\(uploading.formatted()) still uploading when it ended") }
         if held > 0 { parts.append("\(held.formatted()) wait\(held == 1 ? "s" : "") for you") }
         if entry.finishedAt == nil { parts.append("cut short") }
         return parts.joined(separator: " · ")
@@ -637,7 +652,7 @@ public enum OneWaySyncWords {
         switch status {
         case .pending: return "Not started"
         case .started: return "Started"
-        case .applied: return "Not yet uploaded"
+        case .applied: return "Still uploading when the sync ended"
         case .confirmed: return "Done"
         case .skipped(let why): return "Skipped: \(why)"
         case .failed(let why): return "Failed: \(why)"
@@ -742,6 +757,7 @@ public struct OneWaySyncCompareBar: View {
     @ObservedObject var center: ActivityCenter
     let counts: [OneWaySyncDifferenceGroup: Int]
     let total: Int
+    let notDue: Int
     /// When the folders behind the rows were read (`FileSyncManager.lastScanReadAt`).
     let comparedAt: Date?
     /// "2m ago", and whether the scan is old or the folders changed since: the count pill's age,
@@ -757,7 +773,7 @@ public struct OneWaySyncCompareBar: View {
     @Environment(\.colorScheme) private var colorScheme
 
     public init(controller: OneWaySyncController = .shared, center: ActivityCenter = .shared,
-                counts: [OneWaySyncDifferenceGroup: Int], total: Int, comparedAt: Date?,
+                counts: [OneWaySyncDifferenceGroup: Int], total: Int, notDue: Int = 0, comparedAt: Date?,
                 age: String? = nil, ageIsStale: Bool = false, ageHelp: String? = nil, ageSpoken: String? = nil,
                 onShow: @escaping (OneWaySyncDifferenceGroup) -> Void = { _ in },
                 onScanAgain: @escaping () -> Void) {
@@ -765,6 +781,7 @@ public struct OneWaySyncCompareBar: View {
         self.center = center
         self.counts = counts
         self.total = total
+        self.notDue = notDue
         self.comparedAt = comparedAt
         self.age = age
         self.ageIsStale = ageIsStale
@@ -779,7 +796,7 @@ public struct OneWaySyncCompareBar: View {
     public var body: some View {
         // "9:45 PM" becomes "yesterday, 9:45 PM" after midnight.
         TimelineView(.everyMinute) { context in
-            if let verdict = controller.compareVerdict(counts: counts, total: total, comparedAt: comparedAt,
+            if let verdict = controller.compareVerdict(counts: counts, total: total, notDue: notDue, comparedAt: comparedAt,
                                                        now: context.date) {
                 row(verdict)
             }
@@ -929,7 +946,7 @@ public struct OneWaySyncComparePill: View {
                                    now: Date = Date()) -> OneWaySyncCompareVerdict? {
         let comparedAt = syncManager.lastScanReadAt ?? syncManager.lastScanDate
         guard let groups = controller.differenceGroups(syncManager.differences, scannedAt: comparedAt) else { return nil }
-        return controller.compareVerdict(counts: groups.counts, total: groups.total, comparedAt: comparedAt, now: now)
+        return controller.compareVerdict(counts: groups.counts, total: groups.total, notDue: groups.notDue, comparedAt: comparedAt, now: now)
     }
 
     /// What the header reserves for the pill: its words, the mark and the capsule.

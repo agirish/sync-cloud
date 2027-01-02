@@ -43,6 +43,8 @@ public struct ActivityNowView: View {
     @ObservedObject var center: ActivityCenter
     /// The cloud app status, whose rows the band lists.
     @ObservedObject var cloudApps: CloudAppMonitor
+    /// One-way sync, whose running pass is listed under the runs.
+    @ObservedObject var oneWay: OneWaySyncController
     /// Why writes wait while a long run goes; a row's Undo waits too.
     let runWriteLock: String?
     /// The popover's foot, "Open as Window"; the window itself has none.
@@ -51,8 +53,10 @@ public struct ActivityNowView: View {
     let now: Date
 
     public init(runs: [ProgressCapsuleListedRun], center: ActivityCenter, runWriteLock: String?,
-                now: Date = Date(), cloudApps: CloudAppMonitor = .shared, onOpenWindow: (() -> Void)? = nil) {
-        self.runs = runs
+                now: Date = Date(), cloudApps: CloudAppMonitor = .shared, oneWay: OneWaySyncController = .shared,
+                onOpenWindow: (() -> Void)? = nil) {
+        self.runs = runs + [oneWay.listedRun].compactMap { $0 }
+        self.oneWay = oneWay
         self.center = center
         self.cloudApps = cloudApps
         self.runWriteLock = runWriteLock

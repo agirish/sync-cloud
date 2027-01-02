@@ -155,6 +155,22 @@ import Sync
         #expect(OneWaySyncHistoryEntryRow.headline(entry) == "Synced \(1_500.formatted())")
     }
 
+    /// What a sync took out of Dropbox, and what didn't make it, each have their own count.
+    @Test func historyNamesRemovalsAndWhatDidntGoThrough() {
+        func headline(_ steps: [(OneWaySyncAction, OneWaySyncHistoryStep.Status)], finished: Bool = true) -> String {
+            OneWaySyncHistoryEntryRow.headline(OneWaySyncHistoryEntry(
+                firstRun: UUID(), startedAt: 1_790_000_000, steps: steps.map { OneWaySyncHistoryStep(step: OneWaySyncStep(action: $0.0), status: $0.1) },
+                held: [], finishedAt: finished ? 1_790_000_100 : nil))
+        }
+        let copy = OneWaySyncAction.copy(from: "F/a", to: "F/a", needsDownload: false)
+        let remove = OneWaySyncAction.moveToRemoved(dropboxPath: "F/b", cause: .deletedInICloud)
+        #expect(headline(Array(repeating: (remove, .confirmed), count: 2_057)) == "Removed \(2_057.formatted())")
+        #expect(headline([(copy, .confirmed), (remove, .confirmed)]) == "Synced 1 · Removed 1")
+        #expect(headline([(copy, .failed("no")), (copy, .skipped("changed"))]) == "2 didn’t go through")
+        #expect(headline([(copy, .confirmed), (copy, .applied)]) == "Synced 1 · 1 still uploading when it ended")
+        #expect(headline([]) == "Synced 0")
+    }
+
     /// History's right-hand column says what a step did.
     @Test func historySaysWhatEachStepDid() {
         func outcome(_ action: OneWaySyncAction, _ status: OneWaySyncHistoryStep.Status = .confirmed, emptied: [String]? = nil) -> String {
@@ -169,7 +185,7 @@ import Sync
         #expect(OneWaySyncWords.paths(.moveFolderInDropbox(from: "F/Receipts", to: "F/Receipts 2026")) == "F/Receipts/ → F/Receipts 2026/")
         #expect(outcome(.replace(dropboxPath: "F/a", with: "F/a", needsDownload: false, previousIsDropboxEdit: false), emptied: ["x"])
                 .hasSuffix("the oldest kept version went to Dropbox’s deleted files"))
-        #expect(outcome(.copy(from: "F/a", to: "F/a", needsDownload: false), .applied) == "Not yet uploaded")
+        #expect(outcome(.copy(from: "F/a", to: "F/a", needsDownload: false), .applied) == "Still uploading when the sync ended")
         #expect(OneWaySyncWords.why(.overRemovalLimit) == "Over the removal limit")
         #expect(OneWaySyncWords.why(.editedInDropbox) == "Edited in Dropbox")
     }
@@ -192,9 +208,6 @@ import Sync
     }
 
     @Test func countsOfOneReadAsOne() {
-        let one = [OneWaySyncPendingRemoval(record: 1, iCloudPath: "Legal/a", kind: .deleted)]
-        #expect(OneWaySyncReviewSheet.title(folder: "Legal", pending: one, loaded: true) == "Legal: 1 removal")
-        #expect(OneWaySyncReviewSheet.title(folder: "Legal", pending: [], loaded: false) == "Legal: Review")
         #expect(OneWaySyncEmptySheet.title(count: 1, bytes: 10, loaded: true).hasPrefix("SyncCloud Removed · 1 item · "))
         #expect(OneWaySyncEmptySheet.title(count: 0, bytes: 0, loaded: false) == "SyncCloud Removed")
         let now = Date(timeIntervalSince1970: 1_790_000_000)
@@ -207,6 +220,8 @@ import Sync
     @Test func resumeSaysWhatTheNextSyncWouldDo() {
         var summary = OneWaySyncSummary()
         #expect(OneWaySyncController.resumeSummary(summary, waiting: 0) == "The next sync has nothing to copy.")
+        #expect(OneWaySyncController.resumeSummary(summary, waiting: 0, deletionsLater: 1)
+                == "The next sync has nothing to copy. 1 file gone from iCloud is removed later, once it has been gone 30 minutes.")
         summary.copies = 12
         summary.removals = 1
         let text = OneWaySyncController.resumeSummary(summary, waiting: 1)

@@ -634,7 +634,7 @@ public struct DifferencesView: View {
         withScanFreshness { dressing in
             OneWaySyncCompareBar(
                 controller: hookup.controller, center: hookup.center,
-                counts: groups.counts, total: groups.total,
+                counts: groups.counts, total: groups.total, notDue: groups.notDue,
                 comparedAt: syncManager.lastScanReadAt ?? syncManager.lastScanDate,
                 age: dressing.barAge, ageIsStale: dressing.isStale, ageHelp: dressing.help,
                 ageSpoken: dressing.spokenDetail,

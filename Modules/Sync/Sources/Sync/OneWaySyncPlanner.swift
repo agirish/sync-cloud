@@ -1099,7 +1099,10 @@ private struct PlanBuilder {
                 wait(index, .overRemovalLimit)
             }
         }
-        return verdict.overAcrossFolders ? .overRemovalLimitAcrossFolders(count: verdict.acrossCount) : nil
+        // What waits, as Review lists it: the day's changes that already went through count toward
+        // the limit, but don't wait.
+        let waiting = Set(candidates.compactMap { ops[$0].counted?.file }).count
+        return verdict.overAcrossFolders ? .overRemovalLimitAcrossFolders(count: waiting) : nil
     }
 
     mutating func wait(_ index: Int, _ reason: OneWaySyncWaitReason) {

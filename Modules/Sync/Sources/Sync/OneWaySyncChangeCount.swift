@@ -16,6 +16,9 @@ public struct OneWaySyncChangeScope: Sendable {
         var size: Int64
         /// Whole seconds since 1970.
         var modified: Int64
+        /// A sync has seen it gone from iCloud: still being gone is no change on either side, and
+        /// the deletion is counted by ``OneWaySyncDeletionsWaiting``, which knows when it can sync.
+        var isKnownGone = false
     }
 
     /// Canonical paths, as the watcher's roots are spelled.
@@ -71,8 +74,10 @@ public struct OneWaySyncChangeScope: Sendable {
                 folders[.dropbox]?.insert(d(folder.dropboxPath))
             }
             for file in record.files {
-                files[.iCloud]?[i(file.iCloudPath)] = Recorded(size: file.size, modified: file.modified)
-                files[.dropbox]?[d(file.dropboxPath)] = Recorded(size: file.size, modified: file.dropboxModified ?? file.modified)
+                files[.iCloud]?[i(file.iCloudPath)] = Recorded(size: file.size, modified: file.modified,
+                                                                         isKnownGone: file.iCloudGoneSince != nil)
+                files[.dropbox]?[d(file.dropboxPath)] = Recorded(size: file.size, modified: file.dropboxModified ?? file.modified,
+                                                                          isKnownGone: file.iCloudGoneSince != nil)
             }
             for file in record.refused {
                 files[.iCloud]?[i(file.iCloudPath)] = Recorded(size: file.size, modified: file.modified)
@@ -419,7 +424,7 @@ public final class OneWaySyncChangeCount: @unchecked Sendable {
     /// judged against the record it saved (``use(_:)`` first). What changed before it started is
     /// synced, waits in Now's rows, or is nothing to sync (a Dropbox-only file): the count starts
     /// again, except for what the pass left for a later one (`leftForLater`, paths from the
-    /// parents, see ``OneWaySyncRunResult/leftForLater(record:)``) that still differs. What changed
+    /// parents, see ``OneWaySyncRunResult/leftForLater()``) that still differs. What changed
     /// while it ran still counts if it differs from the new record. A pass you stopped reset
     /// nothing it didn't sync: every item is read again.
     public func passCompleted(startedAt: UInt64, stopped: Bool, leftForLater: [String] = []) {
@@ -475,6 +480,10 @@ public final class OneWaySyncChangeCount: @unchecked Sendable {
         /// Keyed by the tagged path: the same folder names are on both sides.
         private var packages: [String: Bool] = [:]
         private var answers: [String: Bool?] = [:]
+        /// Whether each iCloud folder asked about is shared, or inside one that is.
+        private var shared: [String: Bool] = [:]
+        /// A test's way in; the real one reads `ubiquitousItemIsShared`.
+        var isShared: @Sendable (URL) -> Bool = OneWaySyncLister.reportsShared
 
         init(scope: OneWaySyncChangeScope) { self.scope = scope }
 
@@ -517,8 +526,19 @@ public final class OneWaySyncChangeCount: @unchecked Sendable {
         mutating func differs(_ side: OneWaySyncSide, _ path: String, isPackage: Bool) -> Bool? {
             let tagged = OneWaySyncChangeScope.tag(side, path)
             if let known = answers[tagged] { return known }
-            let answer = read(side, path, isPackage: isPackage)
+            var answer = read(side, path, isPackage: isPackage)
+            // Never synced: an item the record doesn't have, in a folder shared in iCloud or one itself.
+            if side == .iCloud, answer == true, !isRecorded(side, path), isInShared(path) { answer = false }
             answers[tagged] = answer
+            return answer
+        }
+
+        /// Whether iCloud's `path`, or a folder above it below its synced folder, is shared.
+        private mutating func isInShared(_ path: String) -> Bool {
+            guard !path.isEmpty, !OneWaySyncPath.isLoose(path) else { return false }
+            if let known = shared[path] { return known }
+            let answer = isShared(URL(fileURLWithPath: scope.parent(.iCloud) + "/" + path)) || isInShared(OneWaySyncPath.parent(path))
+            shared[path] = answer
             return answer
         }
 
@@ -528,8 +548,9 @@ public final class OneWaySyncChangeCount: @unchecked Sendable {
             let full = scope.parent(side) + "/" + path
             var info = stat()
             guard lstat(full, &info) == 0 else {
-                // Gone, or unreadable: a change only where the record had something.
-                return isRecorded(side, path)
+                // Gone, or unreadable: a change only where the record had something a sync hasn't
+                // already seen gone.
+                return isRecorded(side, path) && recorded?.isKnownGone != true
             }
             switch info.st_mode & S_IFMT {
             case S_IFREG:
@@ -574,12 +595,11 @@ public final class OneWaySyncChangeCount: @unchecked Sendable {
 
 extension OneWaySyncRunResult {
     /// What this pass left for a later one, as paths from the parents: steps that didn't go through
-    /// (stopped, still changing in Dropbox, Dropbox full), deletions still inside their 30 minutes
-    /// (`record` is the one the pass saved), and folders not fully listed. A change there still
-    /// counts after the pass.
-    public func leftForLater(record: OneWaySyncRecord) -> [String] {
+    /// (stopped, still changing in Dropbox, Dropbox full), and folders not fully listed. A change
+    /// there still counts after the pass. A deletion inside its 30 minutes isn't one: the record
+    /// holds it, and ``OneWaySyncDeletionsWaiting`` counts it.
+    public func leftForLater() -> [String] {
         var paths = look.plan.steps.indices.filter { !outcomes[$0].counts }.flatMap { OneWaySyncRun.dropboxPaths(of: look.plan.steps[$0].action) }
-        for file in record.files where file.iCloudGoneSince != nil { paths += [file.iCloudPath, file.dropboxPath] }
         paths += look.plan.notFullyListed
         return Array(Set(paths)).sorted()
     }

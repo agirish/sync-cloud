@@ -8,13 +8,16 @@ import Darwin
 import Foundation
 
 /// Something the lister left out on purpose, which Now lists as skipped: a symlink, a live
-/// library, a package holding a symlink, or a name Dropbox won't take.
+/// library, a package holding a symlink, a folder shared in iCloud, or a name Dropbox won't take.
 public struct OneWaySyncSkippedItem: Equatable, Sendable {
     /// The reason for a name Dropbox never syncs, and for a copy Dropbox refused.
     public static let dropboxWontTakeIt = "Dropbox won’t take it"
     /// The reason for an iCloud package with a symlink inside (an app's `Versions/Current`): no
     /// symlink is copied, so it can't go whole.
     public static let holdsSymlink = "holds a symlink"
+    /// The reason for a folder below a synced one that is shared in iCloud, listed once for
+    /// everything in it. Shared folders never sync.
+    public static let sharedFolder = "a shared folder"
 
     public var path: String
     public var reason: String
@@ -239,7 +242,9 @@ public struct OneWaySyncLister: Sendable {
                         listed.items.append(folderItem(path, info: info, excluded: folderExcluded))
                         continue
                     }
-                    let sharedHere = folderExcluded || isShared(url)
+                    let isSharedFolder = !folderExcluded && isShared(url)
+                    if isSharedFolder { listed.skipped.append(OneWaySyncSkippedItem(path: path, reason: OneWaySyncSkippedItem.sharedFolder)) }
+                    let sharedHere = folderExcluded || isSharedFolder
                     listed.items.append(folderItem(path, info: info, excluded: sharedHere))
                     pending.append((path, sharedHere))
                 } else if !list(path, url: url, info: info, excluded: folderExcluded, into: &listed) {

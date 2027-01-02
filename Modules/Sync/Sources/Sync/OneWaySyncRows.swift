@@ -21,7 +21,8 @@ public enum OneWaySyncStopReason: Equatable, Sendable {
     case needsNewFirstRun(OneWaySyncNewFirstRunReason)
     case twoMacsClaim
     case markerUnavailable
-    case overRemovalLimitAcrossFolders(count: Int)
+    /// `replacements` of `count` are edits waiting to go over Dropbox's copies, not removals.
+    case overRemovalLimitAcrossFolders(count: Int, replacements: Int = 0)
     case lowDiskSpace(needed: Int64, free: Int64)
     /// Dropbox files in the synced folders not on this Mac (online-only): unsupported.
     case dropboxFilesNotHere(count: Int)
@@ -145,8 +146,9 @@ public enum OneWaySyncRows {
         case .markerUnavailable:
             return row("marker", "Sync stopped: Dropbox’s marker for this sync couldn’t be read",
                        "It says which Mac syncs. SyncCloud tries again at the next sync.", [.retry])
-        case .overRemovalLimitAcrossFolders(let count):
-            return row("limit", "\(count) removals wait for you, across folders",
+        case .overRemovalLimitAcrossFolders(let count, let replacements):
+            return row("limit", "\(count.formatted()) \(limitWhat(removals: count - replacements, replacements: replacements)) "
+                       + "\(count == 1 ? "waits" : "wait") for you, across folders",
                        "Over the removal limit across all folders: nothing syncs until you review them.", [.review])
         case .lowDiskSpace(let needed, let free):
             return row("disk", "Sync stopped: this Mac is low on space",
@@ -215,7 +217,8 @@ public enum OneWaySyncRows {
         /// parent's name alone would read as all of it, and clash with a synced folder of that name.
         func named(_ folder: String) -> String { folder.isEmpty ? "Files directly in \(parent)" : folder }
         if case .overRemovalLimitAcrossFolders(let count) = plan.stop {
-            rows.append(stop(.overRemovalLimitAcrossFolders(count: count), at: now))
+            let replaced = Set(OneWaySyncAnswers.pendingRemovals(in: look, folder: nil).filter { $0.kind == .replaced }.map(\.record)).count
+            rows.append(stop(.overRemovalLimitAcrossFolders(count: count, replacements: min(count, replaced)), at: now))
         }
 
         // Over the limit in one folder: one row per folder, its removals listed in Review.
@@ -232,13 +235,12 @@ public enum OneWaySyncRows {
         }
         for (folder, count) in overLimit.sorted(by: { $0.key < $1.key }) {
             let total = count.removals + count.replacements
-            let what = count.replacements == 0 ? (total == 1 ? "removal" : "removals")
-                : count.removals == 0 ? (total == 1 ? "replacement" : "replacements") : "removals and replacements"
+            let what = limitWhat(removals: count.removals, replacements: count.replacements)
             let over = folder.isEmpty ? "the files directly in \(parent)" : folder
             // "…for Legal in 24 hours" would read "…directly in Documents in 24 hours".
             rows.append(OneWaySyncNotice(
                 id: "ows:folder:\(folder):limit", kind: .needsYou, scope: .folder(folder),
-                title: "\(named(folder)): \(total) \(what) \(total == 1 ? "waits" : "wait") for you",
+                title: "\(named(folder)): \(total.formatted()) \(what) \(total == 1 ? "waits" : "wait") for you",
                 detail: "Over the 24-hour removal limit for \(over). Everything else keeps syncing.",
                 buttons: [.review], raisedAt: now))
         }
@@ -257,7 +259,7 @@ public enum OneWaySyncRows {
             if folder.isEmpty {
                 // A file directly in the parent couldn't be read, on one side or the other.
                 rows.append(OneWaySyncNotice(
-                    id: "ows:folder::listing", kind: .needsYou, scope: .folder(folder),
+                    id: "ows:folder:" + listingSuffix, kind: .needsYou, scope: .folder(folder),
                     title: "The files directly in \(parent) couldn’t all be read",
                     detail: OneWaySyncPass.iCloudParentLooksEmptied(record: look.pass.record, iCloud: look.pass.iCloud)
                         ? "iCloud’s \(parent) reads as if emptied all at once. None of them syncs, and nothing anywhere is removed, until it reads normally."
@@ -265,14 +267,14 @@ public enum OneWaySyncRows {
                     buttons: [.retry], raisedAt: now))
             } else if iCloudIncomplete.contains(OneWaySyncSide.iCloud.nameKey(folder)) {
                 rows.append(OneWaySyncNotice(
-                    id: "ows:folder:\(folder):listing", kind: .needsYou, scope: .folder(folder),
+                    id: "ows:folder:\(folder)" + listingSuffix, kind: .needsYou, scope: .folder(folder),
                     title: "iCloud hasn’t listed \(folder) fully on this Mac",
                     detail: "Nothing in it syncs, and nothing anywhere is removed, until it has.",
                     buttons: [.downloadFolderList], raisedAt: now))
             } else {
                 // Dropbox's side: a folder in it that couldn't be read, or isn't on this Mac.
                 rows.append(OneWaySyncNotice(
-                    id: "ows:folder:\(folder):listing", kind: .needsYou, scope: .folder(folder),
+                    id: "ows:folder:\(folder)" + listingSuffix, kind: .needsYou, scope: .folder(folder),
                     title: "Dropbox’s \(folder) couldn’t be read fully on this Mac",
                     detail: "Part of it isn’t on this Mac, or can’t be read. Nothing in it syncs, and nothing anywhere is removed, until it can.",
                     buttons: [.retry], raisedAt: now))
@@ -347,7 +349,13 @@ public enum OneWaySyncRows {
         if libraries > 0 { parts.append(libraries == 1 ? "1 live library" : "\(libraries) live libraries") }
         let packages = skipped.filter { $0.reason == OneWaySyncSkippedItem.holdsSymlink }.count
         if packages > 0 { parts.append(packages == 1 ? "1 package holding a symlink" : "\(packages) packages holding symlinks") }
-        let others = skipped.count - refused.count - links - libraries - packages
+        let shared = skipped.filter { $0.reason == OneWaySyncSkippedItem.sharedFolder }
+        if shared.count == 1 {
+            parts.append("\(OneWaySyncPath.name(shared[0].path)), a folder you share in iCloud")
+        } else if !shared.isEmpty {
+            parts.append("\(shared.count) folders you share in iCloud")
+        }
+        let others = skipped.count - refused.count - links - libraries - packages - shared.count
         if others > 0 { parts.append("\(others) more") }
         return parts.joined(separator: ", ") + " · nothing else waits"
     }
@@ -388,6 +396,18 @@ public enum OneWaySyncRows {
             title: count == 1 ? "1 file directly in \(parent) isn’t synced" : "\(count.formatted()) files directly in \(parent) aren’t synced",
             detail: shown + (count == 1 ? " is" : " are") + " outside every synced folder.",
             buttons: [.showThem, .addLooseFiles], raisedAt: now)
+    }
+
+    static let listingSuffix = ":listing"
+
+    /// Whether the row says something couldn't be read fully, which stops every removal.
+    public static func isListingRow(_ id: String) -> Bool { id.hasPrefix("ows:folder:") && id.hasSuffix(listingSuffix) }
+
+    /// What waits over the removal limit: "removals", "1 replacement", "removals and replacements".
+    static func limitWhat(removals: Int, replacements: Int) -> String {
+        if replacements == 0 { return removals == 1 ? "removal" : "removals" }
+        if removals == 0 { return replacements == 1 ? "replacement" : "replacements" }
+        return "removals and replacements"
     }
 
     /// Where the Dropbox-only files are, as their row says it.

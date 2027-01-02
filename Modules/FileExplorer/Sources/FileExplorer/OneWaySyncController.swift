@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import Design
 import Events
 import Foundation
 import Sync
@@ -16,6 +17,9 @@ public enum OneWaySyncLadder: Equatable, Sendable {
     /// FSEvents couldn't say what changed since the last sync (its history lost, a synced folder
     /// itself moved), so a number would claim more than it knows.
     case changesMayBeWaiting(since: Date)
+    /// Nothing else changed, but this many files gone from iCloud are still in Dropbox: a sync run
+    /// from `after` on removes their copies.
+    case deletions(Int, after: Date)
     case upToDate(asOf: Date, skipped: Int)
     case syncedByAnotherMac(lastSync: Date?)
     /// Set up, nothing synced yet.
@@ -28,6 +32,14 @@ public enum OneWaySyncLadder: Equatable, Sendable {
         }
     }
 
+    /// The changes or deletions known to wait for a sync; nil for any other state.
+    var changeCount: Int? {
+        switch self {
+        case .changes(let count, _), .deletions(let count, _): return count
+        default: return nil
+        }
+    }
+
     public func title(now: Date = Date()) -> String {
         switch self {
         case .stopped(let why): return why
@@ -37,6 +49,8 @@ public enum OneWaySyncLadder: Equatable, Sendable {
         case .changes(let count, let since):
             return (count == 1 ? "1 change" : "\(count.formatted()) changes") + " since \(Self.clock(since, now: now))"
         case .changesMayBeWaiting: return "Changes may be waiting"
+        case .deletions(let count, let after):
+            return Self.deletions(count, after: after, now: now)
         case .upToDate(let asOf, let skipped):
             return "Up to date as of \(Self.clock(asOf, now: now))" + (skipped > 0 ? " · \(skipped) skipped" : "")
         case .syncedByAnotherMac(let last):
@@ -44,6 +58,12 @@ public enum OneWaySyncLadder: Equatable, Sendable {
             return "Synced by another Mac · \(Self.ago(last, now: now))"
         case .notYetSynced: return "One-way sync not run yet"
         }
+    }
+
+    /// "3 deletions to sync", or "3 deletions can sync after 14:02" within their 30 minutes.
+    static func deletions(_ count: Int, after: Date, now: Date) -> String {
+        (count == 1 ? "1 deletion" : "\(count.formatted()) deletions")
+            + (now >= after ? " to sync" : " can sync after \(clock(after, now: now))")
     }
 
     /// 14:02 today, else "30 Oct, 14:02".
@@ -160,9 +180,16 @@ public final class OneWaySyncController: ObservableObject {
                 scopeMade = nil
                 judgeChangesAgain()
                 listsShown = [:]
+                noteDeletionsWaiting()
             }
         }
     }
+    /// The files gone from iCloud whose Dropbox copies are still there, counted once per record:
+    /// the ladder asks at every render.
+    private(set) var deletionsWaiting: OneWaySyncDeletionsWaiting?
+    /// Redraws the ladder as each of them comes due.
+    private var deletionsDue: Task<Void, Never>?
+    private(set) var deletionsCheck: Task<Void, Never>?
     /// Counts every change of what a reload reads (the record, its first run and state, the
     /// files you stopped syncing), so a read made off the main thread can tell it was overtaken.
     private var savedEdits = 0
@@ -312,10 +339,49 @@ public final class OneWaySyncController: ObservableObject {
         if let last = state?.lastSyncAt {
             let asOf = Date(timeIntervalSince1970: TimeInterval(last))
             if changeTally.isUnknown { return .changesMayBeWaiting(since: asOf) }
-            if changeTally.count > 0 { return .changes(changeTally.count, since: asOf) }
+            // What Sync Now would do, first: the deletions past their 30 minutes count with the
+            // rest; the others are said only when they are all there is.
+            let now = Date(), due = deletionsWaiting?.due(at: now) ?? 0
+            if changeTally.count > 0 { return .changes(changeTally.count + due, since: asOf) }
+            if let since = deletionsWaiting?.lastDue(at: now) { return .deletions(due, after: since) }
+            if let deletionsWaiting { return .deletions(deletionsWaiting.count, after: deletionsWaiting.allDueAt) }
             return .upToDate(asOf: asOf, skipped: skippedCount)
         }
         return .notYetSynced
+    }
+
+    private func noteDeletionsWaiting() {
+        deletionsWaiting = record.flatMap { OneWaySyncDeletionsWaiting($0) }
+        redrawWhenNextIsDue()
+        checkDeletionsWaiting()
+    }
+
+    /// Reads the disk, off the main thread, for what of the record's deletions still waits: one put
+    /// back since isn't one. Asked when the record changes and when the watcher hears of a change.
+    func checkDeletionsWaiting() {
+        deletionsCheck?.cancel()
+        deletionsCheck = nil
+        guard let record, record.files.contains(where: { $0.iCloudGoneSince != nil }) else { return }
+        let places = places(for: record)
+        deletionsCheck = Task { [weak self] in
+            let waiting = await Task.detached(priority: .utility) { OneWaySyncDeletionsWaiting(record, places: places) }.value
+            guard !Task.isCancelled, let self, waiting != self.deletionsWaiting else { return }
+            self.objectWillChange.send()
+            self.deletionsWaiting = waiting
+            self.redrawWhenNextIsDue()
+        }
+    }
+
+    private func redrawWhenNextIsDue() {
+        deletionsDue?.cancel()
+        deletionsDue = nil
+        guard let next = deletionsWaiting?.nextDue(after: Date()) else { return }
+        deletionsDue = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow) + 1))
+            guard !Task.isCancelled else { return }
+            self?.objectWillChange.send()
+            self?.redrawWhenNextIsDue()
+        }
     }
 
     /// Whether the files directly in the parents sync.
@@ -598,8 +664,11 @@ public final class OneWaySyncController: ObservableObject {
             let changes = self.changes
             changesWatcher = FolderWatcher(history: .userDefaults(.standard, key: "oneWaySyncChangesWatchHistory"), latency: 0.5) { [weak self] batch in
                 // Judged here, off the main thread: each item is read from disk.
-                guard changes.note(batch) else { return }
-                Task { @MainActor in self?.refreshChangeTally() }
+                let isCounted = changes.note(batch)
+                Task { @MainActor in
+                    if isCounted { self?.refreshChangeTally() }
+                    self?.checkDeletionsWaiting()
+                }
             }
         }
         changesWatcher?.watch(Set(scope.roots.map(FolderWatchRoot.init)), replay: .stored)
@@ -906,6 +975,7 @@ public final class OneWaySyncController: ObservableObject {
         let macName = Self.macName
         let stopFlag = self.stopFlag
         let progressBeat = OneWaySyncProgressBeat()
+        let uploads = look.plan.steps.contains { OneWaySyncRun.iCloudPath(of: $0.action) != nil }
         let result: OneWaySyncRunResult
         do {
             let applying = Task.detached(priority: .userInitiated) {
@@ -914,9 +984,15 @@ public final class OneWaySyncController: ObservableObject {
                                               isCancelled: { stopFlag.isSet },
                                               progress: { done, of in
                                                   // Twice a second at most: each one re-renders the window.
-                                                  guard progressBeat.due() else { return }
+                                                  // The last always: what follows is Dropbox uploading.
+                                                  guard done >= of || progressBeat.due() else { return }
                                                   Task { @MainActor [weak self] in
-                                                      guard let self, done < of else { return }
+                                                      guard let self, self.isRunning else { return }
+                                                      guard done < of else {
+                                                          self.activity = uploads ? "Waiting for Dropbox to upload" : "Finishing"
+                                                          self.passProgress = nil
+                                                          return
+                                                      }
                                                       self.activity = "Syncing \(of - done)"
                                                       self.passProgress = .syncing(done: done, of: of)
                                                   }
@@ -952,17 +1028,19 @@ public final class OneWaySyncController: ObservableObject {
     func finish(_ result: OneWaySyncRunResult) async {
         await reloadOffMain()
         stop = nil
-        if let record {
-            changes.passCompleted(startedAt: passStartedAt, stopped: stopFlag.isSet, leftForLater: result.leftForLater(record: record))
+        if record != nil {
+            changes.passCompleted(startedAt: passStartedAt, stopped: stopFlag.isSet, leftForLater: result.leftForLater())
             refreshChangeTally()
         }
         var look = result.look
         look.iCloud.skipped += result.refused
         lastLook = look
+        let shared = Self.sharedFolders(look)
+        if shared != state?.sharedFolders ?? [] { saveState { $0.sharedFolders = shared } }
         if let record {
             let dropboxParent = places(for: record).dropboxParent
-            let written = result.look.plan.steps.indices.filter { result.outcomes[$0].happened }
-                .flatMap { OneWaySyncRun.dropboxPaths(of: result.look.plan.steps[$0].action) }
+            let written = (result.look.plan.steps.indices.filter { result.outcomes[$0].happened }
+                .flatMap { OneWaySyncRun.dropboxPaths(of: result.look.plan.steps[$0].action) } + result.emptiedFolders)
                 .map { dropboxParent.appendingPathComponent($0) }
             // Each path, and the folder it is in: a folder the sync made is new in its parent too.
             if !written.isEmpty { onWrote(Array(Set(written.flatMap { [$0.path, $0.deletingLastPathComponent().path] })).sorted()) }
@@ -970,7 +1048,12 @@ public final class OneWaySyncController: ObservableObject {
         let known = Set(state?.knownUnsyncedFolders ?? [])
         let knownLoose = Set((state?.knownLooseFiles ?? []).map(OneWaySyncSide.iCloud.nameKey))
         let takenOver = state?.takenOverAt != nil
-        var rows = OneWaySyncRows.rows(for: look, knownUnsynced: known, knownLooseFiles: knownLoose, takenOver: takenOver, at: Date())
+        // Off the main thread: thousands waiting are matched to the record twice here.
+        let found = look
+        var (rows, deletionsToReview) = await Task.detached(priority: .userInitiated) {
+            (OneWaySyncRows.rows(for: found, knownUnsynced: known, knownLooseFiles: knownLoose, takenOver: takenOver, at: Date()),
+             OneWaySyncAnswers.pendingRemovals(in: found, folder: nil).filter { $0.kind == .deleted }.count)
+        }.value
         // The loose files' row, still up, keeps its count current.
         if look.pass.record.looseFiles == nil, !look.iCloud.looseFilesNotSynced.isEmpty,
            !rows.contains(where: { $0.id == OneWaySyncRows.looseFilesID }),
@@ -1020,7 +1103,11 @@ public final class OneWaySyncController: ObservableObject {
         let waiting = result.look.plan.waits.filter(\.reason.needsYou).count
         let took = timings.map { "\($0.0) \(Int($0.1.components.seconds * 1000 + $0.1.components.attoseconds / 1_000_000_000_000_000)) ms" }
             .joined(separator: ", ")
+        // Gone from iCloud but not removed yet, and not among what waits for him: said, or a sync
+        // that removed nothing reads as one that had nothing to remove.
+        let notDue = (deletionsWaiting?.count ?? 0) - deletionsToReview
         Logger.shared.info("One-way sync: \(synced) of \(result.look.plan.steps.count) changes synced, \(waiting) wait for you"
+                           + (notDue > 0 ? ", \(notDue) gone from iCloud not removed yet" : "")
                            + (took.isEmpty ? "" : " (\(took))")
                            + (result.notDone.isEmpty ? "" : ", \(result.notDone.count) didn’t go through")
                            + (result.unconfirmed.isEmpty ? "" : ", \(result.unconfirmed.count) not yet reported uploaded")
@@ -1028,6 +1115,10 @@ public final class OneWaySyncController: ObservableObject {
         for line in result.logDetails {
             if OneWaySyncRunResult.isWarningDetail(line) { Logger.shared.warning("One-way sync: " + line) } else { Logger.shared.info("One-way sync: " + line) }
         }
+    }
+
+    nonisolated static func sharedFolders(_ look: OneWaySyncLook) -> [String] {
+        look.iCloud.skipped.filter { $0.reason == OneWaySyncSkippedItem.sharedFolder }.map(\.path)
     }
 
     /// Stops the sync with its row under *Needs you*; the other stop rows go.
@@ -1053,7 +1144,8 @@ public final class OneWaySyncController: ObservableObject {
             OneWaySyncRun.look(record: record, state: state, exclusions: exclusions, places: places, download: download, now: now,
                                outside: store?.loadOutside() ?? OneWaySyncOutsideFiles())
         }.value
-        lastLook = look
+        // Asked by a sheet since closed: a sync it started may have finished with a newer one.
+        if !Task.isCancelled { lastLook = look }
         return look
     }
 
@@ -1144,8 +1236,10 @@ public final class OneWaySyncController: ObservableObject {
         }
     }
 
-    func saveState(_ change: (inout OneWaySyncSavedState) -> Void) {
-        guard let store, let held = self.state else { return }
+    /// False when it couldn't be saved, which is logged.
+    @discardableResult
+    func saveState(_ change: (inout OneWaySyncSavedState) -> Void) -> Bool {
+        guard let store, let held = self.state else { return false }
         // From what is saved, not the copy taken when a pass started: the pass saves its removal
         // window meanwhile, and Pause mid-pass must not write the old window back.
         var state = store.loadState().value ?? held
@@ -1153,8 +1247,10 @@ public final class OneWaySyncController: ObservableObject {
         do {
             try store.saveState(state)
             self.state = state
+            return true
         } catch {
             Logger.shared.error("One-way sync: couldn’t save its settings: \(LogError.describe(error))")
+            return false
         }
     }
 
@@ -1643,11 +1739,16 @@ public final class OneWaySyncController: ObservableObject {
 
     /// Why a rename, move or delete in the Dropbox pane may not touch `paths`: a synced file, or a
     /// folder holding synced files, is changed in iCloud. Dropbox-only files go ahead.
-    public func refusal(forChanging paths: [String]) -> String? {
+    ///
+    /// What is gone from iCloud has nothing there to change, so it says when the sync removes it
+    /// here instead, unless the selection also holds something still in iCloud.
+    public func refusal(forChanging paths: [String], now: Date = Date()) -> String? {
         // Still a copy while another Mac syncs it.
         guard let record else { return nil }
         let places = places(for: record)
         let base = places.dropboxParent.path + "/"
+        var gone: (name: String, since: Int64)?
+        var goneICloudPaths: [String] = []
         for path in paths {
             let canonical = OneWaySyncDisk.canonicalPath(URL(fileURLWithPath: path))
             let name = (path as NSString).lastPathComponent
@@ -1661,11 +1762,98 @@ public final class OneWaySyncController: ObservableObject {
             guard canonical.hasPrefix(base) else { continue }
             let key = OneWaySyncSide.dropbox.nameKey(String(canonical.dropFirst(base.count)))
             let keys = foldedDropboxKeys(record)
-            if keys.folders[key] != nil || keys.files[key] != nil || keys.holders.contains(key) {
+            let isInICloud = (keys.files[key] ?? keys.folders[key]).map {
+                OneWaySyncDisk.kind(at: places.iCloudParent.appendingPathComponent($0).path) != nil
+            }
+            // Gone when a sync last looked; put back since, or a folder only emptied, is in iCloud.
+            if let since = keys.goneSince(key), isInICloud != true {
+                goneICloudPaths.append(keys.files[key] ?? keys.folders[key] ?? key)
+                gone = (gone?.name ?? name, max(gone?.since ?? since, since))
+            } else if keys.folders[key] != nil || keys.files[key] != nil || keys.holders.contains(key) {
+                // Gone from its place in iCloud since the last sync, or waiting as a folder: there
+                // is nothing there to change, and Show in iCloud has nothing to open.
+                if let iCloudPath = keys.files[key] ?? keys.folders[key], isInICloud == false {
+                    return Self.goneWords(name: name, count: 1, how: goneHow(for: iCloudPath, due: nil, now: now), now: now)
+                }
                 return "“\(name)” is synced from iCloud — change it in iCloud and the sync carries it over. Show in iCloud opens it there."
             }
         }
-        return nil
+        guard let gone else { return nil }
+        return Self.goneWords(name: gone.name, count: goneICloudPaths.count,
+                              how: goneHow(for: goneICloudPaths, due: OneWaySyncDeletionsWaiting.due(goneSince: gone.since), now: now), now: now)
+    }
+
+    /// What takes the Dropbox copies of something gone from iCloud away, or asks about them.
+    enum GoneHow: Equatable {
+        case syncNow
+        case syncNowAfter(Date)
+        /// Not seen gone by a sync yet: the next one finds out, and a deletion waits 30 minutes.
+        case syncNowLooks
+        /// Something couldn’t be read fully, so the sync removes nothing anywhere.
+        case unread
+        case review, answer, resume, otherMac
+    }
+
+    private func goneHow(for iCloudPath: String, due: Date?, now: Date) -> GoneHow { goneHow(for: [iCloudPath], due: due, now: now) }
+
+    /// `due` is nil for what no sync has seen gone yet. In the order the sync itself stops for
+    /// them: another Mac, what waits for him, paused, then the 30 minutes.
+    private func goneHow(for iCloudPaths: [String], due: Date?, now: Date) -> GoneHow {
+        if otherMac != nil { return .otherMac }
+        let key = OneWaySyncSide.iCloud.nameKey
+        let paths = Set(iCloudPaths.map(key))
+        let scopes = Set(paths.map(OneWaySyncPath.scope(ofFile:)))
+        /// Whether `path` is one of them, or inside one that is a folder.
+        func isAmong(_ path: String) -> Bool {
+            var path = path
+            while !path.isEmpty {
+                if paths.contains(path) { return true }
+                path = OneWaySyncPath.parent(path)
+            }
+            return false
+        }
+        // Review lists only what is past its 30 minutes.
+        let isDue = due.map { now >= $0 } ?? false
+        var isInReview = false, isUnread = false
+        for notice in center.oneWaySync.needsYou.flatMap(\.members) {
+            // Anything not read fully holds back every removal, wherever it is.
+            if OneWaySyncRows.isListingRow(notice.id) { isUnread = true; continue }
+            let isLimit = notice.buttons.contains(.review)
+            switch notice.scope {
+            case .file(_, let path):
+                if isAmong(key(path)) { return .answer }
+            case .folder(let folder):
+                guard scopes.contains(key(folder)) || paths.contains(key(folder)) else { continue }
+                if !isLimit { return .answer }
+                isInReview = isDue
+            // Only the removal limit's stop is about these; the other stops come first anyway.
+            case .wholeSync:
+                if isLimit { isInReview = isDue }
+            }
+        }
+        if isUnread { return .unread }
+        if isInReview { return .review }
+        if isPaused { return .resume }
+        guard let due else { return .syncNowLooks }
+        return now < due ? .syncNowAfter(due) : .syncNow
+    }
+
+    /// Why a Dropbox copy gone from iCloud isn't deleted by hand, and what removes it.
+    nonisolated static func goneWords(name: String, count: Int, how: GoneHow, now: Date = Date()) -> String {
+        let what = count == 1 ? "“\(name)” is" : "“\(name)” and \((count - 1).formatted()) more are"
+        let them = count == 1 ? "it" : "them"
+        let next: String
+        switch how {
+        case .syncNow: next = "Sync Now removes \(them) here."
+        case .syncNowAfter(let due): next = "Sync Now after \(OneWaySyncLadder.clock(due, now: now)) removes \(them) here."
+        case .syncNowLooks: return "“\(name)” isn’t where it was in iCloud. Sync Now brings Dropbox in line; a deletion takes 30 minutes more."
+        case .unread: next = "Sync Now removes \(them) here once it can read every folder: One-Way Sync names the one it can’t."
+        case .review: next = "Open One-Way Sync and choose Review… to remove \(them) here."
+        case .answer: next = "Open One-Way Sync: it asks what to do with \(them)."
+        case .resume: next = "Resume one-way sync to remove \(them) here."
+        case .otherMac: next = "The Mac that syncs removes \(them) here."
+        }
+        return "\(what) already gone from iCloud. \(next)"
     }
 }
 
@@ -1679,17 +1867,32 @@ struct OneWaySyncDropboxKeys {
     let folders: [String: String]
     /// Every folder key with a synced file somewhere below it.
     let holders: Set<String>
+    /// Each key whose every synced file is gone from iCloud, a file's or a folder's, to when the
+    /// last of them was first seen gone.
+    private let gone: [String: Int64]
+
+    /// When the synced file, or every synced file in the folder, was last seen going from iCloud;
+    /// nil while any is still there.
+    func goneSince(_ key: String) -> Int64? { gone[key] }
 
     init(_ record: OneWaySyncRecord) {
         var files: [String: String] = [:]
         var holders: Set<String> = []
+        var gone: [String: Int64] = [:]
+        var there: Set<String> = []
         for file in record.files {
             let key = OneWaySyncSide.dropbox.nameKey(file.dropboxPath)
             if files[key] == nil { files[key] = file.iCloudPath }
+            func note(_ key: String) {
+                if let since = file.iCloudGoneSince { gone[key] = max(gone[key] ?? since, since) } else { there.insert(key) }
+            }
+            note(key)
             // Each folder above it, cut at a `/` byte: one ASCII byte, never inside another character.
             let bytes = key.utf8
             for index in bytes.indices where bytes[index] == UInt8(ascii: "/") {
-                holders.insert(String(decoding: bytes[..<index], as: UTF8.self))
+                let folder = String(decoding: bytes[..<index], as: UTF8.self)
+                holders.insert(folder)
+                note(folder)
             }
         }
         var folders: [String: String] = [:]
@@ -1700,6 +1903,7 @@ struct OneWaySyncDropboxKeys {
         self.files = files
         self.folders = folders
         self.holders = holders
+        self.gone = gone.filter { !there.contains($0.key) }
     }
 }
 
@@ -1735,4 +1939,30 @@ final class OneWaySyncProgressBeat: @unchecked Sendable {
         last = now
         return true
     }
+}
+
+extension OneWaySyncController {
+    /// The running pass as a row of Activity's *Running*, with its Stop; nil while none runs.
+    var listedRun: ProgressCapsuleListedRun? {
+        guard isRunning else { return nil }
+        return Self.listedRun(progress: passProgress, activity: activity) { [weak self] in self?.cancel() }
+    }
+
+    static func listedRun(progress: OneWaySyncPassProgress?, activity: String?, onCancel: @escaping () -> Void) -> ProgressCapsuleListedRun {
+        let words = progress.flatMap(OneWaySyncOverviewSheet.progressWords)
+        var completed = 0, total = 0
+        switch progress {
+        case .comparing(let look)? where words != nil: (completed, total) = (look.filesDone, look.files)
+        case .syncing(let done, let of)?: (completed, total) = (done, of)
+        default: break
+        }
+        return ProgressCapsuleListedRun(
+            id: "oneWaySync",
+            run: ProgressCapsuleRun(title: "One-way sync: " + inSentence(words?.title ?? activity ?? "Checking"),
+                                    completed: Int64(completed), total: Int64(total), detail: words?.detail,
+                                    cancelTitle: "Stop", cancelHelp: "Stop the sync; what it has done stays"),
+            symbol: "arrow.triangle.2.circlepath", startedAt: nil, onCancel: onCancel)
+    }
+
+    private static func inSentence(_ words: String) -> String { words.prefix(1).lowercased() + words.dropFirst() }
 }

@@ -423,7 +423,7 @@ import Testing
         #expect(OneWaySyncRows.skippedDetail(look.skipped) == "1 package holding a symlink · nothing else waits")
         let result = try await sync.run()
         #expect(result.notDone.isEmpty)
-        #expect(result.leftForLater(record: sync.record).isEmpty)
+        #expect(result.leftForLater().isEmpty)
         #expect(sync.look().plan.steps.isEmpty)
         #expect(OneWaySyncDisk.kind(at: world.dropbox.appendingPathComponent("Finance/Brief.rtfd").path) == nil)
     }

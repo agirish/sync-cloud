@@ -388,9 +388,12 @@ public enum OneWaySyncAnswers {
     /// What waits on the removal limit, in `folder` or across all folders.
     public static func pendingRemovals(in look: OneWaySyncLook, folder: String?) -> [OneWaySyncPendingRemoval] {
         let key = OneWaySyncSide.dropbox.nameKey
+        let waits = look.plan.waits.filter { $0.reason == .overRemovalLimit || $0.reason == .overRemovalLimitAcrossFolders }
+        guard !waits.isEmpty else { return [] }
+        let recorded = OneWaySyncRecordIndex(look.pass.record)
         var pending: [OneWaySyncPendingRemoval] = []
-        for wait in look.plan.waits where wait.reason == .overRemovalLimit || wait.reason == .overRemovalLimitAcrossFolders {
-            guard let file = record(for: wait.subject, in: look.pass.record) else { continue }
+        for wait in waits {
+            guard let file = recorded.file(for: wait.subject) else { continue }
             // By Dropbox's path, as the limit counts it (`limitKey`): the two differ only while a
             // move went through and the replace after it didn't.
             if let folder, key(OneWaySyncPath.scope(ofFile: file.dropboxPath)) != key(folder) { continue }
@@ -405,22 +408,38 @@ public enum OneWaySyncAnswers {
         return pending.sorted { $0.iCloudPath < $1.iCloudPath }
     }
 
+    /// The deletions the record alone knows are due, for *Review…* to list while a look runs after
+    /// a relaunch. Not what waits for certain: only a look says that, and what moved or was edited.
+    public static func recordedRemovals(in record: OneWaySyncRecord, folder: String?, now: Date) -> [OneWaySyncPendingRemoval] {
+        let key = OneWaySyncSide.dropbox.nameKey
+        let wanted = folder.map(key)
+        let latest = OneWaySyncHistoryStore.seconds(now) - OneWaySyncPlanner.deletionDelay
+        return record.files.compactMap { file -> OneWaySyncPendingRemoval? in
+            guard let since = file.iCloudGoneSince, since <= latest else { return nil }
+            if let wanted, key(OneWaySyncPath.scope(ofFile: file.dropboxPath)) != wanted { return nil }
+            return OneWaySyncPendingRemoval(record: file.key, iCloudPath: file.iCloudPath, kind: .deleted)
+        }
+        .sorted { $0.iCloudPath < $1.iCloudPath }
+    }
+
     /// *Keep in Dropbox* for removals and replacements left unticked: a removal's file stays in
     /// Dropbox as a Dropbox-only file, its record dropped; a replacement's keeps Dropbox's version
     /// and becomes a file you stopped syncing.
     public static func keepInDropbox(_ chosen: [OneWaySyncPendingRemoval], look: OneWaySyncLook, record: OneWaySyncRecord,
                                      exclusions: OneWaySyncExclusions, now: Date) -> (OneWaySyncRecord, OneWaySyncExclusions) {
         var record = record, exclusions = exclusions
+        let files = Dictionary(record.files.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        var dropped: Set<UInt64> = []
         for item in chosen {
-            guard let file = record.files.first(where: { $0.key == item.record }) else { continue }
+            guard let file = files[item.record], dropped.insert(item.record).inserted else { continue }
             if item.kind == .replaced {
                 exclusions.files.append(OneWaySyncExclusion(
                     iCloudPath: look.plan.matches.iCloud.files[file.key]?.item?.path ?? file.iCloudPath,
                     dropboxPath: look.plan.matches.dropbox.files[file.key]?.item?.path ?? file.dropboxPath,
                     iCloudID: file.iCloudID, dropboxID: file.dropboxID, stoppedAt: OneWaySyncHistoryStore.seconds(now)))
             }
-            record.files.removeAll { $0.key == item.record }
         }
+        record.files.removeAll { dropped.contains($0.key) }
         return (record, exclusions)
     }
 
@@ -602,5 +621,73 @@ extension OneWaySyncWriter {
                 try OneWaySyncDisk.moveExclusively(staged, to: write)
             }
         }
+    }
+}
+
+/// A record's files by both their paths, for finding the file of many waits: `record(for:in:)`
+/// reads the record from the start for each, which took 44 s for 2,060 waits among 16,046 files.
+struct OneWaySyncRecordIndex {
+    private let files: [OneWaySyncFileRecord]
+    private var byICloud: [String: Int] = [:]
+    private var byDropbox: [String: Int] = [:]
+
+    init(_ record: OneWaySyncRecord) {
+        files = record.files
+        for (index, file) in files.enumerated() {
+            if byICloud[file.iCloudPath] == nil { byICloud[file.iCloudPath] = index }
+            let key = OneWaySyncSide.dropbox.nameKey(file.dropboxPath)
+            if byDropbox[key] == nil { byDropbox[key] = index }
+        }
+    }
+
+    /// The first file either path names, as `OneWaySyncAnswers.record(for:in:)` finds it.
+    func file(for subject: OneWaySyncWait.Subject) -> OneWaySyncFileRecord? {
+        guard case .file(let iCloudPath, let dropboxPath) = subject else { return nil }
+        let found = [iCloudPath.flatMap { byICloud[$0] },
+                     dropboxPath.flatMap { byDropbox[OneWaySyncSide.dropbox.nameKey($0)] }].compactMap { $0 }
+        return found.min().map { files[$0] }
+    }
+}
+
+/// Files gone from iCloud whose Dropbox copies no sync has removed yet.
+public struct OneWaySyncDeletionsWaiting: Equatable, Sendable {
+    /// When each can go, 30 minutes after it was first seen gone, soonest first.
+    public let dues: [Date]
+
+    public init?(dues: [Date]) {
+        guard !dues.isEmpty else { return nil }
+        self.dues = dues.sorted()
+    }
+
+    /// Nil when nothing in `record` is gone from iCloud.
+    public init?(_ record: OneWaySyncRecord) {
+        self.init(dues: record.files.compactMap(\.iCloudGoneSince).map(Self.due(goneSince:)))
+    }
+
+    /// As above, without what has since been put back in iCloud or is gone from Dropbox too: a
+    /// sync has nothing to remove for those. Reads the disk, twice per file gone.
+    public init?(_ record: OneWaySyncRecord, places: OneWaySyncPlaces) {
+        func isThere(_ parent: URL, _ path: String) -> Bool {
+            OneWaySyncDisk.kind(at: parent.appendingPathComponent(path).path) != nil
+        }
+        self.init(dues: record.files.compactMap { file in
+            guard let since = file.iCloudGoneSince, !isThere(places.iCloudParent, file.iCloudPath),
+                  isThere(places.dropboxParent, file.dropboxPath) else { return nil }
+            return Self.due(goneSince: since)
+        })
+    }
+
+    public var count: Int { dues.count }
+    /// From when one sync removes them all.
+    public var allDueAt: Date { dues[dues.count - 1] }
+    /// How many a sync would remove at `now`.
+    public func due(at now: Date) -> Int { dues.prefix { $0 <= now }.count }
+    /// When the last of those that can go at `now` came due.
+    public func lastDue(at now: Date) -> Date? { dues.last { $0 <= now } }
+    /// When the next one can go after `now`, or nil when all can.
+    public func nextDue(after now: Date) -> Date? { dues.first { $0 > now } }
+
+    public static func due(goneSince: Int64) -> Date {
+        Date(timeIntervalSince1970: TimeInterval(goneSince + OneWaySyncPlanner.deletionDelay))
     }
 }

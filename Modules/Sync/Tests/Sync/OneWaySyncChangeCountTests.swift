@@ -189,6 +189,25 @@ import Testing
         #expect(count.tally == .init(count: 1))
     }
 
+    /// Nothing new in a folder shared in iCloud ever syncs, so it isn't a change; a recorded file
+    /// there still is, and so is the same place in Dropbox.
+    @Test func whatIsNewInASharedFolderIsNoChange() throws {
+        let world = try World()
+        try world.synced("Legal/Shared/Old.pdf", "old")
+        try world.write(world.iCloud + "/Legal/Shared/Deep/New.pdf", "new")
+        try world.write(world.iCloud + "/Legal/Plain/New.pdf", "new")
+        try world.write(world.iCloud + "/Legal/Shared/Old.pdf", "edited")
+        try world.write(world.dropbox + "/Legal/Shared/Mine.pdf", "mine")
+        var judge = OneWaySyncChangeCount.Judge(scope: world.scope)
+        let shared = world.iCloud + "/Legal/Shared"
+        judge.isShared = { $0.path == shared }
+        #expect(judge.differs(.iCloud, "Legal/Shared", isPackage: false) == false)
+        #expect(judge.differs(.iCloud, "Legal/Shared/Deep/New.pdf", isPackage: false) == false)
+        #expect(judge.differs(.iCloud, "Legal/Plain/New.pdf", isPackage: false) == true)
+        #expect(judge.differs(.iCloud, "Legal/Shared/Old.pdf", isPackage: false) == true)
+        #expect(judge.differs(.dropbox, "Legal/Shared/Mine.pdf", isPackage: false) == true)
+    }
+
     /// A folder unticked in Choose Folders takes what it counted with it.
     @Test func aFolderNoLongerSyncedStopsCounting() throws {
         let world = try World()
@@ -407,15 +426,15 @@ import Testing
         #expect(count.tally == .init(count: 2))
         world.record.files[1].iCloudGoneSince = 1_790_000_000
         count.use(world.scope)
-        count.passCompleted(startedAt: 200, stopped: false, leftForLater: ["Legal/OLD.pdf", "Legal/Will.pdf"])
-        #expect(count.tally == .init(count: 2), "dropped what the pass left for later, though it still differs")
+        count.passCompleted(startedAt: 200, stopped: false, leftForLater: ["Legal/WILL.pdf"])
+        #expect(count.tally == .init(count: 1), "dropped what the pass left for later, though it still differs")
         count.passCompleted(startedAt: 300, stopped: false, leftForLater: [])
         #expect(count.tally == .init())
     }
 
-    /// A real pass's leftovers: a deletion still inside its 30 minutes is left for later and keeps
-    /// counting; an edit the pass carried doesn't.
-    @Test func aRealPassLeavesItsDeferredDeletionCounted() async throws {
+    /// A deletion still inside its 30 minutes isn't a change any more once a pass has seen it: the
+    /// record holds it, and the sync says when it can go. Nor is hearing of it again one.
+    @Test func aDeletionAPassHasSeenIsNoLongerAChange() async throws {
         let disk = try OneWayDiskWorld()
         defer { disk.remove() }
         for (path, text) in [("Finance/Old.pdf", "old"), ("Finance/Budget.xlsx", "v1")] {
@@ -441,12 +460,18 @@ import Testing
 
         sync.now = OneWayDiskWorld.day0.addingTimeInterval(60)
         let result = try await sync.run()
-        let left = result.leftForLater(record: sync.record)
-        #expect(left.contains("Finance/Old.pdf"), "a deletion the pass deferred isn't left for later: \(left)")
-        #expect(!left.contains("Finance/Budget.xlsx"))
+        let left = result.leftForLater()
+        #expect(left.isEmpty)
         count.use(scope())
         count.passCompleted(startedAt: 200, stopped: false, leftForLater: left)
-        #expect(count.tally == .init(count: 1), "the deferred deletion stopped counting, or the carried edit didn't")
+        #expect(count.tally == .init())
+        #expect(OneWaySyncDeletionsWaiting(sync.record)?.count == 1)
+        count.note(FolderWatchBatch(events: [event("Finance/Old.pdf", [.removed, .isFile], 300)]))
+        #expect(count.tally == .init(), "the same deletion, heard of again")
+        try FileManager.default.removeItem(atPath: dropbox + "/Finance/Old.pdf")
+        count.note(FolderWatchBatch(events: [FolderWatchEvent(id: 301, root: dropbox + "/Finance", path: dropbox + "/Finance/Old.pdf",
+                                                              realPath: dropbox + "/Finance/Old.pdf", change: [.removed, .isFile], fileID: 301)]))
+        #expect(count.tally == .init(), "nor is deleting the Dropbox copy it leaves to remove")
     }
 
     /// A file you stop syncing stops counting at once, as a folder unticked does.

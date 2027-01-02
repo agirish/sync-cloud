@@ -236,7 +236,21 @@ public struct OneWaySyncHistoryStore: Sendable {
 
     /// The same waits, in any order.
     static func sameWaits(_ a: [OneWaySyncWait], _ b: [OneWaySyncWait]) -> Bool {
-        a.count == b.count && a.allSatisfy(b.contains) && b.allSatisfy(a.contains)
+        guard a.count == b.count else { return false }
+        if a == b { return true }
+        // By what each is about first: comparing every wait with every other took a pass with
+        // thousands waiting millions of comparisons.
+        func key(_ wait: OneWaySyncWait) -> String {
+            switch wait.subject {
+            case .file(let iCloudPath, let dropboxPath): return "\(iCloudPath ?? "")\n\(dropboxPath ?? "")"
+            case .folder(let name): return "folder\n" + name
+            }
+        }
+        let first = Dictionary(grouping: a, by: key), second = Dictionary(grouping: b, by: key)
+        return first.count == second.count && first.allSatisfy { entry in
+            guard let others = second[entry.key], others.count == entry.value.count else { return false }
+            return entry.value.allSatisfy(others.contains) && others.allSatisfy(entry.value.contains)
+        }
     }
 
     // MARK: Files

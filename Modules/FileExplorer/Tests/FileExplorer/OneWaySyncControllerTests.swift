@@ -26,6 +26,10 @@ import Testing
         }
         deinit { try? FileManager.default.removeItem(at: root) }
 
+        static let emptyRecord = OneWaySyncRecord(
+            binding: OneWaySyncBinding(hardwareID: "HW", iCloudAccount: "A", dropboxAccountFolder: "/D", dataVolumeUUID: "V"),
+            iCloudParent: OneWaySyncParentRecord(path: "/I"), dropboxParent: OneWaySyncParentRecord(path: "/D"))
+
         var record: OneWaySyncRecord {
             var record = OneWaySyncRecord(
                 binding: OneWaySyncBinding(hardwareID: "HW", iCloudAccount: "A", dropboxAccountFolder: dropbox.deletingLastPathComponent().path,
@@ -53,6 +57,7 @@ import Testing
         let scratch = try Scratch()
         let (controller, _) = scratch.controller()
         let synced = scratch.dropbox.appendingPathComponent("Legal/Will.pdf").path
+        try Data("abc".utf8).write(to: scratch.iCloud.appendingPathComponent("Legal/Will.pdf"))
         #expect(controller.refusal(forChanging: [synced])?.contains("synced from iCloud") == true)
         // A synced folder, spelled in another case, as Dropbox's names ignore case.
         #expect(controller.refusal(forChanging: [scratch.dropbox.appendingPathComponent("legal").path]) != nil)

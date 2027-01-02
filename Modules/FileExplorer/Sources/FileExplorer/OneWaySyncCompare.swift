@@ -64,7 +64,7 @@ public enum OneWaySyncDifferenceGroup: String, CaseIterable, Sendable {
         case .onlyInDropbox: return "Files only in Dropbox are yours. The sync leaves them."
         case .alreadySynced:
             return "Synced files whose two copies differ only in their dates: Dropbox kept its own when setup matched them. The sync leaves them."
-        case .notSynced: return "Outside the synced folders, stopped syncing, skipped, or a kind the sync never copies, such as a Photos library. The sync doesn’t carry these."
+        case .notSynced: return "Outside the synced folders, stopped syncing, skipped, in a folder you share in iCloud, or a kind the sync never copies, such as a Photos library. The sync doesn’t carry these."
         }
     }
 
@@ -97,10 +97,13 @@ public struct OneWaySyncDifferenceGroups: Equatable {
     /// id is what matters.
     public let byID: [UUID: OneWaySyncDifferenceGroup]
     public let counts: [OneWaySyncDifferenceGroup: Int]
+    /// The rows of `.toSync` a sync can't carry yet: gone from iCloud less than 30 minutes.
+    public let notDue: Int
 
-    public init(byID: [UUID: OneWaySyncDifferenceGroup], counts: [OneWaySyncDifferenceGroup: Int]) {
+    public init(byID: [UUID: OneWaySyncDifferenceGroup], counts: [OneWaySyncDifferenceGroup: Int], notDue: Int = 0) {
         self.byID = byID
         self.counts = counts
+        self.notDue = notDue
     }
 
     public func count(_ group: OneWaySyncDifferenceGroup) -> Int { counts[group, default: 0] }
@@ -127,10 +130,12 @@ struct OneWaySyncCompareIndex {
     let stopped: Set<String>
     /// The iCloud paths of files Dropbox refused.
     let refused: Set<String>
+    /// The folders shared in iCloud below a synced one, by iCloud path, as the last look found them.
+    let shared: Set<String>
     let settings: OneWaySyncSettings
 
     init(record: OneWaySyncRecord, exclusions: OneWaySyncExclusions, settings: OneWaySyncSettings,
-         dropbox: OneWaySyncDropboxKeys? = nil) {
+         shared: [String] = [], dropbox: OneWaySyncDropboxKeys? = nil) {
         let key = OneWaySyncSide.iCloud.nameKey
         syncedFolders = Set(record.syncedFolders.map { key($0.iCloudPath) })
         syncedFolderDropbox = Self.syncedFolderDropbox(record)
@@ -144,6 +149,7 @@ struct OneWaySyncCompareIndex {
         self.dropbox = dropbox ?? OneWaySyncDropboxKeys(record)
         stopped = Set(exclusions.files.map { key($0.iCloudPath) })
         refused = Set(record.refused.map { key($0.iCloudPath) })
+        self.shared = Set(shared.map(key))
         self.settings = settings
     }
 
@@ -212,11 +218,11 @@ struct OneWaySyncCompareIndex {
         } else if !syncedFolders.contains(key(top)) {
             return false
         }
-        // Stopped: the item itself, or a folder above it.
+        // Stopped or shared: the item itself, or a folder above it.
         var prefix = ""
         for part in parts {
             prefix = prefix.isEmpty ? part : prefix + "/" + part
-            if stopped.contains(key(prefix)) { return false }
+            if stopped.contains(key(prefix)) || shared.contains(key(prefix)) { return false }
         }
         return !refused.contains(key(path))
     }
@@ -344,6 +350,13 @@ struct OneWaySyncDifferenceSorter {
 
     func group(of difference: FileDifference) -> OneWaySyncDifferenceGroup { fate(of: difference).group }
 
+    /// When a row in Dropbox alone can go, once a sync has seen its every file gone from iCloud.
+    func removalDue(_ difference: FileDifference) -> Date? {
+        guard difference.type == (iCloudIsLeft ? .missingOnLeft : .missingOnRight) else { return nil }
+        return index.dropbox.goneSince(OneWaySyncSide.dropbox.nameKey(paths(of: difference).dropbox))
+            .map(OneWaySyncDeletionsWaiting.due(goneSince:))
+    }
+
     /// Each side's path below its parent, in its own spelling.
     func paths(of difference: FileDifference) -> (iCloud: String, dropbox: String) {
         func own(_ itemPath: String, _ root: String?) -> String {
@@ -452,9 +465,12 @@ struct OneWaySyncDifferenceSorter {
 /// settings or the compared folders change.
 struct OneWaySyncCompareMemo {
     let settings: OneWaySyncSettings
+    let shared: [String]
     let roots: [String]
     let sorter: OneWaySyncDifferenceSorter?
     var byID: [UUID: OneWaySyncDifferenceGroup] = [:]
+    /// When each row a sync has seen gone from iCloud can go.
+    var dueByID: [UUID: Date] = [:]
     /// Started from the rows sorted before the record changed, for a scan older than the last
     /// sync; dropped once a newer scan is asked about.
     var fromCarry = false
@@ -465,7 +481,7 @@ extension OneWaySyncController {
     /// two sides (or before setup, or while another Mac syncs). Sorted rows are remembered by id,
     /// so a render asks the record once per new row. `scannedAt` is when the rows' folders were
     /// read (`FileSyncManager.lastScanReadAt`).
-    public func differenceGroups(_ differences: [FileDifference], scannedAt: Date? = nil) -> OneWaySyncDifferenceGroups? {
+    public func differenceGroups(_ differences: [FileDifference], scannedAt: Date? = nil, now: Date = Date()) -> OneWaySyncDifferenceGroups? {
         guard let record, otherMac == nil,
               let roots = OneWaySyncDifferenceSorter.roots(of: differences) else { return nil }
         let settings = state?.settings ?? OneWaySyncSettings()
@@ -476,17 +492,18 @@ extension OneWaySyncController {
             state?.lastSyncAt.map { at.timeIntervalSince1970 < TimeInterval($0) }
         } ?? false
         if !scanPredatesSync { compareCarry = nil }
-        if compareMemo?.settings != settings || compareMemo?.roots != [roots.left, roots.right]
+        let shared = lastLook.map(Self.sharedFolders) ?? state?.sharedFolders ?? []
+        if compareMemo?.settings != settings || compareMemo?.shared != shared || compareMemo?.roots != [roots.left, roots.right]
             || (compareMemo?.fromCarry == true && !scanPredatesSync) {
             let places = places(for: record)
             let index = OneWaySyncCompareIndex(record: record, exclusions: exclusions, settings: settings,
-                                               dropbox: foldedDropboxKeys(record))
+                                               shared: shared, dropbox: foldedDropboxKeys(record))
             let sorter = OneWaySyncDifferenceSorter(
                 index: index, iCloudParent: places.iCloudParent.path, dropboxParent: places.dropboxParent.path,
                 leftRoot: OneWaySyncDisk.canonicalPath(URL(fileURLWithPath: roots.left)),
                 rightRoot: OneWaySyncDisk.canonicalPath(URL(fileURLWithPath: roots.right)), rowRoots: roots)
             compareSorterBuilds += 1
-            var memo = OneWaySyncCompareMemo(settings: settings, roots: [roots.left, roots.right], sorter: sorter)
+            var memo = OneWaySyncCompareMemo(settings: settings, shared: shared, roots: [roots.left, roots.right], sorter: sorter)
             if scanPredatesSync, compareMemo == nil, let carry = compareCarry {
                 memo.byID = carry
                 memo.fromCarry = true
@@ -496,8 +513,9 @@ extension OneWaySyncController {
         guard var memo = compareMemo, let sorter = memo.sorter else { return nil }
         compareMemo = nil   // Unshare the dictionary while it grows.
         // A new scan's rows have new ids: forget the old scan's once they outnumber these.
-        if memo.byID.count > 2 * differences.count + 1_000 { memo.byID = [:] }
+        if memo.byID.count > 2 * differences.count + 1_000 { memo.byID = [:]; memo.dueByID = [:] }
         var counts: [OneWaySyncDifferenceGroup: Int] = [:]
+        var notDue = 0
         for difference in differences {
             let group: OneWaySyncDifferenceGroup
             if let known = memo.byID[difference.id] {
@@ -505,11 +523,13 @@ extension OneWaySyncController {
             } else {
                 group = sorter.group(of: difference)
                 memo.byID[difference.id] = group
+                if group == .toSync { memo.dueByID[difference.id] = sorter.removalDue(difference) }
             }
+            if let due = memo.dueByID[difference.id], due > now { notDue += 1 }
             counts[group, default: 0] += 1
         }
         compareMemo = memo
-        return OneWaySyncDifferenceGroups(byID: memo.byID, counts: counts)
+        return OneWaySyncDifferenceGroups(byID: memo.byID, counts: counts, notDue: notDue)
     }
 
     /// Whether two folders are the same place on the sync's two sides, either way round (VW5):
@@ -528,12 +548,12 @@ extension OneWaySyncController {
     }
 
     /// What Compare's bar says of the sync, given how the rows on screen split, or nil before setup.
-    public func compareVerdict(counts: [OneWaySyncDifferenceGroup: Int], total: Int, comparedAt: Date?,
+    public func compareVerdict(counts: [OneWaySyncDifferenceGroup: Int], total: Int, notDue: Int = 0, comparedAt: Date?,
                                now: Date = Date()) -> OneWaySyncCompareVerdict? {
         guard let ladder else { return nil }
         return OneWaySyncCompareVerdict.make(
             ladder: ladder, firstNeedsYou: center.oneWaySync.needsYou.first?.title, progress: passProgress,
-            counts: counts, total: total, comparedAt: comparedAt,
+            counts: counts, total: total, notDue: notDue, comparedAt: comparedAt,
             lastSyncAt: state?.lastSyncAt.map { Date(timeIntervalSince1970: TimeInterval($0)) }, now: now)
     }
 }
@@ -581,7 +601,7 @@ public struct OneWaySyncCompareVerdict: Equatable, Sendable {
     }
 
     static func make(ladder: OneWaySyncLadder, firstNeedsYou: String?, progress: OneWaySyncPassProgress?,
-                     counts: [OneWaySyncDifferenceGroup: Int], total: Int, comparedAt: Date?,
+                     counts: [OneWaySyncDifferenceGroup: Int], total: Int, notDue: Int = 0, comparedAt: Date?,
                      lastSyncAt: Date?, now: Date) -> OneWaySyncCompareVerdict {
         func when(_ date: Date) -> String { OneWaySyncWords.when(date, now: now) }
         func verdict(_ mark: Mark, _ head: String, _ detail: String? = nil, _ action: Action? = nil,
@@ -612,12 +632,13 @@ public struct OneWaySyncCompareVerdict: Equatable, Sendable {
             return verdict(.accent, "Not synced yet", nil, .syncNow)
         case .syncedByAnotherMac(let last):
             return verdict(.quiet, "Synced by another Mac", last.map { "synced \(when($0))" })
-        case .changes, .changesMayBeWaiting, .upToDate:
+        case .changes, .changesMayBeWaiting, .deletions, .upToDate:
             break
         }
         // What waits in the folders on screen, as Compare counts it, unless the scan is older than
         // the last sync: Compare scans again after the sync writes, so that is a moment's gap.
-        let toSync = counts[.toSync, default: 0]
+        // Less the deletions still inside their 30 minutes, which Sync Now wouldn't carry.
+        let toSync = counts[.toSync, default: 0] - notDue
         let scanIsCurrent = comparedAt.map { at in lastSyncAt.map { at >= $0 } ?? true } ?? true
         if toSync > 0, scanIsCurrent {
             return verdict(.accent, toSync == 1 ? "1 change to sync" : "\(toSync.formatted()) changes to sync",
@@ -625,7 +646,7 @@ public struct OneWaySyncCompareVerdict: Equatable, Sendable {
         }
         // Rows to sync from a scan older than the last sync were most likely synced by it: no
         // count of them beside the sync's own words, which would read as one contradicting them.
-        let stale: OneWaySyncDifferenceGroup? = toSync > 0 ? .toSync : nil
+        let stale: OneWaySyncDifferenceGroup? = toSync + notDue > 0 ? .toSync : nil
         switch ladder {
         case .changes(let count, let since):
             // Changes in synced folders the panes don't show, or since the scan.
@@ -633,6 +654,8 @@ public struct OneWaySyncCompareVerdict: Equatable, Sendable {
                            nil, .syncNow, counted: stale)
         case .changesMayBeWaiting(let since):
             return verdict(.accent, "Changes may be waiting", "last synced \(when(since))", .syncNow, counted: stale)
+        case .deletions(_, let after):
+            return verdict(.accent, ladder.title(now: now), nil, now >= after ? .syncNow : nil, counted: stale)
         case .upToDate(let asOf, _):
             if total == 0 {
                 return verdict(.ok, "iCloud and Dropbox match", "synced \(when(asOf))", .scanAgain,

@@ -1011,8 +1011,7 @@ use, so it may land after the v7.0 cut.
    side since the last Sync Now, judged against the record, and never syncs on its own. Not yet
    seen with a real sync (none was set up on this Mac when it landed): his first use confirms the
    count. Open: an edit keeping size and date isn't counted (ET
-   still syncs it); a shared subfolder inside a synced folder is counted though never synced; the
-   first launch on a Mac already syncing shows "Changes may be waiting" until its next Sync Now.
+   still syncs it); the first launch on a Mac already syncing shows "Changes may be waiting" until its next Sync Now.
 4. The watcher as the trigger, then unattended removals.
 
 **Not measured:** whether macOS reports a shared Dropbox folder as shared (decision DL asks at setup

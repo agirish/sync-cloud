@@ -13,7 +13,7 @@ public enum OneWaySyncStepOutcome: Equatable, Sendable {
     /// Moved into SyncCloud Removed, at `removedPath` (relative to the Dropbox account folder).
     case removed(removedPath: String)
     /// Written, but Dropbox didn't report the upload by the deadline: not counted in the pass's
-    /// synced count, and History shows the step "Not yet uploaded"; but the record takes what
+    /// synced count, and History shows the step "Still uploading when the sync ended"; but the record takes what
     /// SyncCloud wrote, so the next pass reads the copy as SyncCloud's own and not as an edit made
     /// in Dropbox. The record keeps it as a pending upload, read again before the next pass looks
     /// (`OneWaySyncRun.recheckPending`), which hears a refusal reported later.
