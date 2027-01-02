@@ -1243,6 +1243,23 @@ pool blocked from that start, both took 210 s: the old bound failed and the new 
 the app ignoring its timeout the fetch took 60.1 s against the timer's 0.2 s, and the test fails.
 Its time limit went from 1 to 5 minutes, or the limit would be the next thing to run out.
 
+#### Seen: `ColumnPreviewRevealTests.testARevealSurvivesAHoldThatReEngagesTheFrameAfterItScrolled`, 2027-01-01 — FIXED
+
+Red twice running on hosted CI at `50b0b4863` (waits in three other tests), run 53249548325
+attempts 1 and 2: "the chain retired while the gesture was delivering again", after 8.4 and 8.8 s,
+where ten green hosted runs before it took 1.7–4.4 s. Green alone on this Mac.
+
+After it scrolls, the reveal's chain asks once more, 0.1 s later, whether the stack is held. The
+test puts the hold back one frame after the scroll *lands*, which is a turn after the chain asked
+for it. Stalled between the two, the hold comes back after the re-ask, which reads an unheld stack
+and rightly retires.
+
+Reproduced with a 120 ms stall just after the chain parks its re-ask: red at the same line with the
+same message. The test now reads, as the hold re-engages, whether a chain is still parked, and
+stages itself again on a fresh mount if not, up to five times; with the first two stagings stalled
+it passes on the third. A re-ask at a zero delay loses all five and fails, and a chain that retires
+once the hold is back fails at once.
+
 ### 6. Load-scaled benchmarks
 
 **Symptom.** A timing assertion fails on a busy machine and passes on an idle one.

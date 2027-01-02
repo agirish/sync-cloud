@@ -606,7 +606,20 @@ import Sync
     /// That a surviving chain then reveals is pinned by
     /// `testAHeldRevealOutlivesAnOrdinaryFiveSecondGesture` and
     /// `testAnInFlightVerticalGestureDefersARevealInsteadOfDefeatingIt`.
+    ///
+    /// The re-engagement is timed from the scroll landing, a turn after the chain asked for it, so a
+    /// stall between the two lets the chain re-ask first and rightly retire. That says nothing about
+    /// the chain, so it is staged again; a re-ask that always comes too soon loses every time.
     @Test func testARevealSurvivesAHoldThatReEngagesTheFrameAfterItScrolled() async throws {
+        for _ in 1...5 {
+            if try await aRevealMetByAReEngagingHoldWasStillParked() { return }
+        }
+        Issue.record("the chain had retired before the gesture delivered again, five times out of five — it asked the gate inside the very gap that made it read false, which is the same outcome as never asking")
+    }
+
+    /// One staging of the test above. False when no chain was parked as the hold re-engaged; fails
+    /// if one was and then retired under the hold.
+    private func aRevealMetByAReEngagingHoldWasStillParked() async throws -> Bool {
         let mounted = try await mount(paneWidth: 690, depth: 4, openTo: 2)
         defer { _ = mounted.window }
         let clip = mounted.stack.contentView
@@ -630,8 +643,10 @@ import Sync
         // gap opens so it can't miss the scroll. Attributed to a point inside this stack, like
         // `holdStack`'s gesture: an unattributed one would hold every stack, hiding a cross-pane leak.
         let inStack = clip.convert(NSPoint(x: 20, y: 20), to: nil)
+        var parkedAtReEngagement = false
         let interference = Interference(clip: clip, restX: 0) { [weak window = mounted.window] in
             guard let window else { return }
+            parkedAtReEngagement = gate.hasPendingReveal
             held.lock.ingest(phase: .began, momentumPhase: [], dx: 0, dy: 0,
                              window: window, locationInWindow: inStack, at: held.at + 1)
             held.lock.ingest(phase: .changed, momentumPhase: [], dx: 1, dy: -12,
@@ -653,15 +668,18 @@ import Sync
                      },
                      "the interference did not re-engage the hold — the chain was never put back under one")
 
+        guard parkedAtReEngagement else { return false }
+
         // The discriminating assertion: with the gesture delivering again the chain's only correct
-        // state is parked, since one that retired inside the gap never comes back.
-        try #require(await wait(mounted.window, upTo: 5) { gate.hasPendingReveal },
-                     "the chain retired while the gesture was delivering again — it asked the gate inside the very gap that made it read false, which is the same outcome as never asking")
+        // state is parked, since one that retired never comes back. Past a few re-asks, so the one
+        // that was parked has run.
+        await pump(mounted.window, seconds: 3 * WheelGestureTracker.staleness)
+        try #require(gate.hasPendingReveal, "the chain retired while the gesture was delivering again")
 
         expectFourOverflowing(mounted)
 
         // Its budget is pinned in `testTheHoldBudgetIsLongerThanAnyGestureAndShorterThanForever`.
-        interference.stop()
+        return true
     }
 
     /// A cancelled reveal's already-queued attempt does nothing when it runs. `.onDisappear` calls
