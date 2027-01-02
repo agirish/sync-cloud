@@ -54,6 +54,11 @@ public struct OneWaySyncSideMatches: Equatable, Sendable {
         return path
     }
 
+    /// Where a recorded folder is now: its own rename or move, or one of a folder above it.
+    func followingFolder(_ path: String) -> String {
+        folderPaths[side.nameKey(path)] ?? followingFolders(path)
+    }
+
     /// The ID to record for `item`: nil when it has none, or shares it with another path.
     public func recordableID(of item: OneWaySyncItem) -> UInt64? {
         guard let id = item.documentID, id != 0, !sharedIDs.contains(id) else { return nil }

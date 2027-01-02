@@ -20,8 +20,7 @@ public struct OneWaySyncFolderChoice: Equatable, Sendable, Identifiable {
 
     public var id: String { name }
     public var canTick: Bool { place == .inBoth && notOffered == nil }
-    /// Offered *Add to Dropbox*: only in iCloud, and not shared. A shared one is never offered,
-    /// so making its Dropbox folder would only leave an empty one there.
+    /// Offered *Add to Dropbox*: only in iCloud, and nothing keeps it from being offered.
     public var canAddToDropbox: Bool { place == .onlyInICloud && notOffered == nil }
     /// Listed in setup at all: one it can tick, or add to Dropbox and then tick.
     public var isListed: Bool { canTick || canAddToDropbox }
@@ -87,8 +86,8 @@ public enum OneWaySyncSetup {
         return nil
     }
 
-    /// The folders directly in either parent, with which can be ticked. Shared folders, and the
-    /// ones Dropbox manages, are listed and not offered.
+    /// The folders directly in either parent, with which can be ticked. Folders shared on Dropbox,
+    /// and the ones it manages, are listed and not offered; one shared in iCloud is like any other.
     public static func choices(iCloud: OneWaySyncSideListing, dropbox: OneWaySyncSideListing) -> [OneWaySyncFolderChoice] {
         let key = OneWaySyncSide.dropbox.nameKey
         func tops(_ listing: OneWaySyncSideListing) -> [String: OneWaySyncItem] {
@@ -97,12 +96,12 @@ public enum OneWaySyncSetup {
             return tops
         }
         let iTops = tops(iCloud), dTops = tops(dropbox)
-        let iShared = Set(iCloud.sharedFolders.map(key)), dShared = Set(dropbox.sharedFolders.map(key))
+        let dShared = Set(dropbox.sharedFolders.map(key))
         var choices: [OneWaySyncFolderChoice] = []
         for (folderKey, item) in iTops {
             let name = item.path
             var why: String?
-            if iShared.contains(folderKey) || dShared.contains(folderKey) { why = "shared" }
+            if dShared.contains(folderKey) { why = "shared" }
             if let d = dTops[folderKey], d.isExcluded, why == nil { why = "managed by Dropbox" }
             choices.append(OneWaySyncFolderChoice(name: name, place: dTops[folderKey] == nil ? .onlyInICloud : .inBoth, notOffered: why))
         }

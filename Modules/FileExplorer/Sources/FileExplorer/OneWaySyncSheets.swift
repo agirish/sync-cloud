@@ -447,7 +447,7 @@ struct OneWaySyncSetupSheet: View {
         if let why = draft?.problem {
             Text(why).foregroundStyle(OneWaySyncPalette.hold).scaledFont(.system(size: 12))
         }
-        Text("Folders with the same name in both are offered. Folders macOS reports as shared, and the ones Dropbox looks after (\(OneWaySyncLister.dropboxManagedNames.filter { $0 != OneWaySyncRemovedStore.folderName }.sorted().joined(separator: ", "))), aren’t; you confirm none is shared on Dropbox before starting.")
+        Text("Folders with the same name in both are offered. The ones Dropbox looks after (\(OneWaySyncLister.dropboxManagedNames.filter { $0 != OneWaySyncRemovedStore.folderName }.sorted().joined(separator: ", "))) aren’t; you confirm none is shared on Dropbox before starting.")
             .scaledFont(.system(size: 11))
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)

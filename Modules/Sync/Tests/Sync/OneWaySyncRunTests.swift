@@ -22,6 +22,8 @@ import Testing
         var neverReport: Set<String> = []
         /// Paths Dropbox reports the account full for.
         var full: Set<String> = []
+        /// iCloud folders, from the parent, that someone else shared with you.
+        var sharedWithYou: Set<String> = []
         /// The marker the pass writes at its end, when a test gives one.
         var marker: OneWaySyncMarkerFile?
         /// Runs while the pass waits for Dropbox to report its uploads.
@@ -62,8 +64,10 @@ import Testing
         }
 
         func look() -> OneWaySyncLook {
-            OneWaySyncRun.look(record: record, state: state, exclusions: OneWaySyncExclusions(), places: world.places,
-                               download: false, now: now, outside: store.loadOutside(), isShared: { _ in false })
+            let shared = Set(sharedWithYou.map { world.iCloud.appendingPathComponent($0).path })
+            return OneWaySyncRun.look(record: record, state: state, exclusions: OneWaySyncExclusions(), places: world.places,
+                                      download: false, now: now, outside: store.loadOutside(), isShared: { _ in false },
+                                      isSharedWithYou: { shared.contains($0.path) })
         }
 
         @discardableResult

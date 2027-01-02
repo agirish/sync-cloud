@@ -14,7 +14,7 @@ import IOKit
 /// | `record.json` | the record (`OneWaySyncRecord`) and the first run it belongs to |
 /// | `state.json` | the settings, the removal window, Pause, the last sync |
 /// | `exclusions.json` | files you stopped syncing, apart from the record so a new first run keeps them |
-/// | `outside.json` | iCloud's files in unsynced and shared folders at the last pass, by ID: where a file moved in came from |
+/// | `outside.json` | iCloud's files in unsynced folders at the last pass, by ID: where a file moved in came from |
 /// | `notices.json` | the rows above Activity ▸ Events (`OneWaySyncNoticeStore`) |
 /// | `changes.json` | what changed in the synced folders since the last completed Sync Now |
 /// | `History/` | one entry per sync that changed or held something (`OneWaySyncHistoryStore`) |
@@ -267,10 +267,6 @@ public struct OneWaySyncSavedState: Codable, Equatable, Sendable, OneWaySyncEmpt
     /// waited on the other Mac, whose list this Mac can't see, so they are offered as one group to
     /// confirm. Nil otherwise.
     public var takenOverAt: Int64?
-    /// The folders shared in iCloud inside synced ones, as the last sync found them, from the
-    /// iCloud parent: Compare leaves them out of what there is to sync, after a relaunch too. Nil,
-    /// in a state saved before it, reads as none.
-    public var sharedFolders: [String]?
 
     public init(
         version: Int = OneWaySyncSavedState.currentVersion, settings: OneWaySyncSettings = OneWaySyncSettings(),
@@ -323,11 +319,10 @@ public struct OneWaySyncExclusions: Codable, Equatable, Sendable, OneWaySyncEmpt
     public static var empty: OneWaySyncExclusions { OneWaySyncExclusions() }
 }
 
-/// iCloud's files outside the sync at a pass — in folders that aren't synced, shared ones, and
-/// directly in the parent while those don't sync — by document ID. At the next
-/// pass, a new file in a synced folder with one of these IDs was moved in from there: its copy's
-/// History step says where from, and *Reverse in iCloud* can move it back. iCloud keeps a file's
-/// ID across a move (measured).
+/// iCloud's files outside the sync at a pass — in folders that aren't synced, and directly in the
+/// parent while those don't sync — by document ID. At the next pass, a new file in a synced folder
+/// with one of these IDs was moved in from there: its copy's History step says where from, and
+/// *Reverse in iCloud* can move it back. iCloud keeps a file's ID across a move (measured).
 public struct OneWaySyncOutsideFiles: Codable, Equatable, Sendable, OneWaySyncEmpty {
     public static let currentVersion = 1
 

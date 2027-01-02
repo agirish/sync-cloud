@@ -328,12 +328,13 @@ public enum OneWaySyncRun {
         progress: @escaping @Sendable (OneWaySyncLookProgress) -> Void = { _ in },
         read: @escaping @Sendable (OneWaySyncItem, OneWaySyncSide) -> Void = { _, _ in },
         isShared: @escaping @Sendable (URL) -> Bool = OneWaySyncLister.reportsShared,
+        isSharedWithYou: @escaping @Sendable (URL) -> Bool = OneWaySyncLister.reportsSharedWithYou,
         isCancelled: @escaping @Sendable () -> Bool = { false }
     ) -> OneWaySyncLook {
         progress(OneWaySyncLookProgress(phase: .listing))
         var iCloudLister = OneWaySyncLister(side: .iCloud, parent: places.iCloudParent)
         var dropboxLister = OneWaySyncLister(side: .dropbox, parent: places.dropboxParent)
-        iCloudLister.isShared = isShared
+        iCloudLister.isSharedWithYou = isSharedWithYou
         dropboxLister.isShared = isShared
         iCloudLister.isCancelled = isCancelled
         dropboxLister.isCancelled = isCancelled
@@ -349,7 +350,6 @@ public enum OneWaySyncRun {
         exclude(exclusions, from: &iCloud.listing, side: .iCloud)
         exclude(exclusions, from: &dropbox.listing, side: .dropbox)
         exclude(setAside(iCloud.skipped, record: record), from: &dropbox.listing, side: .dropbox)
-        setAsideShared(iCloud, record: record, from: &dropbox.listing)
         // The loose files' row counts what *Add to Sync…* would sync: not files you stopped syncing.
         if !exclusions.files.isEmpty {
             let key = OneWaySyncSide.iCloud.nameKey
@@ -408,52 +408,6 @@ public enum OneWaySyncRun {
             }
         }
         return OneWaySyncExclusions(files: files)
-    }
-
-    /// What Dropbox holds of a folder shared in iCloud below a synced one: never seen, so its
-    /// files aren't called only in Dropbox while iCloud has them too, and a folder shared after it
-    /// synced isn't read as moved out, which would remove Dropbox's copies. Their records are
-    /// dropped and the copies left as they are. A file moved from elsewhere into the shared folder
-    /// still reads as moved out: its record names a place outside it.
-    ///
-    /// The folder is known by the path its record has too, for one renamed since. A file moved out
-    /// of it first, and now in iCloud somewhere the sync reads, is none of this: its copy follows.
-    static func setAsideShared(_ iCloud: OneWaySyncSideListing, record: OneWaySyncRecord, from dropbox: inout OneWaySyncListing) {
-        let shared = iCloud.skipped.filter { $0.reason == OneWaySyncSkippedItem.sharedFolder }.map(\.path)
-        guard !shared.isEmpty else { return }
-        let iKey = OneWaySyncSide.iCloud.nameKey, dKey = OneWaySyncSide.dropbox.nameKey
-        let sharedKeys = Set(shared.map(iKey))
-        let inodes = Set(iCloud.listing.items.filter { $0.kind == .folder && sharedKeys.contains(iKey($0.path)) }
-            .flatMap { $0.folderID?.allKeys ?? [] })
-        var iCloudFolders = sharedKeys, dropboxFolders = Set(shared.map(dKey))
-        for folder in record.subfolders where sharedKeys.contains(iKey(folder.iCloudPath))
-            || (folder.iCloudID?.allKeys ?? []).contains(where: inodes.contains) {
-            iCloudFolders.insert(iKey(folder.iCloudPath))
-            dropboxFolders.insert(dKey(folder.dropboxPath))
-        }
-        func isInside(_ key: String, _ folders: Set<String>) -> Bool {
-            var parent = OneWaySyncPath.parent(key)
-            while !parent.isEmpty {
-                if folders.contains(parent) { return true }
-                parent = OneWaySyncPath.parent(parent)
-            }
-            return false
-        }
-        // As the planner will match them: by ID, or by name below a folder that moved.
-        let matches = OneWaySyncMatcher.matchSide(.iCloud, record: record, listing: iCloud.listing).files
-        let inFolder = record.files.filter { isInside(iKey($0.iCloudPath), iCloudFolders) }
-        func movedOut(_ file: OneWaySyncFileRecord) -> Bool {
-            if case .found? = matches[file.key] { return true } else { return false }
-        }
-        let recorded = inFolder.filter { !movedOut($0) }
-        let following = Set(inFolder.filter(movedOut).map { dKey($0.dropboxPath) })
-        let paths = Set(recorded.map { dKey($0.dropboxPath) }), ids = Set(recorded.compactMap(\.dropboxID))
-        dropbox.items.removeAll { item in
-            guard item.kind == .file else { return false }
-            let key = dKey(item.path)
-            if following.contains(key) { return false }
-            return paths.contains(key) || item.documentID.map(ids.contains) == true || isInside(key, dropboxFolders)
-        }
     }
 
     /// On a first run, files only content can pair: one of a size and type on each side, with
@@ -607,8 +561,14 @@ public enum OneWaySyncRun {
             change(&current)
             try store.saveState(current)
         }
+        // An answer given before a file was first seen gone was about an edit, not its deletion.
+        let wasGone = Set(look.pass.record.files.filter { $0.iCloudGoneSince != nil }.map(\.key))
+        let newlyGone = Set(plan.goneSince.keys).subtracting(wasGone)
         // Before any removal: a crash after one would otherwise let it drop out of the 24 hours.
-        try savingState { $0.window = plan.window }
+        try savingState {
+            $0.window = plan.window
+            $0.confirmed.removeAll { newlyGone.contains($0) }
+        }
 
         let history = store.history
         for unfinished in history.unfinished(firstRun: firstRun) { historyLog.attempt { try history.finish(unfinished.id, now: now()) } }
@@ -1193,6 +1153,7 @@ public enum OneWaySyncRun {
         case .syncedFolderRenamedInICloud: return "synced folder renamed in iCloud"
         case .syncedFolderMovedOrDeletedInICloud: return "synced folder moved or deleted in iCloud"
         case .syncedFolderShared: return "synced folder shared now"
+        case .folderSharedWithYouGone: return "in a folder shared with you that is gone from iCloud"
         case .syncedFolderChangedInDropbox: return "synced folder changed in Dropbox"
         case .waitingForRemovalOf: return "waiting for a removal"
         case .contentsNotRead: return "contents not read yet"

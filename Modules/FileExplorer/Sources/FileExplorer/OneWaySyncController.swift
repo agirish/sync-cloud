@@ -1035,8 +1035,6 @@ public final class OneWaySyncController: ObservableObject {
         var look = result.look
         look.iCloud.skipped += result.refused
         lastLook = look
-        let shared = Self.sharedFolders(look)
-        if shared != state?.sharedFolders ?? [] { saveState { $0.sharedFolders = shared } }
         if let record {
             let dropboxParent = places(for: record).dropboxParent
             let written = (result.look.plan.steps.indices.filter { result.outcomes[$0].happened }
@@ -1115,10 +1113,6 @@ public final class OneWaySyncController: ObservableObject {
         for line in result.logDetails {
             if OneWaySyncRunResult.isWarningDetail(line) { Logger.shared.warning("One-way sync: " + line) } else { Logger.shared.info("One-way sync: " + line) }
         }
-    }
-
-    nonisolated static func sharedFolders(_ look: OneWaySyncLook) -> [String] {
-        look.iCloud.skipped.filter { $0.reason == OneWaySyncSkippedItem.sharedFolder }.map(\.path)
     }
 
     /// Stops the sync with its row under *Needs you*; the other stop rows go.
@@ -1578,7 +1572,8 @@ public final class OneWaySyncController: ObservableObject {
         let key = OneWaySyncSide.dropbox.nameKey
         let ids = center.oneWaySync.rows.filter { row in
             switch row.scope {
-            case .folder(let folder): return key(folder) == key(name)
+            // Or a folder below it, shared with you and gone.
+            case .folder(let folder): return key(OneWaySyncPath.top(folder)) == key(name)
             case .file(let folder, _): return key(folder) == key(name)
             case .wholeSync: return false
             }
@@ -1760,14 +1755,17 @@ public final class OneWaySyncController: ObservableObject {
                 return "“\(name)” holds \(record.syncedFolders.isEmpty ? "files" : "folders") synced from iCloud — turn one-way sync off before moving or deleting it."
             }
             guard canonical.hasPrefix(base) else { continue }
-            let key = OneWaySyncSide.dropbox.nameKey(String(canonical.dropFirst(base.count)))
+            let relative = String(canonical.dropFirst(base.count))
+            let key = OneWaySyncSide.dropbox.nameKey(relative)
             let keys = foldedDropboxKeys(record)
             let isInICloud = (keys.files[key] ?? keys.folders[key]).map {
                 OneWaySyncDisk.kind(at: places.iCloudParent.appendingPathComponent($0).path) != nil
             }
             // Gone when a sync last looked; put back since, or a folder only emptied, is in iCloud.
             if let since = keys.goneSince(key), isInICloud != true {
-                goneICloudPaths.append(keys.files[key] ?? keys.folders[key] ?? key)
+                // A folder gone with its files has left the record: by its name here, in its own
+                // letter case, as a row about it has it.
+                goneICloudPaths.append(keys.files[key] ?? keys.folders[key] ?? relative)
                 gone = (gone?.name ?? name, max(gone?.since ?? since, since))
             } else if keys.folders[key] != nil || keys.files[key] != nil || keys.holders.contains(key) {
                 // Gone from its place in iCloud since the last sync, or waiting as a folder: there
@@ -1823,7 +1821,10 @@ public final class OneWaySyncController: ObservableObject {
             case .file(_, let path):
                 if isAmong(key(path)) { return .answer }
             case .folder(let folder):
-                guard scopes.contains(key(folder)) || paths.contains(key(folder)) else { continue }
+                // A synced folder; or, by its path, one shared with you that is gone: in the
+                // selection, or holding some of it.
+                let scope = key(folder)
+                guard scopes.contains(scope) || isAmong(scope) || paths.contains(where: { $0.hasPrefix(scope + "/") }) else { continue }
                 if !isLimit { return .answer }
                 isInReview = isDue
             // Only the removal limit's stop is about these; the other stops come first anyway.

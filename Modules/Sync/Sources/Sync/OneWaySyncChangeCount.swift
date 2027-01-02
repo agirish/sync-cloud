@@ -480,10 +480,6 @@ public final class OneWaySyncChangeCount: @unchecked Sendable {
         /// Keyed by the tagged path: the same folder names are on both sides.
         private var packages: [String: Bool] = [:]
         private var answers: [String: Bool?] = [:]
-        /// Whether each iCloud folder asked about is shared, or inside one that is.
-        private var shared: [String: Bool] = [:]
-        /// A test's way in; the real one reads `ubiquitousItemIsShared`.
-        var isShared: @Sendable (URL) -> Bool = OneWaySyncLister.reportsShared
 
         init(scope: OneWaySyncChangeScope) { self.scope = scope }
 
@@ -526,19 +522,8 @@ public final class OneWaySyncChangeCount: @unchecked Sendable {
         mutating func differs(_ side: OneWaySyncSide, _ path: String, isPackage: Bool) -> Bool? {
             let tagged = OneWaySyncChangeScope.tag(side, path)
             if let known = answers[tagged] { return known }
-            var answer = read(side, path, isPackage: isPackage)
-            // Never synced: an item the record doesn't have, in a folder shared in iCloud or one itself.
-            if side == .iCloud, answer == true, !isRecorded(side, path), isInShared(path) { answer = false }
+            let answer = read(side, path, isPackage: isPackage)
             answers[tagged] = answer
-            return answer
-        }
-
-        /// Whether iCloud's `path`, or a folder above it below its synced folder, is shared.
-        private mutating func isInShared(_ path: String) -> Bool {
-            guard !path.isEmpty, !OneWaySyncPath.isLoose(path) else { return false }
-            if let known = shared[path] { return known }
-            let answer = isShared(URL(fileURLWithPath: scope.parent(.iCloud) + "/" + path)) || isInShared(OneWaySyncPath.parent(path))
-            shared[path] = answer
             return answer
         }
 

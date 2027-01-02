@@ -264,12 +264,16 @@ public struct OneWaySyncFileRecord: Codable, Equatable, Sendable {
     /// When SyncCloud last put iCloud's version back after the file was deleted, renamed or moved
     /// in Dropbox. A second such change within a day waits for the user.
     public var matchedICloudAt: Int64?
+    /// The iCloud folder someone else shared with you that holds the file, by its path when the file
+    /// was last there; nil for any other file. If the whole folder goes, its removals wait for you.
+    public var sharedWithYouIn: String?
 
     public init(
         key: UInt64, iCloudPath: String, dropboxPath: String,
         iCloudID: UInt64?, dropboxID: UInt64?,
         size: Int64, modified: Int64, dropboxModified: Int64? = nil, changed: Int64? = nil, tags: [String] = [],
-        contentHash: String? = nil, iCloudGoneSince: Int64? = nil, matchedICloudAt: Int64? = nil
+        contentHash: String? = nil, iCloudGoneSince: Int64? = nil, matchedICloudAt: Int64? = nil,
+        sharedWithYouIn: String? = nil
     ) {
         self.key = key
         self.iCloudPath = iCloudPath
@@ -284,6 +288,7 @@ public struct OneWaySyncFileRecord: Codable, Equatable, Sendable {
         self.contentHash = contentHash
         self.iCloudGoneSince = iCloudGoneSince
         self.matchedICloudAt = matchedICloudAt
+        self.sharedWithYouIn = sharedWithYouIn
     }
 
     func path(on side: OneWaySyncSide) -> String { side == .iCloud ? iCloudPath : dropboxPath }

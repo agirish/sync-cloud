@@ -8,15 +8,15 @@ import Darwin
 import Foundation
 
 /// Something the lister left out on purpose, which Now lists as skipped: a symlink, a live
-/// library, a package holding a symlink, a folder shared in iCloud, or a name Dropbox won't take.
+/// library, a package holding a symlink, or a name Dropbox won't take.
 public struct OneWaySyncSkippedItem: Equatable, Sendable {
     /// The reason for a name Dropbox never syncs, and for a copy Dropbox refused.
     public static let dropboxWontTakeIt = "Dropbox won’t take it"
     /// The reason for an iCloud package with a symlink inside (an app's `Versions/Current`): no
     /// symlink is copied, so it can't go whole.
     public static let holdsSymlink = "holds a symlink"
-    /// The reason for a folder below a synced one that is shared in iCloud, listed once for
-    /// everything in it. Shared folders never sync.
+    /// The reason for a folder below a synced one that macOS reports as shared in Dropbox, listed
+    /// once for everything in it: a copy there would reach everyone in it.
     public static let sharedFolder = "a shared folder"
 
     public var path: String
@@ -32,7 +32,8 @@ public struct OneWaySyncSkippedItem: Equatable, Sendable {
 public struct OneWaySyncSideListing: Equatable, Sendable {
     public var listing: OneWaySyncListing
     public var skipped: [OneWaySyncSkippedItem]
-    /// Folders directly in the parent that macOS reports as shared: never offered, never synced.
+    /// Folders directly in Dropbox's parent that macOS reports as shared: never offered, never
+    /// synced. Always empty for iCloud, whose shared folders sync like any other.
     public var sharedFolders: [String]
     /// Files a swap of names parked under a temporary name and never put back (the app quit
     /// mid-swap), relative to the parent: what the next pass puts back first.
@@ -59,8 +60,10 @@ public struct OneWaySyncSideListing: Equatable, Sendable {
 ///   and so is an iCloud package holding one.
 /// - A package is one file: its size and date are totals over what is inside it, as
 ///   `OneWaySyncDisk.state` reports them, so the writer's re-check reads the same numbers.
-/// - A folder macOS reports as shared, at any depth, is listed with everything in it excluded:
-///   an ID found there means the file was moved into it, which counts as a move out.
+/// - A folder shared in iCloud syncs like any other. One someone shared with you is named in
+///   `foldersSharedWithYou`, so its disappearing whole can be asked about.
+/// - A Dropbox folder macOS reports as shared, at any depth, is listed with everything in it
+///   excluded: an ID found there means the file was moved into it, which counts as a move out.
 /// - A synced folder holding a folder still cloud-only (iCloud hasn't listed it here) is
 ///   incomplete: nothing in it is decided, and nothing anywhere is called gone.
 /// - An iCloud package offloaded from this Mac is listed apart, in `offloadedPackages`, and waits
@@ -71,9 +74,12 @@ public struct OneWaySyncLister: Sendable {
     public let side: OneWaySyncSide
     /// Canonical: the parent's own link already followed.
     public let parent: URL
-    /// Whether macOS reports the folder as shared. A test's way in; the real one reads
-    /// `ubiquitousItemIsShared`.
+    /// Whether macOS reports a Dropbox folder as shared. A test's way in; the real one reads
+    /// `ubiquitousItemIsShared`. Never asked of iCloud's.
     public var isShared: @Sendable (URL) -> Bool = OneWaySyncLister.reportsShared
+    /// Whether an iCloud folder is someone else's, shared with you. A test's way in; the real one
+    /// reads the share's role. Never asked of Dropbox's.
+    public var isSharedWithYou: @Sendable (URL) -> Bool = OneWaySyncLister.reportsSharedWithYou
     public var isCancelled: @Sendable () -> Bool = { false }
     /// Whether the item is offloaded (dataless), from its `lstat` flags. A test's way in; the real
     /// one reads the flags.
@@ -170,7 +176,7 @@ public struct OneWaySyncLister: Sendable {
                 }
                 continue
             }
-            let isSharedFolder = isShared(url)
+            let isSharedFolder = side == .dropbox && isShared(url)
             if isSharedFolder { listed.shared.append(name) }
             let managed = side == .dropbox && Self.dropboxManagedNames.contains(name)
             listed.items.append(folderItem(name, info: info, excluded: isSharedFolder || managed))
@@ -187,7 +193,8 @@ public struct OneWaySyncLister: Sendable {
             }
         }
         return OneWaySyncSideListing(
-            listing: OneWaySyncListing(items: listed.items, incompleteFolders: listed.incomplete, offloadedPackages: listed.offloaded),
+            listing: OneWaySyncListing(items: listed.items, incompleteFolders: listed.incomplete, offloadedPackages: listed.offloaded,
+                                       foldersSharedWithYou: listed.sharedWithYou.sorted()),
             skipped: listed.skipped, sharedFolders: listed.shared.sorted(), parked: side == .dropbox ? listed.parked.sorted() : [],
             looseFilesNotSynced: listed.notSynced.sorted { $0.localizedStandardCompare($1) == .orderedAscending })
     }
@@ -200,6 +207,7 @@ public struct OneWaySyncLister: Sendable {
         var items: [OneWaySyncItem] = []
         var skipped: [OneWaySyncSkippedItem] = []
         var shared: [String] = []
+        var sharedWithYou: [String] = []
         var parked: [String] = []
         var offloaded: [OneWaySyncOffloadedPackage] = []
         var incomplete = Set<String>()
@@ -211,8 +219,12 @@ public struct OneWaySyncLister: Sendable {
     /// pass was cancelled.
     private func walk(_ relative: String, excluded: Bool, into listed: inout Listed) -> Bool {
         var complete = true
-        var pending = [(relative, excluded)]
-        while let (folder, folderExcluded) = pending.popLast() {
+        // `insideShared`: in a folder shared with you, whose own folders answer as shared too; only
+        // the outermost is the share. Not asked below a folder outside the sync. A synced folder
+        // that is itself the share needs no naming: gone, it waits for you as a whole.
+        let isShare = side == .iCloud && !excluded && isSharedWithYou(parent.appendingPathComponent(relative))
+        var pending = [(folder: relative, excluded: excluded, insideShared: isShare)]
+        while let (folder, folderExcluded, insideShared) = pending.popLast() {
             if isCancelled() { return false }
             let folderURL = parent.appendingPathComponent(folder)
             guard let children = try? FileManager.default.contentsOfDirectory(atPath: folderURL.path) else {
@@ -242,11 +254,13 @@ public struct OneWaySyncLister: Sendable {
                         listed.items.append(folderItem(path, info: info, excluded: folderExcluded))
                         continue
                     }
-                    let isSharedFolder = !folderExcluded && isShared(url)
+                    let isSharedFolder = side == .dropbox && !folderExcluded && isShared(url)
                     if isSharedFolder { listed.skipped.append(OneWaySyncSkippedItem(path: path, reason: OneWaySyncSkippedItem.sharedFolder)) }
                     let sharedHere = folderExcluded || isSharedFolder
                     listed.items.append(folderItem(path, info: info, excluded: sharedHere))
-                    pending.append((path, sharedHere))
+                    let startsShare = side == .iCloud && !insideShared && !sharedHere && isSharedWithYou(url)
+                    if startsShare { listed.sharedWithYou.append(path) }
+                    pending.append((path, sharedHere, insideShared || startsShare))
                 } else if !list(path, url: url, info: info, excluded: folderExcluded, into: &listed) {
                     complete = false
                 }
@@ -326,11 +340,24 @@ public struct OneWaySyncLister: Sendable {
             isDownloaded: !MaterializationStatus.isDataless(flags: flags), isExcluded: excluded)
     }
 
-    /// Whether macOS reports the folder as shared: iCloud's sharing, and a File Provider's that
-    /// reports it the same way. Dropbox's is not known to be reported, so setup asks instead.
+    /// Whether macOS reports the folder as shared. Dropbox's sharing is not known to be reported,
+    /// so setup asks instead.
     public static let reportsShared: @Sendable (URL) -> Bool = { url in
         let values = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.ubiquitousItemIsSharedKey])
         return values?.ubiquitousItemIsShared == true
+    }
+
+    /// Whether the folder is shared in iCloud by someone else. One you own and share is yours like
+    /// any other. Shared with no role reported counts as someone else's: asked about, not assumed.
+    public static let reportsSharedWithYou: @Sendable (URL) -> Bool = { url in
+        // The role only of a shared one: this is asked of every iCloud folder, at each look.
+        guard reportsShared(url) else { return false }
+        let values = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.ubiquitousSharedItemCurrentUserRoleKey])
+        return isSomeoneElses(isShared: true, role: values?.ubiquitousSharedItemCurrentUserRole)
+    }
+
+    static func isSomeoneElses(isShared: Bool?, role: URLUbiquitousSharedItemRole?) -> Bool {
+        isShared == true && role != .owner
     }
 }
 

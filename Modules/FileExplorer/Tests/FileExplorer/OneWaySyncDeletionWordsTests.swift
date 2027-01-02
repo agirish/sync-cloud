@@ -60,6 +60,19 @@ import Testing
         #expect(words.contains("isn’t where it was in iCloud") && !words.contains("Show in iCloud"))
     }
 
+    /// A folder shared with you that is gone has a row by its own path: it answers for what was in
+    /// it, and for a selection holding it, and for nothing beside it.
+    @Test func aGoneShareIsReviewedAndNothingBesideItIs() throws {
+        let scratch = try Scratch()
+        let (controller, center) = controller(scratch)
+        center.raiseOneWaySync([OneWaySyncNotice(id: "ows:folder:Legal/Old:share-gone", kind: .needsYou, scope: .folder("Legal/Old"),
+                                                 title: "Old is gone from iCloud", buttons: [.review], raisedAt: Date())])
+        let review = "choose Review… to remove it here."
+        #expect(refusal(controller, scratch, ["Legal/Old/Deed.pdf"])?.hasSuffix(review) == true)
+        #expect(refusal(controller, scratch, ["Legal/Old"])?.hasSuffix(review) == true)
+        #expect(refusal(controller, scratch, ["Legal/Will.pdf"]) == "“Will.pdf” is already gone from iCloud. Sync Now removes it here.")
+    }
+
     /// While paused, or while a row asks about it, Sync Now wouldn't remove it.
     @Test func whatStopsTheSyncFromRemovingItIsSaid() throws {
         let scratch = try Scratch()

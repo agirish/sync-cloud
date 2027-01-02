@@ -64,7 +64,7 @@ public enum OneWaySyncDifferenceGroup: String, CaseIterable, Sendable {
         case .onlyInDropbox: return "Files only in Dropbox are yours. The sync leaves them."
         case .alreadySynced:
             return "Synced files whose two copies differ only in their dates: Dropbox kept its own when setup matched them. The sync leaves them."
-        case .notSynced: return "Outside the synced folders, stopped syncing, skipped, in a folder you share in iCloud, or a kind the sync never copies, such as a Photos library. The sync doesn’t carry these."
+        case .notSynced: return "Outside the synced folders, stopped syncing, skipped, or a kind the sync never copies, such as a Photos library. The sync doesn’t carry these."
         }
     }
 
@@ -130,12 +130,10 @@ struct OneWaySyncCompareIndex {
     let stopped: Set<String>
     /// The iCloud paths of files Dropbox refused.
     let refused: Set<String>
-    /// The folders shared in iCloud below a synced one, by iCloud path, as the last look found them.
-    let shared: Set<String>
     let settings: OneWaySyncSettings
 
     init(record: OneWaySyncRecord, exclusions: OneWaySyncExclusions, settings: OneWaySyncSettings,
-         shared: [String] = [], dropbox: OneWaySyncDropboxKeys? = nil) {
+         dropbox: OneWaySyncDropboxKeys? = nil) {
         let key = OneWaySyncSide.iCloud.nameKey
         syncedFolders = Set(record.syncedFolders.map { key($0.iCloudPath) })
         syncedFolderDropbox = Self.syncedFolderDropbox(record)
@@ -149,7 +147,6 @@ struct OneWaySyncCompareIndex {
         self.dropbox = dropbox ?? OneWaySyncDropboxKeys(record)
         stopped = Set(exclusions.files.map { key($0.iCloudPath) })
         refused = Set(record.refused.map { key($0.iCloudPath) })
-        self.shared = Set(shared.map(key))
         self.settings = settings
     }
 
@@ -218,11 +215,11 @@ struct OneWaySyncCompareIndex {
         } else if !syncedFolders.contains(key(top)) {
             return false
         }
-        // Stopped or shared: the item itself, or a folder above it.
+        // Stopped: the item itself, or a folder above it.
         var prefix = ""
         for part in parts {
             prefix = prefix.isEmpty ? part : prefix + "/" + part
-            if stopped.contains(key(prefix)) || shared.contains(key(prefix)) { return false }
+            if stopped.contains(key(prefix)) { return false }
         }
         return !refused.contains(key(path))
     }
@@ -465,7 +462,6 @@ struct OneWaySyncDifferenceSorter {
 /// settings or the compared folders change.
 struct OneWaySyncCompareMemo {
     let settings: OneWaySyncSettings
-    let shared: [String]
     let roots: [String]
     let sorter: OneWaySyncDifferenceSorter?
     var byID: [UUID: OneWaySyncDifferenceGroup] = [:]
@@ -492,18 +488,17 @@ extension OneWaySyncController {
             state?.lastSyncAt.map { at.timeIntervalSince1970 < TimeInterval($0) }
         } ?? false
         if !scanPredatesSync { compareCarry = nil }
-        let shared = lastLook.map(Self.sharedFolders) ?? state?.sharedFolders ?? []
-        if compareMemo?.settings != settings || compareMemo?.shared != shared || compareMemo?.roots != [roots.left, roots.right]
+        if compareMemo?.settings != settings || compareMemo?.roots != [roots.left, roots.right]
             || (compareMemo?.fromCarry == true && !scanPredatesSync) {
             let places = places(for: record)
             let index = OneWaySyncCompareIndex(record: record, exclusions: exclusions, settings: settings,
-                                               shared: shared, dropbox: foldedDropboxKeys(record))
+                                               dropbox: foldedDropboxKeys(record))
             let sorter = OneWaySyncDifferenceSorter(
                 index: index, iCloudParent: places.iCloudParent.path, dropboxParent: places.dropboxParent.path,
                 leftRoot: OneWaySyncDisk.canonicalPath(URL(fileURLWithPath: roots.left)),
                 rightRoot: OneWaySyncDisk.canonicalPath(URL(fileURLWithPath: roots.right)), rowRoots: roots)
             compareSorterBuilds += 1
-            var memo = OneWaySyncCompareMemo(settings: settings, shared: shared, roots: [roots.left, roots.right], sorter: sorter)
+            var memo = OneWaySyncCompareMemo(settings: settings, roots: [roots.left, roots.right], sorter: sorter)
             if scanPredatesSync, compareMemo == nil, let carry = compareCarry {
                 memo.byID = carry
                 memo.fromCarry = true

@@ -28,7 +28,7 @@ public struct OneWaySyncSettings: Codable, Equatable, Sendable {
 
 public enum OneWaySyncRemovalCause: Codable, Equatable, Sendable {
     case deletedInICloud
-    /// Moved in iCloud to a folder that isn't synced, or into a shared one.
+    /// Moved in iCloud to a folder that isn't synced.
     case movedOutInICloud(to: String)
     /// Renamed in iCloud onto a Dropbox-only file with identical contents, which was adopted; this
     /// is the old Dropbox copy it makes redundant.
@@ -81,9 +81,12 @@ public enum OneWaySyncWaitReason: Codable, Equatable, Sendable {
     case overRemovalLimitAcrossFolders
     case syncedFolderRenamedInICloud(to: String)
     case syncedFolderMovedOrDeletedInICloud
-    /// The synced folder is still there in iCloud, and macOS now reports it as shared: shared
-    /// folders aren't synced, so it stopped.
+    /// Never decided now that folders shared in iCloud sync like any other; kept so a History entry
+    /// saved by a build that stopped for one still reads.
     case syncedFolderShared
+    /// Deleted with the whole folder (named) that someone else shared with you: they may only have
+    /// stopped sharing it, so its removal waits for you whatever the limit.
+    case folderSharedWithYouGone(String)
     case syncedFolderChangedInDropbox
     /// Its Dropbox name is held by a file whose removal hasn't gone through yet.
     case waitingForRemovalOf(String)
@@ -344,6 +347,8 @@ private struct PlanBuilder {
     /// Folder moves as (Dropbox name key before the move, path after), in order.
     var rebases: [(fromKey: String, to: String)] = []
     var goneSince: [UInt64: Int64] = [:]
+    /// The folders shared with you in iCloud now, by name key. Made only when a file from one is gone.
+    lazy var sharesStillThere = Set(pass.iCloud.foldersSharedWithYou.map(iKey))
     /// Dropbox-only files adopted while settling names, by Dropbox name key.
     var adoptedDropboxOnly = Set<String>()
     var iCloudContentsToRead: [String] = []
@@ -506,10 +511,7 @@ private struct PlanBuilder {
             case .found:
                 break
             case .movedOut, .gone:
-                let sharedNow = pass.iCloud.items.contains {
-                    $0.kind == .folder && $0.isExcluded && OneWaySyncPath.depth($0.path) == 1 && iKey($0.path) == iKey(folder.iCloudPath)
-                }
-                reason = sharedNow ? .syncedFolderShared : .syncedFolderMovedOrDeletedInICloud
+                reason = .syncedFolderMovedOrDeletedInICloud
             }
             if reason == nil {
                 switch matches.dropbox.folders[folder.key] ?? .gone {
@@ -827,6 +829,16 @@ private struct PlanBuilder {
         guard incomplete.isEmpty, let since = file.iCloudGoneSince, since <= now,
               now - since >= OneWaySyncPlanner.deletionDelay else { return }
         addRemoval(file, at: dropboxPath, cause: .deletedInICloud, seenAt: since, subject: subject)
+        if !pass.confirmed.contains(file.key), let share = goneShare(of: file) { wait(ops.count - 1, .folderSharedWithYouGone(share)) }
+    }
+
+    /// The folder shared with you that `file` was in, when the whole of it is gone from iCloud: not
+    /// one renamed, nor one still there with the file deleted from it. A folder there that isn't
+    /// shared with you is another one, made since at the same name.
+    mutating func goneShare(of file: OneWaySyncFileRecord) -> String? {
+        guard let recorded = file.sharedWithYouIn else { return nil }
+        let share = matches.iCloud.followingFolder(recorded)
+        return sharesStillThere.contains(iKey(share)) ? nil : share
     }
 
     mutating func addRemoval(_ file: OneWaySyncFileRecord, at dropboxPath: String, cause: OneWaySyncRemovalCause, seenAt: Int64, subject: OneWaySyncWait.Subject) {
@@ -1100,8 +1112,9 @@ private struct PlanBuilder {
             }
         }
         // What waits, as Review lists it: the day's changes that already went through count toward
-        // the limit, but don't wait.
+        // the limit, but don't wait. What a folder shared with you left is listed there too.
         let waiting = Set(candidates.compactMap { ops[$0].counted?.file }).count
+            + waits.filter { if case .folderSharedWithYouGone = $0.reason { return true } else { return false } }.count
         return verdict.overAcrossFolders ? .overRemovalLimitAcrossFolders(count: waiting) : nil
     }
 

@@ -189,25 +189,6 @@ import Testing
         #expect(count.tally == .init(count: 1))
     }
 
-    /// Nothing new in a folder shared in iCloud ever syncs, so it isn't a change; a recorded file
-    /// there still is, and so is the same place in Dropbox.
-    @Test func whatIsNewInASharedFolderIsNoChange() throws {
-        let world = try World()
-        try world.synced("Legal/Shared/Old.pdf", "old")
-        try world.write(world.iCloud + "/Legal/Shared/Deep/New.pdf", "new")
-        try world.write(world.iCloud + "/Legal/Plain/New.pdf", "new")
-        try world.write(world.iCloud + "/Legal/Shared/Old.pdf", "edited")
-        try world.write(world.dropbox + "/Legal/Shared/Mine.pdf", "mine")
-        var judge = OneWaySyncChangeCount.Judge(scope: world.scope)
-        let shared = world.iCloud + "/Legal/Shared"
-        judge.isShared = { $0.path == shared }
-        #expect(judge.differs(.iCloud, "Legal/Shared", isPackage: false) == false)
-        #expect(judge.differs(.iCloud, "Legal/Shared/Deep/New.pdf", isPackage: false) == false)
-        #expect(judge.differs(.iCloud, "Legal/Plain/New.pdf", isPackage: false) == true)
-        #expect(judge.differs(.iCloud, "Legal/Shared/Old.pdf", isPackage: false) == true)
-        #expect(judge.differs(.dropbox, "Legal/Shared/Mine.pdf", isPackage: false) == true)
-    }
-
     /// A folder unticked in Choose Folders takes what it counted with it.
     @Test func aFolderNoLongerSyncedStopsCounting() throws {
         let world = try World()

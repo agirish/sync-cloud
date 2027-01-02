@@ -282,6 +282,7 @@ public enum OneWaySyncAnswers {
         for i in record.files.indices {
             record.files[i].iCloudPath = moved(record.files[i].iCloudPath, from: old.iCloudPath)
             record.files[i].dropboxPath = moved(record.files[i].dropboxPath, from: old.dropboxPath)
+            record.files[i].sharedWithYouIn = record.files[i].sharedWithYouIn.map { moved($0, from: old.iCloudPath) }
         }
         for i in record.subfolders.indices {
             record.subfolders[i].iCloudPath = moved(record.subfolders[i].iCloudPath, from: old.iCloudPath)
@@ -385,10 +386,18 @@ public enum OneWaySyncAnswers {
 
     // MARK: The removal limit
 
-    /// What waits on the removal limit, in `folder` or across all folders.
+    /// What waits for *Review…*: in a synced folder, what is over its removal limit; in a folder
+    /// someone shared with you that is gone, by its path, what was in it; for nil, all of both.
     public static func pendingRemovals(in look: OneWaySyncLook, folder: String?) -> [OneWaySyncPendingRemoval] {
         let key = OneWaySyncSide.dropbox.nameKey
-        let waits = look.plan.waits.filter { $0.reason == .overRemovalLimit || $0.reason == .overRemovalLimitAcrossFolders }
+        let share = folder.flatMap { OneWaySyncPath.depth($0) > 1 ? key($0) : nil }
+        let waits = look.plan.waits.filter { wait in
+            switch wait.reason {
+            case .overRemovalLimit, .overRemovalLimitAcrossFolders: return share == nil
+            case .folderSharedWithYouGone(let gone): return folder == nil || key(gone) == share
+            default: return false
+            }
+        }
         guard !waits.isEmpty else { return [] }
         let recorded = OneWaySyncRecordIndex(look.pass.record)
         var pending: [OneWaySyncPendingRemoval] = []
@@ -396,7 +405,7 @@ public enum OneWaySyncAnswers {
             guard let file = recorded.file(for: wait.subject) else { continue }
             // By Dropbox's path, as the limit counts it (`limitKey`): the two differ only while a
             // move went through and the replace after it didn't.
-            if let folder, key(OneWaySyncPath.scope(ofFile: file.dropboxPath)) != key(folder) { continue }
+            if let folder, share == nil, key(OneWaySyncPath.scope(ofFile: file.dropboxPath)) != key(folder) { continue }
             let kind: OneWaySyncPendingRemoval.Kind
             switch look.plan.matches.iCloud.files[file.key] ?? .gone {
             case .found: kind = .replaced
@@ -414,9 +423,17 @@ public enum OneWaySyncAnswers {
         let key = OneWaySyncSide.dropbox.nameKey
         let wanted = folder.map(key)
         let latest = OneWaySyncHistoryStore.seconds(now) - OneWaySyncPlanner.deletionDelay
+        // A share with a file still in iCloud is still there.
+        let sharesLeft = Set(record.files.compactMap { $0.iCloudGoneSince == nil ? $0.sharedWithYouIn.map(key) : nil })
         return record.files.compactMap { file -> OneWaySyncPendingRemoval? in
             guard let since = file.iCloudGoneSince, since <= latest else { return nil }
-            if let wanted, key(OneWaySyncPath.scope(ofFile: file.dropboxPath)) != wanted { return nil }
+            if let folder, OneWaySyncPath.depth(folder) > 1 {
+                guard file.sharedWithYouIn.map(key) == wanted else { return nil }
+            } else if let wanted {
+                guard key(OneWaySyncPath.scope(ofFile: file.dropboxPath)) == wanted else { return nil }
+                // One gone whole has a row, and a list, of its own.
+                if let share = file.sharedWithYouIn, !sharesLeft.contains(key(share)) { return nil }
+            }
             return OneWaySyncPendingRemoval(record: file.key, iCloudPath: file.iCloudPath, kind: .deleted)
         }
         .sorted { $0.iCloudPath < $1.iCloudPath }

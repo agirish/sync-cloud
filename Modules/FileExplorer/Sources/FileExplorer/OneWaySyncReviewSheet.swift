@@ -196,7 +196,7 @@ struct OneWaySyncReviewSheet: View {
     private var parent: String { controller.record.map(OneWaySyncRows.parentName) ?? "Documents" }
 
     var body: some View {
-        OneWaySyncSheetFrame(title: model.list.title(folder: folder.map { $0 == OneWaySyncLister.looseFilesName ? "Files directly in \(parent)" : $0 }),
+        OneWaySyncSheetFrame(title: model.list.title(folder: folder.map { $0 == OneWaySyncLister.looseFilesName ? "Files directly in \(parent)" : OneWaySyncPath.name($0) }),
                              width: 520) {
             VStack(alignment: .leading, spacing: 10) {
                 if model.list.items.isEmpty {

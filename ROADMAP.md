@@ -993,6 +993,12 @@ tracks what is left.
 file-writing layer (`df5520a32`), the saved state (`d86f30909`), the folder watcher (`ce6490cc2`, item 5's work), hashing of any size (`624799987`, `7508cfebf`) and
 the cloud-app status RD67 stops on (RD68, `c7a3a7839` and follow-ups).
 
+**Shared iCloud folders sync like any other** (his call, 2027-01-02; it replaces DD's iCloud half). One
+you own is treated exactly as a regular folder. One someone shared with you can also vanish because
+they stopped sharing it, so when the whole of it is gone its removals wait under Review…, whatever
+the limit. Dropbox's sharing is unchanged: setup still asks you to confirm no folder is shared there.
+Not seen here: a real folder shared *with* this Mac (the one shared folder on it is his own).
+
 **v6.3 was skipped** (his call, 2026-10-31): `main` opened the v7 line instead, so Sync Now
 (`2aacc1d31`) ships in v7.0, and v6.2 users get fixes from `v6.x`. Step 4 follows its week of hand
 use, so it may land after the v7.0 cut.

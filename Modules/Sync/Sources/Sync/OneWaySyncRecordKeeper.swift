@@ -244,6 +244,19 @@ private struct Keeper {
 
     // MARK: Files
 
+    /// The iCloud folders shared with you, each with its name key as a prefix of what is in it.
+    var shares: [(prefix: String, path: String)] {
+        pass.iCloud.foldersSharedWithYou.map { (iKey($0) + "/", $0) }
+    }
+
+    /// The one of `shares` that holds the file at `path`; nil, without folding its name, when there
+    /// are none.
+    static func share(holding path: String, in shares: [(prefix: String, path: String)]) -> String? {
+        guard !shares.isEmpty else { return nil }
+        let key = OneWaySyncSide.iCloud.nameKey(path)
+        return shares.first { key.hasPrefix($0.prefix) }?.path
+    }
+
     /// Synced folders (Dropbox name key) held as a whole this pass, or not fully listed.
     var heldTops: Set<String> {
         var tops = Set(plan.notFullyListed.map(dKey))
@@ -281,11 +294,22 @@ private struct Keeper {
     mutating func settleFiles() {
         let held = heldTops
         let waiting = waitingPaths
+        let shares = self.shares
         var kept: [OneWaySyncFileRecord] = []
+        // A synced folder held as a whole keeps its recorded names, and its shares' with them.
+        func isHeldTop(_ path: String) -> Bool { !held.isEmpty && held.contains(dKey(OneWaySyncPath.top(path))) }
         for var file in record.files {
             let fate = fates[file.key] ?? Fate()
             file.iCloudGoneSince = plan.goneSince[file.key]
             if fate.forgotten { continue }
+            if isHeldTop(file.iCloudPath) {
+                // Left as it is.
+            } else if case .found(let i, _) = plan.matches.iCloud.files[file.key] ?? .gone {
+                file.sharedWithYouIn = Self.share(holding: i.path, in: shares)
+            } else if let share = file.sharedWithYouIn {
+                // Kept for a file that is gone, by the name the folder has now: renamed, it isn't gone.
+                file.sharedWithYouIn = plan.matches.iCloud.followingFolder(share)
+            }
             // Renamed onto a Dropbox-only twin with the same contents: the old copy went to
             // SyncCloud Removed and the twin is this file now.
             if fate.removedTo != nil, fate.adopted, fate.allCounted, case .found(let i, _) = plan.matches.iCloud.files[file.key] ?? .gone,
@@ -357,6 +381,7 @@ private struct Keeper {
     mutating func addNewFiles() {
         // Indexing both listings by name key is most of the cost, for nothing when no step was for a new file.
         guard !newFates.isEmpty else { return }
+        let shares = self.shares
         var iCloudByKey: [String: OneWaySyncItem] = [:]
         for item in pass.iCloud.items where item.kind == .file { iCloudByKey[iKey(item.path)] = item }
         var dropboxByKey: [String: OneWaySyncItem] = [:]
@@ -375,6 +400,7 @@ private struct Keeper {
                 file.iCloudID = plan.matches.iCloud.recordableID(of: i) ?? file.iCloudID
                 file.dropboxID = fate.dropboxID ?? file.dropboxID
                 file.iCloudGoneSince = nil
+                file.sharedWithYouIn = Self.share(holding: i.path, in: shares)
                 if fate.allCounted && (fate.wrote || !file.differs(from: i, on: .iCloud)) {
                     file.take(i, dropboxSecond: fate.wrote ? nil : file.modified(on: .dropbox), hash: file.contentHash)
                 }
@@ -391,7 +417,8 @@ private struct Keeper {
                 iCloudID: plan.matches.iCloud.recordableID(of: i),
                 dropboxID: fate.dropboxID ?? d.flatMap { plan.matches.dropbox.recordableID(of: $0) },
                 size: i.size, modified: i.second, dropboxModified: fate.adopted && d?.second != i.second ? d?.second : nil,
-                changed: Self.changeTime(i), tags: i.tags, contentHash: i.contentHash ?? (fate.adopted ? d?.contentHash : nil))
+                changed: Self.changeTime(i), tags: i.tags, contentHash: i.contentHash ?? (fate.adopted ? d?.contentHash : nil),
+                sharedWithYouIn: Self.share(holding: i.path, in: shares))
             record.nextKey += 1
             record.files.append(file)
         }

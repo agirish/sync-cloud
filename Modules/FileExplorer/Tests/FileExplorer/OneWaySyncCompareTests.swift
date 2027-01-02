@@ -392,16 +392,12 @@ import Testing
         var record = Self.record()
         record.files[0].iCloudGoneSince = 10_000
         record.files[1].iCloudGoneSince = 20_000
-        let index = OneWaySyncCompareIndex(record: record, exclusions: OneWaySyncExclusions(), settings: OneWaySyncSettings(),
-                                           shared: ["Finance/Songs"])
+        let index = OneWaySyncCompareIndex(record: record, exclusions: OneWaySyncExclusions(), settings: OneWaySyncSettings())
         let sorter = try #require(OneWaySyncDifferenceSorter(index: index, iCloudParent: Self.iCloud, dropboxParent: Self.dropbox,
                                                              leftRoot: Self.iCloud, rightRoot: Self.dropbox, rowRoots: (Self.iCloud, Self.dropbox)))
         #expect(sorter.removalDue(Self.row("Finance/Will.pdf", .missingOnLeft, dropbox: (3, 1_000))) == Date(timeIntervalSince1970: 11_800))
         #expect(sorter.removalDue(Self.row("Finance/2026", .missingOnLeft, dropbox: (0, 1), folder: true)) == Date(timeIntervalSince1970: 21_800))
         #expect(sorter.removalDue(Self.row("Finance/Matched.pdf", .missingOnLeft, dropbox: (3, 5_000))) == nil)
-        // A folder shared in iCloud is never the sync's to carry.
-        #expect(sorter.group(of: Self.row("Finance/Songs/a.mp3", .missingOnRight, iCloud: (3, 1))) == .notSynced)
-        #expect(sorter.group(of: Self.row("Finance/Songs 2/a.mp3", .missingOnRight, iCloud: (3, 1))) == .toSync)
     }
 
     /// Compare scans again after the sync writes, so a scan older than the last sync is a

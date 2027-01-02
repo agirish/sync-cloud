@@ -1107,6 +1107,10 @@ Select 24 files and copy them to the other pane first, so there is a run to look
   clears and the run's row is shown, opened and highlighted. In the capsule's popover, Show in Events
   on a message does the same.
 - [ ] **One-way sync.** From a one-way sync sheet, History… opens Events showing one-way syncs alone.
+- [ ] **A folder someone shares with you.** In a synced iCloud folder, accept a folder someone else
+  shares and Sync Now: it is copied to Dropbox. Have them stop sharing it, Sync Now, and again after
+  30 minutes: nothing leaves Dropbox, and One-Way Sync says it "is gone from iCloud", with Review….
+  A folder you own and share asks nothing of the kind.
 - [ ] **Quit and relaunch.** Runs, one-way syncs, settings changes and messages are still there
   under their days, and a copy's row still says "Copied 24 items…", with no Undo. Before quitting,
   start a sync while another runs to get "Wait for the current operation to finish": after the

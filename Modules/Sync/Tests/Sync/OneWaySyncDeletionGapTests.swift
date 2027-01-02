@@ -257,6 +257,7 @@ import Testing
         let sync = try Sync(world: world, folders: ["Jobs"])
         try await sync.run()
         try deleteInICloud(world, "Jobs/b.pdf")
+        try await sync.run()
         sync.state.confirmed = sync.record.files.map(\.key)
         let gone = try #require(sync.record.files.first { $0.iCloudPath == "Jobs/b.pdf" }).key
         try await sync.run()

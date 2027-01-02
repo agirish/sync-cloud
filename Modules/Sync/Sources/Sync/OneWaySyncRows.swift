@@ -226,7 +226,8 @@ public enum OneWaySyncRows {
         var overLimit: [String: (removals: Int, replacements: Int)] = [:]
         if plan.stop == nil {
             let dropboxPath = Dictionary(look.pass.record.files.map { ($0.key, $0.dropboxPath) }, uniquingKeysWith: { a, _ in a })
-            for pending in OneWaySyncAnswers.pendingRemovals(in: look, folder: nil) {
+            let shared = Set(goneShares(plan).flatMap { OneWaySyncAnswers.pendingRemovals(in: look, folder: $0) }.map(\.record))
+            for pending in OneWaySyncAnswers.pendingRemovals(in: look, folder: nil) where !shared.contains(pending.record) {
                 let folder = OneWaySyncPath.scope(ofFile: dropboxPath[pending.record] ?? pending.iCloudPath)
                 var count = overLimit[folder] ?? (0, 0)
                 if pending.kind == .replaced { count.replacements += 1 } else { count.removals += 1 }
@@ -245,7 +246,15 @@ public enum OneWaySyncRows {
                 buttons: [.review], raisedAt: now))
         }
 
-        for wait in plan.waits where wait.reason.needsYou && wait.reason != .overRemovalLimit && wait.reason != .overRemovalLimitAcrossFolders {
+        // One row per folder shared with you that is gone. While the whole sync is stopped for its
+        // limit, that row's Review lists these too.
+        if plan.stop == nil {
+            for share in goneShares(plan) {
+                rows.append(goneShareRow(share, files: OneWaySyncAnswers.pendingRemovals(in: look, folder: share).count, at: now))
+            }
+        }
+
+        for wait in plan.waits where wait.reason.needsYou && !waitsInReview(wait.reason) {
             switch wait.subject {
             case .folder(let name):
                 rows.append(folderRow(name, wait.reason, at: now))
@@ -308,9 +317,7 @@ public enum OneWaySyncRows {
         let dropboxTops = Set(look.pass.dropbox.items.filter { $0.kind == .folder && OneWaySyncPath.depth($0.path) == 1 }
             .map { OneWaySyncSide.dropbox.nameKey($0.path) })
         let known = Set(knownUnsynced.map(OneWaySyncSide.iCloud.nameKey))
-        let shared = Set(look.iCloud.sharedFolders.map(OneWaySyncSide.iCloud.nameKey))
-        for folder in plan.unsyncedICloudFolders where !known.contains(OneWaySyncSide.iCloud.nameKey(folder))
-            && !shared.contains(OneWaySyncSide.iCloud.nameKey(folder)) {
+        for folder in plan.unsyncedICloudFolders where !known.contains(OneWaySyncSide.iCloud.nameKey(folder)) {
             let inDropbox = dropboxTops.contains(OneWaySyncSide.dropbox.nameKey(folder))
             rows.append(OneWaySyncNotice(
                 id: "ows:info:new-folder:\(folder)", kind: .information, scope: .folder(folder),
@@ -349,13 +356,7 @@ public enum OneWaySyncRows {
         if libraries > 0 { parts.append(libraries == 1 ? "1 live library" : "\(libraries) live libraries") }
         let packages = skipped.filter { $0.reason == OneWaySyncSkippedItem.holdsSymlink }.count
         if packages > 0 { parts.append(packages == 1 ? "1 package holding a symlink" : "\(packages) packages holding symlinks") }
-        let shared = skipped.filter { $0.reason == OneWaySyncSkippedItem.sharedFolder }
-        if shared.count == 1 {
-            parts.append("\(OneWaySyncPath.name(shared[0].path)), a folder you share in iCloud")
-        } else if !shared.isEmpty {
-            parts.append("\(shared.count) folders you share in iCloud")
-        }
-        let others = skipped.count - refused.count - links - libraries - packages - shared.count
+        let others = skipped.count - refused.count - links - libraries - packages
         if others > 0 { parts.append("\(others) more") }
         return parts.joined(separator: ", ") + " · nothing else waits"
     }
@@ -371,10 +372,6 @@ public enum OneWaySyncRows {
             return OneWaySyncNotice(id: id, kind: .needsYou, scope: .folder(name), title: "\(name) was moved or deleted in iCloud",
                                     detail: "\(name) waits. Removing it moves only synced files; it stays while it holds files only in Dropbox.",
                                     buttons: [.moveToSyncCloudRemoved, .stopSyncing], raisedAt: now)
-        case .syncedFolderShared:
-            return OneWaySyncNotice(id: id, kind: .needsYou, scope: .folder(name), title: "\(name) is shared now, so it stopped syncing",
-                                    detail: "SyncCloud doesn’t sync shared folders. Dropbox’s copy stays as it is.",
-                                    buttons: [.stopSyncing, .retry], raisedAt: now)
         default:
             return OneWaySyncNotice(id: id, kind: .needsYou, scope: .folder(name),
                                     title: "\(name) was renamed, moved or deleted in Dropbox",
@@ -396,6 +393,29 @@ public enum OneWaySyncRows {
             title: count == 1 ? "1 file directly in \(parent) isn’t synced" : "\(count.formatted()) files directly in \(parent) aren’t synced",
             detail: shown + (count == 1 ? " is" : " are") + " outside every synced folder.",
             buttons: [.showThem, .addLooseFiles], raisedAt: now)
+    }
+
+    /// The folders shared with you that are gone whole, with files waiting for an answer.
+    static func goneShares(_ plan: OneWaySyncPlan) -> [String] {
+        Array(Set(plan.waits.compactMap { wait -> String? in
+            if case .folderSharedWithYouGone(let share) = wait.reason { return share } else { return nil }
+        })).sorted()
+    }
+
+    /// Whether *Review…* lists it, under a row of its folder rather than one of its own.
+    static func waitsInReview(_ reason: OneWaySyncWaitReason) -> Bool {
+        switch reason {
+        case .overRemovalLimit, .overRemovalLimitAcrossFolders, .folderSharedWithYouGone: return true
+        default: return false
+        }
+    }
+
+    static func goneShareRow(_ share: String, files: Int, at now: Date) -> OneWaySyncNotice {
+        OneWaySyncNotice(
+            id: "ows:folder:\(share):share-gone", kind: .needsYou, scope: .folder(share),
+            title: "\(OneWaySyncPath.name(share)) is gone from iCloud",
+            detail: "A folder shared with you: it was deleted, or sharing stopped. Dropbox keeps its \(files == 1 ? "file" : "\(files.formatted()) files") until you review \(files == 1 ? "it" : "them").",
+            buttons: [.review], raisedAt: now)
     }
 
     static let listingSuffix = ":listing"
@@ -473,7 +493,6 @@ public enum OneWaySyncRows {
         switch reason {
         case .syncedFolderRenamedInICloud: return "renamed"
         case .syncedFolderMovedOrDeletedInICloud: return "gone"
-        case .syncedFolderShared: return "shared"
         case .syncedFolderChangedInDropbox: return "dropbox"
         default: return "waits"
         }

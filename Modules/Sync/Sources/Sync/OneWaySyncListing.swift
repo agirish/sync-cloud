@@ -92,11 +92,16 @@ public struct OneWaySyncListing: Equatable, Sendable {
     /// does whatever a record or Dropbox holds at its path or under its ID; everything else in its
     /// folder syncs, and removals elsewhere go ahead.
     public var offloadedPackages: [OneWaySyncOffloadedPackage]
+    /// iCloud folders below the synced ones that someone else shared with you, the outermost of
+    /// each: it can disappear because they stopped sharing it, with nothing deleted by you.
+    public var foldersSharedWithYou: [String]
 
-    public init(items: [OneWaySyncItem], incompleteFolders: Set<String> = [], offloadedPackages: [OneWaySyncOffloadedPackage] = []) {
+    public init(items: [OneWaySyncItem], incompleteFolders: Set<String> = [], offloadedPackages: [OneWaySyncOffloadedPackage] = [],
+                foldersSharedWithYou: [String] = []) {
         self.items = items
         self.incompleteFolders = incompleteFolders
         self.offloadedPackages = offloadedPackages
+        self.foldersSharedWithYou = foldersSharedWithYou
     }
 }
 
