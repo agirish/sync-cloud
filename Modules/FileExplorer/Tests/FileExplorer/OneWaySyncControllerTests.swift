@@ -532,9 +532,15 @@ import Testing
                                                        title: "1 file is only in Dropbox", buttons: [.showThem], raisedAt: Date()))
         controller.perform(.showThem, row: row)
         #expect(controller.finding == "ows:info:dropbox-only")
-        let deadline = Date().addingTimeInterval(20)
-        while controller.finding != nil, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
-        #expect(controller.finding == nil)
+        // Polls as well as seconds, as `checked(_:)` waits: the look starts and ends on main-actor
+        // turns, which a busy run hands out slowly.
+        let deadline = Date().addingTimeInterval(30)
+        var polls = 0
+        while controller.finding != nil, polls < 1500 || Date() < deadline {
+            polls += 1
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(controller.finding == nil, "still finding after \(polls) polls")
         #expect(controller.lastLook != nil)
         // Found, its list is open.
         #expect(controller.shownRows.contains("ows:info:dropbox-only"))

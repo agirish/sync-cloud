@@ -779,6 +779,21 @@ makes 50 defaults writes, each a round trip to `cfprefsd`; under that run's load
 in it. It passed three times alone, in 0.11–0.15 s. See also
 ["A cfprefsd agent that has cached every scratch suite makes each defaults wipe a quarter-second wait"](#56-a-cfprefsd-agent-that-has-cached-every-scratch-suite-makes-each-defaults-wipe-a-quarter-second-wait).
 
+#### Seen: `OneWaySyncControllerTests.showThemTakesTheRunningSyncsLookAndSaysItIsFinding`, 2027-01-01 — FIXED
+
+Red once on hosted CI at `5f65db0d5` (a date fix in another test; nothing in one-way sync), run
+53213335280 attempt 1: `finding == nil`, `lastLook != nil` and the row's list being open, all three
+false, after 103.5 s. Attempt 2 of the same SHA passed, and locally the test takes under 3 s.
+*Show Them* starts its look in a `Task` from the main actor, which needs one main-actor turn to
+begin and another to finish; the test's wait was 20 s of wall clock, so a busy main actor spent it
+before the look came back.
+
+Reproduced by queueing `DispatchQueue.main.async { Thread.sleep(forTimeInterval: 35) }` just before
+the row's button: the seconds-only wait failed with the same three issues after 35.7 s. The wait is
+now 30 s and 1,500 polls, as the suite's `checked(_:)` has, and passed under the same block in
+35.7 s. With the app mutated never to clear `finding`, it still fails, after 36.9 s, and names its
+polls.
+
 ### 3. Process-wide state, and suites running in parallel
 
 **Symptom.** A suite fails only when a specific other suite runs; two suites pass alone and fail
